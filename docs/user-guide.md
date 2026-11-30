@@ -772,13 +772,31 @@ The page lists all available MCP tools grouped by the scope required to call the
 
 ### Create
 
-**Create** (under a project) generates diagrams, documents, and slide decks.
+**Create** (under a project) generates diagrams, documents, slide decks and blueprints.
 
 | Tab | Description |
 |-----|-------------|
 | **Diagrams** | Generate and edit Mermaid and other diagrams. |
 | **Documents** | Generate written documents using AI. |
 | **Decks** | Generate presentation slide decks. |
+| **Blueprints** | Have an agent explain a system, or design one, with diagrams, flows, before/after and tasks. |
+
+#### Blueprints
+
+A blueprint explains a system to people in one place: a plain-language summary, a block diagram of its parts, the main request
+flows step by step, before/after comparisons, a task breakdown, decisions and open questions.
+
+1. In **Create** › **Blueprints** press **New blueprint** and choose what the agent should do:
+   - **Explain an existing system**: tick the repositories (and optionally say what to focus on). Good for coming back to a system
+     after months, or onboarding someone.
+   - **Design a new system or change**: describe what to design (repositories are optional). The agent writes the target design, its
+     flows, before/after and a buildable task breakdown, and lists what you still have to decide.
+2. Choose the sign-in and model and press **Create blueprint**. The agent writes a `blueprint.json`; the portal checks it and shows it
+   when it is ready (**View**).
+3. The viewer has a tab for each part. In **Simple** mode it shows the summary and the pictures; in **Advanced** mode it also shows the
+   engineers' detail and the files each part comes from.
+4. **↻** writes a new version from the same repositories and brief; every version is kept, and the download button saves it as
+   `blueprint.json`. **Import** adds a `blueprint.json` an agent wrote in any session.
 
 ### Generating documentation or knowledge from your repositories
 
