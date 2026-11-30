@@ -2541,6 +2541,49 @@ function ensureApiSimSchema(database: DatabaseSync): void {
   `);
 }
 
+/**
+ * Blueprints (blueprints.ts): a structured explanation of a system written by an agent, and its versions. Checked on every
+ * start like the schema above, so it does not take a migration number another branch may also claim.
+ */
+function ensureBlueprintSchema(database: DatabaseSync): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS blueprints (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'revisit',
+      brief TEXT NOT NULL DEFAULT '',
+      repo_ids TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL,
+      error TEXT,
+      version INTEGER NOT NULL DEFAULT 0,
+      stats TEXT NOT NULL DEFAULT '{}',
+      pending_workflow_id TEXT,
+      workflow_id TEXT,
+      lead_agent TEXT NOT NULL DEFAULT '',
+      trust_tools INTEGER NOT NULL DEFAULT 0,
+      attachment_ids TEXT NOT NULL DEFAULT '[]',
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (project_id, slug)
+    );
+    CREATE INDEX IF NOT EXISTS blueprints_pending ON blueprints(pending_workflow_id);
+    CREATE TABLE IF NOT EXISTS blueprint_versions (
+      blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      spec TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'agent',
+      workflow_id TEXT,
+      run_id TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (blueprint_id, version)
+    );
+  `);
+}
+
 const MIGRATIONS: Array<string | ((database: DatabaseSync) => void)> = [M1_CORE, M2_PROJECTS, M3_SESSIONS, M4_PERMISSIONS, M5_REPOS, M6_SESSIONS, M7_KNOWLEDGE, M8_REVIEW_LOOPS, M9_DOCS_PRESENTATIONS, M10_ADMIN_INSIGHTS_LEARN, M11_INTEGRATIONS_AWS, M12_REVIEW_UPGRADE, M13_REVIEW_KIND_RAWOUTPUT, M14_ENGINE_CACHE_TOKENS, M15_SESSION_IDE, M16_SESSION_LIFECYCLE, M17_RUN_MODEL, M18_ENGINE_CREDENTIALS, M19_USER_CONFIG, M20_BRANCH_SCANS, M21_WORKDIR_CONSUMED, M22_TOKEN_SCOPES, M23_DELEGATION, M25_TESTS_MODULE, M26_DELEGATE_BIND, M27_FK_CASCADES, M28_THEMES, M29_AI_ATTACHMENTS, M30_WORKFLOW_MODEL, M31_GIT_CONNECTIONS_EXT, M32_TEST_GENERATION_WARNINGS, M33_DASHBOARD_INDEXES, M34_JIRA, M35_RUN_ERROR, M36_THEMES_BUILTIN_OVERRIDE, M37_SESSION_OUTPUTS, M38_ENGINE_SESSION, M39_WORKSPACE_DEFAULTS, M40_CASE_SETS, M41_TRACE_REQUEST_RESPONSE, M42_GENERATION_PROGRESS, M43_RESUME_RETRY, M44_APPROVAL_BINDING, M45_RUN_LIMITS, M46_LOOP_STATE, M47_FEEDBACK, M48_KIRO_CREDITS, migrateCodexEngine, M50_CODEX_CLOUD, migrateCodexConfig, M52_API_SIMULATION, migrateCursorEngine, migrateCustomDocType];
 
 MIGRATIONS.push(`CREATE TABLE IF NOT EXISTS automation_records (
@@ -2618,6 +2661,7 @@ export function openDb(file?: string, cfg?: Config): DatabaseSync {
 
   ensureApiSimSchema(db);
   ensureFlowStateColumn(db);
+  ensureBlueprintSchema(db);
   ensureAutofixSchema(db);
   ensurePipelineSchema(db);
   // Two-step sign-in state (mfa.ts). Checked on every start, like the schema above.
