@@ -1,6 +1,7 @@
 import { Diagrams } from './Diagrams.jsx';
 import { GeneratedDocs } from './GeneratedDocs.jsx';
 import { Presentations } from './Presentations.jsx';
+import { Blueprints } from './Blueprints.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
 import { CreateActivity } from '../components/CreateActivity.jsx';
 import { usePageState } from '../lib/page-context.js';
@@ -9,10 +10,11 @@ const TABS = [
   { id: 'diagrams',  label: 'Diagrams' },
   { id: 'documents', label: 'Documents' },
   { id: 'decks',     label: 'Decks' },
+  { id: 'blueprints', label: 'Blueprints' },
 ];
 
 /**
- * Create hub — tabs for Diagrams, Documents, Decks.
+ * Create hub — tabs for Diagrams, Documents, Decks, Blueprints.
  *
  * @param {{ projectId: string }} props
  */
@@ -21,7 +23,7 @@ export function Create({ projectId }) {
 
   return (
     <div className="page create-hub">
-      <PageHeader title="Create" description="Generate architecture diagrams, Word documents and slide decks from your repositories and knowledge." />
+      <PageHeader title="Create" description="Generate architecture diagrams, Word documents, slide decks and blueprints from your repositories and knowledge." />
       <CreateActivity projectId={projectId} />
       <div className="tab-bar" role="tablist" aria-label="Create">
         {TABS.map((tab) => (
@@ -49,6 +51,8 @@ export function Create({ projectId }) {
           <Diagrams projectId={projectId} />
         ) : activeTab === 'documents' ? (
           <GeneratedDocs projectId={projectId} />
+        ) : activeTab === 'blueprints' ? (
+          <Blueprints projectId={projectId} />
         ) : (
           <Presentations projectId={projectId} />
         )}

@@ -634,6 +634,26 @@
       ],
       "note": "Section 5 (Create) covers the Diagrams tab. No standalone diagrams smoke section."
     },
+    "blueprints": {
+      "description": "Blueprints: an agent explains or designs a system as a structured spec (summary, block diagram, flows, before/after, tasks) drawn by the portal's viewer; import of blueprint.json",
+      "sources": [
+        "server/blueprints.ts",
+        "server/blueprint-spec.ts",
+        "server/repositories/blueprints-data.ts",
+        "server/repositories/blueprints-data-sqlite.ts",
+        "server/repositories/blueprints-data-dynamodb.ts",
+        "web/src/pages/Blueprints.jsx",
+        "web/src/components/BlueprintViewer.jsx",
+        "web/src/styles/blueprints.css"
+      ],
+      "tests": [
+        "test/blueprints.test.ts"
+      ],
+      "smokeIds": [
+        "create"
+      ],
+      "note": "Section 5 (Create) imports a blueprint and walks the viewer's tabs."
+    },
     "code-map": {
       "description": "Code map — graphify code graph of each repository: runner build and upload, search, neighbourhood view",
       "sources": [

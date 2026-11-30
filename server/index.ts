@@ -30,6 +30,7 @@ import { registerWorkflowRoutes } from './workflows/crud.ts';
 import { registerRunRoutes } from './runs.ts';
 import { registerInboxRoutes } from './inbox.ts';
 import { registerDiagramRoutes } from './diagrams.ts';
+import { registerBlueprintRoutes } from './blueprints.ts';
 import { registerKnowledgeRoutes } from './knowledge.ts';
 import { registerKnowledgeSearchRoutes } from './knowledge-search.ts';
 import { registerVaultRoutes } from './vault.ts';
@@ -218,6 +219,7 @@ export async function startServer(
   const { initPresentationRepository } = await import('./repositories/presentations-data.ts');
   const { initGeneratedDocRepository } = await import('./repositories/generated-docs-data.ts');
   const { initDiagramRepository } = await import('./repositories/diagrams-data.ts');
+  const { initBlueprintRepository } = await import('./repositories/blueprints-data.ts');
   const { initDocTemplateRepository } = await import('./repositories/doc-templates-data.ts');
   const { initLearnRepository } = await import('./repositories/learn.ts');
   const { initTestingRepository } = await import('./repositories/testing-data.ts');
@@ -225,6 +227,7 @@ export async function startServer(
   await initPresentationRepository();
   await initGeneratedDocRepository();
   await initDiagramRepository();
+  await initBlueprintRepository();
   await initDocTemplateRepository();
   await initLearnRepository();
   await initTestingRepository();
@@ -292,6 +295,7 @@ export async function startServer(
   registerRunRoutes();
   registerInboxRoutes();
   registerDiagramRoutes();
+  registerBlueprintRoutes();
   registerKnowledgeFromCodeRoutes();
   registerDocTypeRoutes();
   registerKnowledgeRoutes();

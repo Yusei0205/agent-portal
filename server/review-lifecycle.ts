@@ -336,6 +336,8 @@ async function handleArtifactLifecycle(
   const diagram = diagrams.find((d) => d.pending_workflow_id === workflowId);
   const gdoc = gdocs.find((d) => d.workflow_id === workflowId && d.status === 'generating');
   const pres = (await getPresentationRepository().getByWorkflowId(workflowId)) as unknown as Row | null;
+  const { blueprintForWorkflow } = await import('./blueprints.ts');
+  const blueprint = projectId ? await blueprintForWorkflow(projectId, workflowId).catch(() => null) : null;
 
   if (event === 'done') {
     const latestRunId = async (): Promise<string> => {
@@ -353,6 +355,11 @@ async function handleArtifactLifecycle(
         await processDocOutput(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
       }).catch(() => { /* best effort */ });
     }
+    if (blueprint) {
+      import('./blueprints.ts').then(async ({ processBlueprintOutput }) => {
+        await processBlueprintOutput(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
+      }).catch(() => { /* best effort */ });
+    }
     if (pres) {
       import('./presentations.ts').then(async ({ processPresentationOutput }) => {
         await processPresentationOutput(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
@@ -367,6 +374,10 @@ async function handleArtifactLifecycle(
       }
       if (gdoc) {
         await getGeneratedDocRepository().update(String(gdoc.id), { status: 'failed', error: reason });
+      }
+      if (blueprint) {
+        const { failBlueprintRun } = await import('./blueprints.ts');
+        await failBlueprintRun(workflowId, reason);
       }
       if (pres && pres.status === 'generating') {
         await getPresentationRepository().update(String(pres.id), { status: 'failed', error: reason });

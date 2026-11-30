@@ -1290,7 +1290,37 @@ async function main() {
       await goto(p, `/p/${projectId}/create`);
       await assertNoPlaceholder(p);
       await p.waitForSelector('.tab-bar, [role="tablist"]', { timeout: 8000 });
-      await assertTabsExist(p, ['Diagrams', 'Documents', 'Decks']);
+      await assertTabsExist(p, ['Diagrams', 'Documents', 'Decks', 'Blueprints']);
+    }, page);
+
+    await test('Create › Blueprints: an imported blueprint opens in the viewer with its diagram and before/after', async (p) => {
+      const spec = {
+        title: 'Smoke checkout',
+        summary: { simple: 'Takes orders and charges cards.', detail: 'Express and SQLite.' },
+        architecture: { mermaid: 'flowchart LR\n  Web --> API\n  API --> DB[(Orders)]', components: [{ id: 'api', name: 'API', description: 'Express app' }] },
+        flows: [{ id: 'pay', title: 'Pay for an order', steps: [{ text: 'The browser posts the order.', from: 'Web', to: 'API' }] }],
+        changes: [{ title: 'Queue payments', before: { text: 'Synchronous.' }, after: { text: 'Through a queue.' }, risks: ['Double charges'] }],
+        tasks: [{ id: 't1', title: 'Add the queue', size: 'M' }],
+      };
+      const imported = await apiPost(`/api/projects/${projectId}/blueprints/import`, { spec });
+      if (!imported?.blueprint?.id) throw new Error(`Import failed: ${JSON.stringify(imported)}`);
+      await goto(p, `/p/${projectId}/create`);
+      await p.getByRole('tab', { name: 'Blueprints' }).click();
+      await p.getByRole('button', { name: 'View Smoke checkout' }).first().click();
+      await p.waitForSelector('[data-testid="blueprint-viewer"]', { timeout: 8000 });
+      await p.getByText('Takes orders and charges cards.').waitFor({ timeout: 5000 });
+      await p.getByRole('tab', { name: 'Architecture' }).click();
+      await p.waitForSelector('[data-testid="blueprint-viewer"] svg', { timeout: 10000 });
+      await p.getByRole('tab', { name: /Flows/ }).click();
+      await p.getByText('The browser posts the order.').waitFor({ timeout: 5000 });
+      await p.getByRole('tab', { name: 'Before / after' }).click();
+      if ((await p.locator('.blueprint-side').count()) !== 2) throw new Error('Before/after should show two sides');
+      await p.getByText('Double charges').waitFor({ timeout: 5000 });
+      await p.getByRole('tab', { name: /Tasks/ }).click();
+      await p.getByText('Add the queue').waitFor({ timeout: 5000 });
+      await p.keyboard.press('Escape');
+      // Leave the Create page on its first tab for the tests after this one.
+      await p.getByRole('tab', { name: 'Diagrams' }).click();
     }, page);
 
     await test('Create › New document: "+ New type…" saves the project\'s own type and writes a custom document', async (p) => {
