@@ -1,0 +1,2 @@
+principle-test-behavior-not-implementation
+Copied from cursor/plugins (pstack/skills/principle-test-behavior-not-implementation, commit ab87fbc), by Lauren Tan, under the MIT License (see LICENSE.txt).

@@ -1,0 +1,3 @@
+blast-radius
+Adapted from cursor/plugins (pstack/skills/blast-radius, commit ab87fbc), by Lauren Tan, under the MIT License (see LICENSE.txt).
+Change: removed step 6 (run a big change as a multi-model "arena"), which this repository does not have and which costs many tokens.
