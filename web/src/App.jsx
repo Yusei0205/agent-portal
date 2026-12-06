@@ -38,6 +38,7 @@ import { AgentCore } from './pages/AgentCore.jsx';
 import { Account } from './pages/Account.jsx';
 import { Feedback } from './pages/Feedback.jsx';
 import { Help } from './pages/Help.jsx';
+import { Onboarding } from './pages/Onboarding.jsx';
 import { Tickets } from './pages/Tickets.jsx';
 import Mail from './pages/Mail.jsx';
 
@@ -473,6 +474,7 @@ function Shell({ user, onSignOut }) {
   const isAccountRoute    = !route.projectId && route.tab === 'account';
   const isFeedbackRoute   = !route.projectId && route.tab === 'feedback';
   const isHelpRoute       = !route.projectId && route.tab === 'help';
+  const isOnboardingRoute = !route.projectId && route.tab === 'onboarding';
   const isLoopSpecsRoute  = route.projectId && route.tab === 'loop-specs';
   const isWorkspacesRoute = route.projectId && route.tab === 'workspaces';
   const isApiRoute        = !route.projectId && route.tab === 'api';
@@ -596,6 +598,8 @@ function Shell({ user, onSignOut }) {
             <Feedback user={user} route={route} />
           ) : isHelpRoute ? (
             <Help route={route} projectId={navProjectId} />
+          ) : isOnboardingRoute ? (
+            <Onboarding route={route} />
           ) : isUsersRoute ? (
             <AdminPanel user={user} />
           ) : isLoopSpecsRoute ? (

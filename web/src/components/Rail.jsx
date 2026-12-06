@@ -109,7 +109,7 @@ const NAV_SECTIONS = [
       { tab: 'agentcore', label: 'AgentCore', icon: 'chart', adminOnly: true, advanced: true },
       { tab: 'api',      label: 'API access', icon: 'code-2', advanced: true },
       { tab: 'feedback', label: 'Feedback',   icon: 'inbox', advanced: true },
-      { tab: 'help',     label: 'Help',       icon: 'help' },
+      { tab: 'help',     label: 'Help',       icon: 'help', activeFor: ['onboarding'] },
     ],
   },
 ];

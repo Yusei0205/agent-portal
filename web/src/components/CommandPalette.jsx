@@ -47,6 +47,7 @@ export function buildNavItems(route, user) {
   items.push(
     { id: 'goto_credentials', label: 'Agent sign-ins', description: 'Your Kiro and Claude accounts',   keys: 'g y', href: '#/config/sign-ins' },
     { id: 'goto_config',      label: 'Agent setup',   description: 'Edit ~/.codex, ~/.kiro and ~/.claude config', keys: 'g x', href: '#/config'      },
+    { id: 'goto_onboarding',  label: 'Dev onboarding', description: 'Walkthrough for new developers: frontend, backend, CI/CD, deployment, security', href: '#/onboarding' },
     { id: 'goto_help',        label: 'Help',          description: 'User guide to every feature of the portal', href: '#/help' },
     // One entry per guide topic, so "help reviews" jumps straight to it
     ...HELP_TOPICS.map((t) => ({ id: `help_${t.id}`, label: `Help: ${t.title}`, description: plainText(t.summary), href: `#/help/${t.id}` })),
