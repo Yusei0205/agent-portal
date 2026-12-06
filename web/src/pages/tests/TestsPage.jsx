@@ -2588,13 +2588,14 @@ function TestProjectList({ projectId, onSelect }) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [pd, capData, repoData] = await Promise.all([
+      // The browser check launches Chromium on the server and can take seconds: the list never waits for it, and the
+      // banner appears once the answer is in.
+      api.get('/api/tests/capability').then(setCapability, () => setCapability(null));
+      const [pd, repoData] = await Promise.all([
         api.get(`/api/projects/${projectId}/tests`),
-        api.get('/api/tests/capability').catch(() => null),
         api.get(`/api/projects/${projectId}/repos`).catch(() => ({ repos: [] })),
       ]);
       setProjects(pd.testProjects || []);
-      setCapability(capData);
       setRepos(repoData.repos || []);
     } catch (e) {
       setError(e.message);

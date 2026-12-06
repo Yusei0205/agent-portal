@@ -53,7 +53,7 @@ function safeJson<T>(s: string | null | undefined, fallback: T): T {
 
 // ── Browser capability check ───────────────────────────────────────────────────
 
-async function checkBrowserCapability(): Promise<{ available: boolean; reason?: string }> {
+async function probeBrowserCapability(): Promise<BrowserCapability> {
   // Try playwright (devDep) or playwright-core (optional dep)
   try {
     const pw = await (async () => {
@@ -84,6 +84,30 @@ async function checkBrowserCapability(): Promise<{ available: boolean; reason?: 
       reason: 'No headless browser found. Install Chromium or set DOC_BROWSER, then install playwright-core.',
     };
   }
+}
+
+type BrowserCapability = { available: boolean; reason?: string };
+
+/**
+ * Whether test runs can start a browser. Finding out launches Chromium, which takes several seconds on a busy
+ * machine, so the answer is kept for a while and callers arriving during a check share it instead of each launching
+ * their own browser.
+ */
+const CAPABILITY_TTL_MS = 5 * 60_000;
+let capabilityProbe: () => Promise<BrowserCapability> = probeBrowserCapability;
+let capabilityCache: { at: number; value: Promise<BrowserCapability> } | null = null;
+
+export function checkBrowserCapability(): Promise<BrowserCapability> {
+  if (capabilityCache && Date.now() - capabilityCache.at < CAPABILITY_TTL_MS) return capabilityCache.value;
+  const value = capabilityProbe().catch((): BrowserCapability => ({ available: false, reason: 'The browser check failed' }));
+  capabilityCache = { at: Date.now(), value };
+  return value;
+}
+
+/** Tests: replace the browser launch with `probe` (null restores it) and forget the cached answer. */
+export function setBrowserCapabilityProbe(probe: (() => Promise<BrowserCapability>) | null): void {
+  capabilityProbe = probe ?? probeBrowserCapability;
+  capabilityCache = null;
 }
 
 // ── Route registration ─────────────────────────────────────────────────────────
