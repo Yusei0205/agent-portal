@@ -88,7 +88,7 @@ describe('portal data for agents (Knowledge and Vault)', () => {
     const [payload, mac] = t.slice(3).split('.');
     const forged = Buffer.from(JSON.stringify({ u: 'u1', p: 'p2', e: 9_999_999_999 })).toString('base64url');
     assert.equal(verifyPortalDataToken(`pd_${forged}.${mac}`, 1001), null, 'another project with the old signature');
-    assert.equal(verifyPortalDataToken(`pd_${payload}.x${mac!.slice(1)}`, 1001), null, 'bad signature');
+    assert.equal(verifyPortalDataToken(`pd_${payload}.${mac![0] === 'x' ? 'y' : 'x'}${mac!.slice(1)}`, 1001), null, 'bad signature');
     assert.equal(verifyPortalDataToken(`gw_${payload}.${mac}`, 1001), null, 'another kind of token');
   });
 

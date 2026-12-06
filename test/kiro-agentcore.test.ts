@@ -81,7 +81,7 @@ function makeTestData(cfg: Config) {
   const runId = `run-${generateId()}`;
 
   db.prepare('INSERT INTO projects (id, name, slug, created_at) VALUES (?, ?, ?, ?)')
-    .run(projectId, 'AC Test', `ac-${projectId.slice(0, 8)}`, now());
+    .run(projectId, 'AC Test', `ac-${projectId}`, now());
   db.prepare(
     `INSERT INTO p6_workflows (id, project_id, goal, status, engine, trust_tools, repo_ids, created_at, updated_at)
      VALUES (?, ?, ?, 'pending', 'kiro', 0, '[]', ?, ?)`,

@@ -16,9 +16,16 @@ import {
   loadProgress, saveProgress, trackProgress, moduleText, LS_ONBOARDING_PROGRESS, youtubeUrls,
   // @ts-expect-error — plain JS module without type declarations
 } from '../web/src/lib/onboarding-content.js';
+import {
+  LS_LAB_SANDBOX, checkUrl, evaluateCheck, loadSandbox, sandboxHref, sandboxName, saveSandbox,
+  // @ts-expect-error — plain JS module without type declarations
+} from '../web/src/lib/onboarding-lab.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
+// lab-shots.js imports the .jpg files, which only the web build can load, so read its keys and paths as text.
+const LAB_SHOTS_SRC = read('web/src/lib/onboarding/lab-shots.js');
+const LAB_SHOT_KEYS = [...LAB_SHOTS_SRC.matchAll(/'(lab-[a-z-]+)':/g)].map((x) => x[1]);
 
 function memoryStorage() {
   const m = new Map<string, string>();
@@ -26,9 +33,9 @@ function memoryStorage() {
 }
 
 describe('onboarding content', () => {
-  it('has the eight tracks in order', () => {
+  it('has the nine tracks in order, the Portal workshop right after Foundations', () => {
     assert.deepEqual(ONBOARDING_TRACKS.map((t: any) => t.id),
-      ['foundations', 'frontend', 'python', 'java', 'cicd', 'deployment', 'security', 'ai-security']);
+      ['foundations', 'portal-lab', 'frontend', 'python', 'java', 'cicd', 'deployment', 'security', 'ai-security']);
   });
 
   it('covers the requested topics', () => {
@@ -108,9 +115,10 @@ describe('onboarding content', () => {
         assert.ok(m.notes?.length > 0, `${where}: no notes`);
         assert.ok(m.troubleshooting?.length > 0, `${where}: no troubleshooting`);
         for (const r of m.troubleshooting) assert.ok(r.length === 2 && r[0] && r[1], `${where}: troubleshooting is [symptom, fix]`);
-        assert.ok(m.visual, `${where}: no visual`);
-        const v = m.visual;
-        assert.ok(['flow', 'layers', 'terminal', 'checks'].includes(v.kind), `${where}: unknown visual ${v.kind}`);
+        assert.ok(m.visual || m.screenshot, `${where}: no visual or screenshot`);
+        if (m.screenshot) assert.ok(LAB_SHOT_KEYS.includes(m.screenshot.key) && m.screenshot.alt && m.screenshot.caption, `${where}: screenshot needs a known key, alt text and a caption`);
+        const v = m.visual ?? { kind: 'none' };
+        assert.ok(['none', 'flow', 'layers', 'terminal', 'checks'].includes(v.kind), `${where}: unknown visual ${v.kind}`);
         if (v.kind === 'flow') assert.ok(v.steps.length > 1 && v.steps.every((x: any) => x.label && (!x.tone || ['ok', 'warn', 'gate'].includes(x.tone))), where);
         if (v.kind === 'layers') assert.ok(v.layers.length > 0 && v.layers.every((l: any) => l.label && l.items.length), where);
         if (v.kind === 'terminal') assert.ok(v.lines.length > 0, where);
@@ -149,7 +157,8 @@ describe('onboarding content', () => {
   it('has a hands-on workshop in every track, each with steps and checkpoints', () => {
     for (const t of ONBOARDING_TRACKS) {
       const ws = t.modules.filter((m: any) => m.workshop);
-      assert.ok(ws.length > 0, `${t.id}: no workshop`);
+      const hands = t.id === 'portal-lab' ? t.modules.filter((m: any) => m.lab) : ws;
+      assert.ok(hands.length > 0, `${t.id}: no workshop`);
       for (const m of ws) {
         const w = m.workshop;
         const where = `${t.id}/${m.id}`;
@@ -186,5 +195,73 @@ describe('onboarding content', () => {
     assert.ok(read('web/src/components/Rail.jsx').includes("activeFor: ['onboarding']"), 'the Help rail item stays lit on the onboarding page');
     assert.ok(read('web/src/pages/Help.jsx').includes('href="#/onboarding"'), 'Help links to onboarding');
     assert.ok(read('web/src/styles.css').includes("@import './styles/onboarding.css';"));
+  });
+});
+
+describe('portal workshop', () => {
+  const lab = ONBOARDING_TRACKS.find((t: any) => t.id === 'portal-lab');
+
+  it('starts with the sandbox, ends with the clean-up, and checks real portal APIs', () => {
+    const ids = lab.modules.map((m: any) => m.id);
+    assert.equal(ids[0], 'sandbox');
+    assert.equal(ids.at(-1), 'cleanup');
+    assert.equal(lab.modules[0].lab.action, 'create');
+    assert.equal(lab.modules.at(-1).lab.action, 'cleanup');
+    const routes = ['server/repos.ts', 'server/knowledge.ts', 'server/workflows/crud.ts', 'server/testing/projects.ts'].map(read).join('\n');
+    for (const m of lab.modules) {
+      const where = `portal-lab/${m.id}`;
+      assert.ok(m.lab, `${where}: every workshop step is hands-on`);
+      assert.ok(m.lab.action || m.lab.open, `${where}: needs an action or a sandbox page to open`);
+      if (!m.lab.check) continue;
+      const c = m.lab.check;
+      assert.ok(c.list && c.passed && c.missing, `${where}: a check needs list, passed and missing`);
+      assert.match(routes, new RegExp(`router\\.get\\('/api/projects/:p?id/${c.api}'`), `${where}: no GET route for ${c.api}`);
+      assert.match(routes, new RegExp(`${c.list}:`), `${where}: the ${c.api} answer has no "${c.list}" list`);
+    }
+  });
+
+  it('ships every screenshot it shows, and the build and server can serve them', () => {
+    for (const k of LAB_SHOT_KEYS) assert.ok(LAB_SHOTS_SRC.includes(`assets/onboarding/${k}.jpg`), `${k}: not imported`);
+    for (const m of LAB_SHOTS_SRC.matchAll(/'(\.\.\/\.\.\/assets\/onboarding\/[a-z-]+\.jpg)'/g)) {
+      assert.ok(fs.existsSync(path.join(root, 'web/src/lib/onboarding', m[1])), `${m[1]} is missing`);
+    }
+    assert.ok(read('scripts/build.mjs').includes("'.jpg': 'file'"), 'the web build loads .jpg files');
+    assert.ok(read('scripts/build.mjs').includes("publicPath: '/assets'"), 'imported files resolve under /assets');
+    assert.ok(read('server/http.ts').includes("'.jpg': 'image/jpeg'"), 'the server sends .jpg with an image type');
+  });
+
+  it('remembers the sandbox in storage and forgets it', () => {
+    const storage = memoryStorage() as any;
+    storage.removeItem = (k: string) => storage.setItem(k, 'null');
+    assert.equal(loadSandbox(storage), null);
+    saveSandbox({ id: 'p1', name: 'Workshop sandbox (2026-12-06)' }, storage);
+    assert.deepEqual(loadSandbox(storage), { id: 'p1', name: 'Workshop sandbox (2026-12-06)' });
+    saveSandbox(null, storage);
+    assert.equal(loadSandbox(storage), null);
+    storage.setItem(LS_LAB_SANDBOX, '{broken');
+    assert.equal(loadSandbox(storage), null);
+    storage.setItem(LS_LAB_SANDBOX, JSON.stringify({ name: 'no id' }));
+    assert.equal(loadSandbox(storage), null);
+    assert.equal(sandboxName(new Date('2026-12-06T10:00:00Z')), 'Workshop sandbox (2026-12-06)');
+  });
+
+  it('evaluates checks against the API answer and links into the sandbox', () => {
+    const check = { api: 'repos', list: 'repos', where: { status: 'ready' }, min: 1 };
+    assert.deepEqual(evaluateCheck(check, { repos: [{ status: 'cloning' }] }), { count: 0, passed: false });
+    assert.deepEqual(evaluateCheck(check, { repos: [{ status: 'ready' }, { status: 'error' }] }), { count: 1, passed: true });
+    assert.deepEqual(evaluateCheck(check, {}), { count: 0, passed: false });
+    assert.deepEqual(evaluateCheck({ api: 'tests', list: 'testProjects' }, { testProjects: [{}] }), { count: 1, passed: true });
+    assert.equal(checkUrl('p 1', check), '/api/projects/p%201/repos');
+    assert.equal(sandboxHref('p1', ['workspaces', 'repositories']), '#/p/p1/workspaces/repositories');
+    assert.equal(sandboxHref('p1'), '#/p/p1');
+  });
+
+  it('is wired in: the panel and screenshots render on each step, and the app refreshes its project list', () => {
+    const page = read('web/src/pages/Onboarding.jsx');
+    assert.ok(page.includes('<LabPanel') && page.includes('<LabScreenshot'));
+    assert.ok(read('web/src/App.jsx').includes('<Onboarding route={route} onProjectsChange={loadProjects} />'));
+    const panel = read('web/src/components/PortalLab.jsx');
+    assert.ok(panel.includes("api.delete(`/api/projects/${id}`)"), 'clean-up deletes the sandbox project');
+    assert.ok(panel.includes('/repos/${encodeURIComponent(r.id)}'), 'clean-up removes the repositories first');
   });
 });

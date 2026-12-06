@@ -1,6 +1,7 @@
 // Developer onboarding tracks. Shape and conventions: see the PR description and test/onboarding-content.test.ts.
 
 import foundations from './onboarding/foundations.js';
+import lab from './onboarding/lab.js';
 import frontend from './onboarding/frontend.js';
 import python from './onboarding/python.js';
 import java from './onboarding/java.js';
@@ -9,6 +10,7 @@ import deployment from './onboarding/deployment.js';
 import security from './onboarding/security.js';
 import aiSecurity from './onboarding/ai-security.js';
 import foundationsGuides from './onboarding/guides/foundations.js';
+import labGuides from './onboarding/guides/lab.js';
 import frontendGuides from './onboarding/guides/frontend.js';
 import pythonGuides from './onboarding/guides/python.js';
 import javaGuides from './onboarding/guides/java.js';
@@ -21,6 +23,7 @@ export const ONBOARDING_REVIEWED = '2026-12';
 
 const TRACKS = [
   [foundations, foundationsGuides],
+  [lab, labGuides],
   [frontend, frontendGuides],
   [python, pythonGuides],
   [java, javaGuides],

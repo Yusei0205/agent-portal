@@ -617,7 +617,7 @@ function Shell({ user, onSignOut }) {
           ) : isHelpRoute ? (
             <Help route={route} projectId={navProjectId} />
           ) : isOnboardingRoute ? (
-            <Onboarding route={route} />
+            <Onboarding route={route} onProjectsChange={loadProjects} />
           ) : isUsersRoute ? (
             <AdminPanel user={user} />
           ) : isLoopSpecsRoute ? (
