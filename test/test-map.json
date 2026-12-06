@@ -1314,6 +1314,19 @@
       ],
       "smokeIds": []
     },
+    "onboarding": {
+      "description": "Developer onboarding page: frontend, backend, CI/CD, deployment and security walkthrough",
+      "sources": [
+        "web/src/pages/Onboarding.jsx",
+        "web/src/lib/onboarding-content.js",
+        "web/src/lib/onboarding-extras.js",
+        "web/src/styles/onboarding.css"
+      ],
+      "tests": [
+        "test/onboarding-content.test.ts"
+      ],
+      "smokeIds": []
+    },
     "attachments": {
       "description": "AI attachments — file upload, preview, and picker for session context",
       "sources": [

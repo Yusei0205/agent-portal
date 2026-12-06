@@ -109,7 +109,7 @@ const NAV_SECTIONS = [
       { tab: 'agentcore', label: 'AgentCore', icon: 'chart', adminOnly: true, advanced: true },
       { tab: 'api',      label: 'API access', icon: 'code-2', advanced: true },
       { tab: 'feedback', label: 'Feedback',   icon: 'inbox', advanced: true },
-      { tab: 'help',     label: 'Help',       icon: 'help' },
+      { tab: 'help',     label: 'Help',       icon: 'help', activeFor: ['onboarding'] },
     ],
   },
 ];
@@ -155,7 +155,7 @@ function isItemActive(item, route, navProjectId, section) {
   if (item.dualScope) {
     return route.tab === item.tab;
   }
-  return !route.projectId && route.tab === item.tab;
+  return !route.projectId && [item.tab, ...(item.activeFor || [])].includes(route.tab);
 }
 
 function initials(name) {

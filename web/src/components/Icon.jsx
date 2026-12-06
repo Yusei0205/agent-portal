@@ -110,6 +110,7 @@ const PATHS = {
   'folder-upload': 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7ZM12 17v-6m0 0-3 3m3-3 3 3',
   'zip-download': 'M12 18v-6M12 18l-3-3m3 3 3-3M5 8H3M5 8a2 2 0 0 1-2-2V5h18v1a2 2 0 0 1-2 2H5ZM3 8v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8',
   slash:        'M6 4h12M6 20h12M16 4 8 20',
+  graduation:   'M2 9l10-5 10 5-10 5L2 9Zm4 2v5c2.5 2.5 9.5 2.5 12 0v-5M22 9v6',
   'idle-stop':  'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 8v4M12 16h.01',
 
   // Jira ticket stub (rounded rect with notch on each side)

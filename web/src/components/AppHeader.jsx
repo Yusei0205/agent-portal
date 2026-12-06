@@ -21,6 +21,7 @@ const PAGE_NAMES = {
   inbox:        'Inbox',
   feedback:     'Feedback',
   help:         'Help',
+  onboarding:   'Dev onboarding',
   connections:  'Connections',
   api:          'API access',
   users:        'Users',

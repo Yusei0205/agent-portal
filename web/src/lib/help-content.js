@@ -794,6 +794,36 @@ export const HELP_TOPICS = [
     ],
   },
 
+  {
+    id: 'onboarding',
+    group: 'portal',
+    title: 'Dev onboarding',
+    icon: 'graduation',
+    page: { tab: 'onboarding' },
+    pageLabel: 'Open Dev onboarding',
+    summary: 'A step-by-step walkthrough for new developers: frontend, backend, CI/CD, deployment and security, with links to the official docs.',
+    sections: [
+      {
+        heading: 'Tabs',
+        rows: [
+          ['Frontend', 'Web basics, React, Next.js, Vue, Tailwind CSS, Vite and tooling.'],
+          ['Backend', 'API fundamentals, Python (uv, FastAPI, Django) and Java (Spring Boot).'],
+          ['CI/CD', 'Pipelines, automated tests, SonarQube quality gates, human approval gates and release strategies.'],
+          ['Deployment', 'Docker, Kubernetes and AWS.'],
+          ['Security', 'The OWASP Top 10, secure coding, secrets, supply chain and cloud security.'],
+        ],
+      },
+      {
+        heading: 'Walking through it',
+        items: [
+          'Each tab is a list of steps. Read a step, follow its official docs links, then press **Done, next** to move on.',
+          'Your progress is saved in this browser; tick or untick **Done** on any step. Search filters the steps of the open tab.',
+          'Link a teammate straight to a step: the address is `#/onboarding/<tab>/<step>`.',
+        ],
+      },
+    ],
+  },
+
   // ── Reference ───────────────────────────────────────────────────────────────
   {
     id: 'shortcuts',
