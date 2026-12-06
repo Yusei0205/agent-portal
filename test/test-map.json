@@ -65,10 +65,12 @@
       "sources": [
         "scripts/test-affected.mjs",
         "scripts/test-pool.mjs",
-        ".github/workflows/ci.yml"
+        ".github/workflows/ci.yml",
+        "scripts/qa-report.mjs"
       ],
       "tests": [
-        "test/test-pool.test.ts"
+        "test/test-pool.test.ts",
+        "test/qa-report.test.ts"
       ],
       "smokeIds": []
     },
