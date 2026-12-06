@@ -6,8 +6,9 @@ inclusion: always
 
 ## TL;DR
 
-**Always use `npm run test:affected` instead of `npm test` or the full smoke suite.**  
-Only run `--all` when explicitly asked, or when you know a shared core file changed.
+- While working and for each commit: `npm run qa` (typecheck, test map, `test:affected`).
+- Before push, pull request or merge: `npm run qa:full` (every step in CLAUDE.md).
+- Both write `qa/report.md`; the `qa-tester` agent and `.claude/skills/verify-portal/SKILL.md` explain the report.
 
 ---
 
@@ -53,7 +54,7 @@ npm run test:checklist
 ## When to use `--all`
 
 Only when:
-- A task explicitly asks for a full test run.
+- A task explicitly asks for a full test run, or the change is going to be pushed or merged (use `npm run qa:full`).
 - You changed a shared core file (`server/db.ts`, `server/http.ts`, `server/util.ts`,
   `server/index.ts`, `server/events.ts`, `web/src/App.jsx`, `web/src/lib/api.js`,
   `package.json`, `scripts/build.mjs`, `test/fixtures.ts`).

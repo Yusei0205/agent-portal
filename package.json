@@ -17,6 +17,8 @@
     "test:file": "node --disable-warning=ExperimentalWarning --import tsx --test --test-timeout=300000",
     "test:engine": "node --disable-warning=ExperimentalWarning --import tsx --test --test-timeout=600000 test/engine/*.test.ts",
     "test:affected": "node scripts/test-affected.mjs",
+    "qa": "node scripts/qa-report.mjs",
+    "qa:full": "node scripts/qa-report.mjs --full",
     "test:map:check": "node scripts/test-map-check.mjs",
     "audit:check": "node scripts/audit-check.mjs",
     "test:checklist": "node scripts/test-checklist.mjs",

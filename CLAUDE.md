@@ -2,7 +2,13 @@
 
 ## Every change must keep all tests passing
 
-Before you commit, open a pull request or merge, run these and make sure each one passes:
+- Each commit: `npm run qa` (typecheck, test map, tests of the affected modules).
+- Before you push, open a pull request or merge: `npm run qa:full`, which runs every step below. CI runs the
+  same on each pull request.
+
+Both write `qa/report.md` (FAIL, PASS WITH GAPS or PASS, then one row per issue) and full logs in `qa/logs/`. A run fails
+if files change while it runs or tests are weakened against `origin/main_v3`. The `qa-tester`
+agent (an independent tester that never edits code) and the `verify-portal` skill run them and add a diagnosis.
 
 ```
 npm ci --prefix agent-runner && npm ci --prefix kiro-runner   # once: the tests import the runners' code

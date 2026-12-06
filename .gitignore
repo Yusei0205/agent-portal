@@ -31,3 +31,6 @@ infra/cdk.out/
 infra/scripts/spike-c-config.json
 # staged runner sources for the harness image build (infra/scripts/deploy-harness.mjs)
 infra/.harness-src/
+
+# QA reports (npm run qa)
+qa/
