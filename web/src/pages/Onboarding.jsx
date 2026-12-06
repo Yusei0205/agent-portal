@@ -18,6 +18,7 @@ import {
 import {
   CodeBlock, Commands, Explain, JumpBar, Libraries, Rich, RootCause, Scenarios, StepByStep, Verify, Workshop,
 } from '../components/OnboardingGuide.jsx';
+import { LabPanel, LabScreenshot } from '../components/PortalLab.jsx';
 
 function Section({ section }) {
   const List = section.steps ? 'ol' : 'ul';
@@ -138,7 +139,7 @@ function Video({ video }) {
   );
 }
 
-export function Onboarding({ route }) {
+export function Onboarding({ route, onProjectsChange }) {
   const { track, module: current } = resolveOnboardingRoute(route?.rest ?? []);
   const [done, setDone] = useState(() => loadProgress());
   const [query, setQuery] = useState('');
@@ -271,8 +272,16 @@ export function Onboarding({ route }) {
               </label>
             </header>
 
+            <LabPanel
+              key={key}
+              trackId={track.id}
+              module={current}
+              onPassed={() => setDone((d) => new Set(d).add(key))}
+              onProjectsChange={onProjectsChange}
+            />
             <JumpBar module={current} />
             {current.visual && <Visual visual={current.visual} />}
+            <LabScreenshot shot={current.screenshot} />
             {current.sections.map((s) => <Section key={s.heading} section={s} />)}
             <Scenarios module={current} />
             <StepByStep module={current} />
