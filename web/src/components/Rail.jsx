@@ -155,7 +155,7 @@ function isItemActive(item, route, navProjectId, section) {
   if (item.dualScope) {
     return route.tab === item.tab;
   }
-  return !route.projectId && route.tab === item.tab;
+  return !route.projectId && [item.tab, ...(item.activeFor || [])].includes(route.tab);
 }
 
 function initials(name) {
