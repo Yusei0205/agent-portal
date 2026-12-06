@@ -24,6 +24,7 @@ import { router, sendJson, requireCookieAuth } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
 import { generateId, now, str, sha256 } from './util.ts';
 import { getApiTokenRepository } from './repositories/api-tokens.ts';
+import { appendAudit } from './audit.ts';
 import { SqliteApiTokenRepository } from './repositories/api-tokens-sqlite.ts';
 import type { TokenRecord } from './repositories/api-tokens.ts';
 
@@ -194,6 +195,11 @@ export function registerApiTokenRoutes(): void {
         created_at: now(),
       });
 
+      // A token is a credential that acts as this user, so who made one (never the secret) belongs in the audit log.
+      appendAudit(null, req.user!.id, 'api-token.create', `api-token:${record.id}`, {
+        name, scopes, projectId, expiresAt, prefix: record.prefix,
+      }, req.ip ?? null);
+
       sendJson(res, 201, { token, info: tokenView(record) });
     }),
   );
@@ -210,6 +216,7 @@ export function registerApiTokenRoutes(): void {
       }
       if (!t.revoked_at) {
         await repo.revoke(t.id, t.user_id, now());
+        appendAudit(null, req.user!.id, 'api-token.revoke', `api-token:${t.id}`, { name: t.name, prefix: t.prefix }, req.ip ?? null);
       }
       sendJson(res, 200, { ok: true });
     }),

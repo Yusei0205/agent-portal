@@ -259,6 +259,23 @@ describe('Connect > Telegram settings (saved in the portal, applied without a re
     assert.equal(r.status, 200);
     assert.equal((r.body as { saved: boolean }).saved, false);
 
+    // Nothing saved and no token given: refused, rather than "Saved." for a bot that cannot start.
+    r = await fetchJson(baseUrl, '/api/telegram', { method: 'PUT', cookie, body: { allowedChatIds: '', enabled: true } });
+    assert.equal(r.status, 400);
+    assert.match(String((r.body as { error: string }).error), /bot token/i);
+    assert.equal(((await fetchJson(baseUrl, '/api/telegram', { cookie })).body as { saved: boolean }).saved, false, 'nothing was saved');
+
+    // With .env running the bot, saving without a token would replace it with an empty one and stop the bot.
+    const envToken = process.env.TELEGRAM_BOT_TOKEN;
+    process.env.TELEGRAM_BOT_TOKEN = BOT_TOKEN;
+    try {
+      r = await fetchJson(baseUrl, '/api/telegram', { method: 'PUT', cookie, body: { allowedChatIds: ME } });
+      assert.equal(r.status, 400);
+      assert.match(String((r.body as { error: string }).error), /\.env/);
+    } finally {
+      if (envToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN; else process.env.TELEGRAM_BOT_TOKEN = envToken;
+    }
+
     r = await fetchJson(baseUrl, '/api/telegram', { method: 'PUT', cookie, body: { botToken: BOT_TOKEN, allowedChatIds: '12, abc' } });
     assert.equal(r.status, 400);
     assert.match(String((r.body as { error: string }).error), /abc/);

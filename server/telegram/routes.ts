@@ -90,6 +90,16 @@ export function registerTelegramRoutes(): void {
       if (!BOT_TOKEN_RE.test(t)) { sendJson(res, 400, { error: 'That does not look like a bot token from @BotFather (it looks like 123456789:AAE…).' }); return; }
       next.botToken = t;
     }
+    if (!next.botToken) {
+      // Saved settings replace the .env ones, so saving without any token would turn off a bot that .env runs and
+      // report "Saved." for a bot that cannot start.
+      sendJson(res, 400, {
+        error: process.env.TELEGRAM_BOT_TOKEN
+          ? 'The bot runs with the token in .env. Paste that token here too to manage the bot from this page.'
+          : 'Paste the bot token from @BotFather first.',
+      });
+      return;
+    }
     if (body.allowedChatIds !== undefined) {
       const ids = parseChatIds(body.allowedChatIds);
       if (typeof ids === 'string') { sendJson(res, 400, { error: ids }); return; }

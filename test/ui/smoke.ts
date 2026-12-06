@@ -1280,6 +1280,17 @@ async function main() {
         for (const u of ['repos', 'doc-types', 'knowledge/build', 'generated-docs', 'generated-docs/g9/refresh', 'knowledge']) await p.unroute(`**/api/projects/${projectId}/${u}`).catch(() => {});
       }
     }, page);
+    await test('Old #/learn address points to Knowledge › Learn instead of "Coming soon"', async (p) => {
+      await goto(p, `/p/${projectId}/knowledge`);
+      await goto(p, '/learn');
+      await assertNoPlaceholder(p);
+      await assertHeading(p, 'Page not found');
+      const link = p.locator('main a', { hasText: 'Open it' });
+      await link.click();
+      await p.waitForFunction(() => location.hash.endsWith('/knowledge/learn'), null, { timeout: T.medium });
+      const selected = await p.locator('[role="tab"][aria-selected="true"], .tab-bar .active').first().textContent();
+      if (!selected?.includes('Learn')) throw new Error(`Learn tab not open, selected: ${selected}`);
+    }, page);
     } // end §4 knowledge
 
     // ── 5. Create ────────────────────────────────────────────────────────
@@ -3880,6 +3891,26 @@ async function main() {
       await assertHeading(p, /tests/i);
       const newBtn = p.locator('button').filter({ hasText: /new test project/i }).first();
       await newBtn.waitFor({ timeout: 8000 });
+    }, page);
+
+    await test('Tests page lists test projects without waiting for the slow browser check', async (p) => {
+      // The server launches Chromium to answer /api/tests/capability, which can take many seconds on a busy machine.
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      await p.route('**/api/tests/capability', async (route) => { await held; await route.fulfill({ json: { available: true } }).catch(() => {}); });
+      let asked = false;
+      p.on('request', (r) => { if (r.url().includes('/api/tests/capability')) asked = true; });
+      try {
+        // Arrive from another page so the Tests page mounts again and asks for the check.
+        await goto(p, `/p/${projectId}/knowledge`, 300);
+        await goto(p, `/p/${projectId}/tests`, 300);
+        const newBtn = p.locator('button').filter({ hasText: /new test project/i }).first();
+        await newBtn.waitFor({ timeout: T.medium });
+        if (!asked) throw new Error('The Tests page did not ask for the browser check, so this test proved nothing');
+      } finally {
+        release();
+        await p.unroute('**/api/tests/capability').catch(() => {});
+      }
     }, page);
 
     let testProjectId = '';

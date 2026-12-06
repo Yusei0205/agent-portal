@@ -21,6 +21,7 @@ import { one, all, run as dbRun } from '../server/db.ts';
 import { generateId, now } from '../server/util.ts';
 import { encrypt } from '../server/secrets.ts';
 import { setModelCallFn } from '../server/testing/index.ts';
+import { setBrowserCapabilityProbe } from '../server/testing/projects.ts';
 import { totp, hotp, base32ToBuffer } from '../server/testing/totp.ts';
 import { validateStep, validateSteps } from '../server/testing/types.ts';
 import type { Step } from '../server/testing/types.ts';
@@ -987,6 +988,22 @@ describe('API token scope enforcement', () => {
   it('capability endpoint requires auth', async () => {
     const r = await fetchJson(baseUrl, '/api/tests/capability', {});
     assert.equal(r.status, 401);
+  });
+
+  it('capability: one browser check serves requests that arrive together and later ones, instead of a launch each', async () => {
+    let launches = 0;
+    setBrowserCapabilityProbe(async () => { launches += 1; await new Promise((r) => setTimeout(r, 50)); return { available: false, reason: 'probe' }; });
+    try {
+      const [a, b] = await Promise.all([
+        fetchJson(baseUrl, '/api/tests/capability', { cookie: adminCookie }),
+        fetchJson(baseUrl, '/api/tests/capability', { cookie: adminCookie }),
+      ]);
+      const c = await fetchJson(baseUrl, '/api/tests/capability', { cookie: adminCookie });
+      for (const r of [a, b, c]) assert.deepEqual(r.body, { available: false, reason: 'probe' });
+      assert.equal(launches, 1);
+    } finally {
+      setBrowserCapabilityProbe(null);
+    }
   });
 
   it('capability endpoint returns availability info', async () => {
