@@ -95,6 +95,29 @@ export function setSSOClientFactory(
   _ssoClientFactory = fn;
 }
 
+/**
+ * A message the person can act on when the SSO sign-in cannot start. The AWS SDK reports an unreachable endpoint (no
+ * network, a proxy, a region with no Identity Center) as a bare "UnknownError", which said nothing about what to fix.
+ */
+export function explainSsoStartError(e: unknown, region: string): string {
+  const err = (e ?? {}) as { name?: string; code?: string; message?: string; cause?: { code?: string } };
+  const name = String(err.name ?? '');
+  const raw = String(err.message ?? e ?? '');
+  const code = String(err.code ?? err.cause?.code ?? '');
+  if (/^Invalid(Request|Client|Scope)Exception$/.test(name) || /start ?url/i.test(raw)) {
+    return `AWS did not accept this SSO start URL (${name || raw}). Check that it is your IAM Identity Center access portal URL `
+      + `(it looks like https://d-xxxxxxxxxx.awsapps.com/start) and that ${region} is the region your Identity Center is in.`;
+  }
+  const unreachable = name === 'UnknownError' || name === 'TimeoutError'
+    || /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH/.test(`${code} ${raw}`)
+    || /fetch failed|getaddrinfo|socket hang up|network/i.test(raw);
+  if (unreachable) {
+    return `Could not reach AWS IAM Identity Center in ${region}. Check that ${region} is the region your Identity Center is in, `
+      + `and that this computer can reach oidc.${region}.amazonaws.com (no proxy or firewall blocking it).`;
+  }
+  return `Failed to start Bedrock SSO flow: ${raw || name || 'unknown error'}`;
+}
+
 async function makeSSOOIDCClient(region: string): Promise<SSOOIDCClientLike> {
   if (_oidcClientFactory) return _oidcClientFactory(region);
 
@@ -579,8 +602,7 @@ export function registerBedrockSsoRoutes(): void {
           interval: da.interval,
         });
       } catch (e: unknown) {
-        const msg = String((e as Error)?.message ?? e);
-        throw new HttpError(502, `Failed to start Bedrock SSO flow: ${msg}`);
+        throw new HttpError(502, explainSsoStartError(e, region));
       }
     },
   );

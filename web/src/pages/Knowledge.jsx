@@ -513,8 +513,9 @@ const TABS = [
   { id: 'learn',     label: 'Learn'     },
 ];
 
-export function Knowledge({ projectId }) {
-  const [tab, setTab] = useState('docs');
+export function Knowledge({ projectId, initialTab }) {
+  // #/p/<id>/knowledge/<tab> opens that tab (Learn is linked from old #/learn addresses).
+  const [tab, setTab] = useState(() => (TABS.some((t) => t.id === initialTab) ? initialTab : 'docs'));
   const [setupOpen, setSetupOpen] = useState(false);
   const [viewer, setViewer] = useState(null); // { docId, name, passage?, heading? }
 

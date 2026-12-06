@@ -284,3 +284,23 @@ describe('GET /api/admin/api-tokens — admin list', () => {
     assert.equal(r.status, 403);
   });
 });
+
+describe('API tokens are recorded in the audit log', () => {
+  test('creating and revoking a token each add an entry, without the secret', async () => {
+    const created = await fetchJson(baseUrl, '/api/api-tokens', { body: { name: 'audit-me', scopes: ['write'] }, cookie: adminCookie });
+    assert.equal(created.status, 201);
+    const { token, info } = created.body as { token: string; info: { id: string } };
+    assert.equal((await fetchJson(baseUrl, `/api/api-tokens/${info.id}`, { method: 'DELETE', cookie: adminCookie })).status, 200);
+
+    let entries: Array<{ action: string; target: string | null; detail: unknown }> = [];
+    for (let i = 0; i < 20; i += 1) {
+      // Audit writes are in the background: give them a moment.
+      const log = await fetchJson(baseUrl, '/api/admin/audit-log?limit=200', { cookie: adminCookie });
+      entries = ((log.body as { entries: typeof entries }).entries ?? []).filter((e) => e.target === `api-token:${info.id}`);
+      if (entries.length >= 2) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.deepEqual(entries.map((e) => e.action).sort(), ['api-token.create', 'api-token.revoke']);
+    assert.ok(!JSON.stringify(entries).includes(token), 'the token itself is never logged');
+  });
+});

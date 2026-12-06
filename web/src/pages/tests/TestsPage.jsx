@@ -2588,6 +2588,8 @@ function TestProjectList({ projectId, onSelect }) {
   const load = useCallback(async () => {
     setError(null);
     try {
+      // The browser check launches Chromium on the server and can take seconds: the list never waits for it, and the
+      // banner appears once the answer is in.
       api.get('/api/tests/capability').then(setCapability, () => setCapability(null));
       const [pd, repoData] = await Promise.all([
         api.get(`/api/projects/${projectId}/tests`),

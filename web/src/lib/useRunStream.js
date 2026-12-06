@@ -11,8 +11,9 @@
  *   error     — string | null
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { realtimeAvailable, subscribeChannel } from './realtime.js';
+import { subscribeStream } from './events.js';
 import { insertRunEvent, mergeRunEvents } from './runEventOrder.js';
 
 /**
@@ -26,51 +27,9 @@ export function useRunStream(runId) {
     error: null,
   });
 
-  // Keep a ref to the set of event IDs we've already received so we can
-  // deduplicate the historical replay if the stream reconnects.
+  // The ids of the events already shown, so the replay a stream sends on connect and the history pages are not
+  // shown twice.
   const seen = useRef(/** @type {Set<string | number>} */ (new Set()));
-  const retryTimer = useRef(null);
-  const esRef = useRef(/** @type {EventSource | null} */ (null));
-
-  const connect = useCallback((id, alive) => {
-    const url = `/api/runs/${encodeURIComponent(id)}/events`;
-    const es = new EventSource(url, { withCredentials: true });
-    esRef.current = es;
-
-    es.onopen = () => {
-      if (!alive.v) return;
-      setState((s) => ({ ...s, connected: true, error: null }));
-    };
-
-    es.onmessage = (e) => {
-      if (!alive.v) return;
-      try {
-        const frame = JSON.parse(e.data);
-        // The server wraps each event as { type: 'event', event: {...} }
-        if (frame.type === 'event' && frame.event) {
-          const ev = frame.event;
-          const key = ev.id ?? `${ev.type}-${ev.created_at}`;
-          if (seen.current.has(key)) return;
-          seen.current.add(key);
-          setState((s) => ({ ...s, events: [...s.events, ev] }));
-        }
-      } catch {
-        // ignore malformed frames
-      }
-    };
-
-    es.onerror = () => {
-      if (!alive.v) return;
-      es.close();
-      setState((s) => ({ ...s, connected: false }));
-      // Auto-reconnect after 3 s
-      retryTimer.current = setTimeout(() => {
-        if (alive.v) connect(id, alive);
-      }, 3000);
-    };
-
-    return es;
-  }, []);
 
   useEffect(() => {
     if (!runId) {
@@ -99,16 +58,6 @@ export function useRunStream(runId) {
 
     realtimeAvailable().then(async (enabled) => {
       if (!alive.v) return;
-      if (!enabled) { connect(runId, alive); return; }
-
-      // Cloud portal: subscribe first so nothing is missed, then load the stored history and merge by id.
-      const queued = [];
-      let historyLoaded = false;
-      unsubRealtime = subscribeChannel(`/run/${runId}`, (ev) => {
-        if (!historyLoaded) queued.push(ev); else addEvent(ev);
-      });
-      setState((s) => ({ ...s, connected: true, error: null }));
-
       // The stored events after the last one shown, in pages: a long run has tens of thousands of events, and one
       // request used to return only the first 5000, so a reloaded page stopped part of the way through the run.
       let lastId = 0;
@@ -132,6 +81,29 @@ export function useRunStream(runId) {
           if (fresh.length && alive.v) setState((s) => ({ ...s, events: mergeRunEvents(s.events, fresh) }));
         }
       };
+
+      if (!enabled) {
+        // Local portal: the run's stream is shared with the other tabs showing this run (web/src/lib/events.js), so
+        // three tabs on one session hold one connection instead of three. The tab that opens the stream gets the
+        // stored events replayed on connect; a tab that joins a stream another tab already holds reads them from the
+        // history endpoint. Events seen twice are dropped by id.
+        unsubRealtime = subscribeStream(`/api/runs/${encodeURIComponent(runId)}/events`, (frame) => {
+          // The server wraps each event as { type: 'event', event: {...} }
+          if (frame && frame.type === 'event' && frame.event) addEvent(frame.event);
+        });
+        setState((s) => ({ ...s, connected: true, error: null }));
+        try { await loadHistory(); } catch { /* live events still arrive */ }
+        return;
+      }
+
+      // Cloud portal: subscribe first so nothing is missed, then load the stored history and merge by id.
+      const queued = [];
+      let historyLoaded = false;
+      unsubRealtime = subscribeChannel(`/run/${runId}`, (ev) => {
+        if (!historyLoaded) queued.push(ev); else addEvent(ev);
+      });
+      setState((s) => ({ ...s, connected: true, error: null }));
+
       try { await loadHistory(); } catch { /* live events still arrive */ }
       historyLoaded = true;
       for (const ev of queued) addEvent(ev);
@@ -161,13 +133,10 @@ export function useRunStream(runId) {
     return () => {
       alive.v = false;
       if (onVisible) document.removeEventListener('visibilitychange', onVisible);
-      clearTimeout(retryTimer.current);
       if (pollTimer) clearTimeout(pollTimer);
-      esRef.current?.close();
-      esRef.current = null;
       if (unsubRealtime) unsubRealtime();
     };
-  }, [runId, connect]);
+  }, [runId]);
 
   return state;
 }
