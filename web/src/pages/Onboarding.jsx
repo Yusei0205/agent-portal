@@ -1,5 +1,5 @@
 // Developer onboarding: one tab per track, one step per module, progress kept in this browser.
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.jsx';
 import { PageHeader } from '../components/PageHeader.jsx';
 import { navigate } from '../lib/router.js';
@@ -13,17 +13,11 @@ import {
   saveProgress,
   searchModules,
   trackProgress,
+  youtubeUrls,
 } from '../lib/onboarding-content.js';
-import { youtubeUrls } from '../lib/onboarding-extras.js';
-
-function Rich({ text }) {
-  const parts = String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean);
-  return parts.map((p, i) => {
-    if (p.startsWith('**') && p.endsWith('**')) return <strong key={i}>{p.slice(2, -2)}</strong>;
-    if (p.startsWith('`') && p.endsWith('`')) return <code key={i}>{p.slice(1, -1)}</code>;
-    return <Fragment key={i}>{p}</Fragment>;
-  });
-}
+import {
+  CodeBlock, Commands, Explain, JumpBar, Libraries, Rich, RootCause, Scenarios, StepByStep, Verify, Workshop,
+} from '../components/OnboardingGuide.jsx';
 
 function Section({ section }) {
   const List = section.steps ? 'ol' : 'ul';
@@ -45,29 +39,6 @@ function Section({ section }) {
           ))}
         </dl>
       )}
-    </section>
-  );
-}
-
-function CodeSample({ code }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code.text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch { /* clipboard blocked */ }
-  };
-  return (
-    <section className="help-section onb-code">
-      <div className="onb-code-head">
-        <h3>{code.label}</h3>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={copy} aria-label={`Copy: ${code.label}`}>
-          <Icon name={copied ? 'check' : 'copy'} size={14} />
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-      <pre><code>{code.text}</code></pre>
     </section>
   );
 }
@@ -134,7 +105,7 @@ function Notes({ notes }) {
 
 function Troubleshooting({ rows }) {
   return (
-    <section className="help-section">
+    <section id="onb-trouble" className="help-section">
       <h3>Common troubleshooting</h3>
       <dl className="help-rows onb-trouble">
         {rows.map(([symptom, fix], i) => (
@@ -300,11 +271,25 @@ export function Onboarding({ route }) {
               </label>
             </header>
 
+            <JumpBar module={current} />
             {current.visual && <Visual visual={current.visual} />}
             {current.sections.map((s) => <Section key={s.heading} section={s} />)}
+            <Scenarios module={current} />
+            <StepByStep module={current} />
+            {current.code && (
+              <section className="help-section">
+                <h3>Example</h3>
+                <CodeBlock label={current.code.label} text={current.code.text} />
+              </section>
+            )}
+            <Commands module={current} />
+            <Libraries module={current} />
+            <Verify module={current} />
             {current.notes?.length > 0 && <Notes notes={current.notes} />}
             {current.troubleshooting?.length > 0 && <Troubleshooting rows={current.troubleshooting} />}
-            {current.code && <CodeSample code={current.code} />}
+            <RootCause module={current} />
+            <Explain module={current} />
+            <Workshop module={current} />
             {current.video && <Video video={current.video} />}
 
             {current.links?.length > 0 && (

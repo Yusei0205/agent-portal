@@ -1317,11 +1317,13 @@
       "smokeIds": []
     },
     "onboarding": {
-      "description": "Developer onboarding page: frontend, backend, CI/CD, deployment and security walkthrough",
+      "description": "Developer onboarding page: foundations, language tracks, CI/CD, deployment, security and AI security, with guides and workshops",
       "sources": [
         "web/src/pages/Onboarding.jsx",
         "web/src/lib/onboarding-content.js",
-        "web/src/lib/onboarding-extras.js",
+        "web/src/lib/onboarding/*.js",
+        "web/src/lib/onboarding/guides/*.js",
+        "web/src/components/OnboardingGuide.jsx",
         "web/src/styles/onboarding.css"
       ],
       "tests": [
