@@ -46,7 +46,7 @@ describe('qa report', () => {
     assert.deepEqual(extractIssues(tsc, 2), [
       { where: 'server/x.ts(3,7)', problem: "error TS2322: Type 'string' is not assignable to type 'number'.", kind: 'failure' },
     ]);
-    const affected = '  ✗ auth (backend)\n      ✗ rejects expired tokens (test/auth.test.ts)\n  ✓ Passed        (3): a, b, c\n  ✗ Failed        (1): auth';
+    const affected = 'Results: 9 passed, 0 failed\n  ✗ auth (backend)\n      ✗ rejects expired tokens (test/auth.test.ts)\n  ✓ Passed        (3): a, b, c\n  ✗ Failed        (1): auth';
     assert.deepEqual(extractIssues(affected, 1).map((i: { problem: string }) => i.problem), ['✗ auth (backend)', '✗ rejects expired tokens (test/auth.test.ts)']);
     assert.deepEqual(testCounts(affected), { passedModules: 3, failedModules: 1 });
     assert.deepEqual(testCounts('====\nResults: 216 passed, 0 failed\n'), { pass: 216, fail: 0 });
@@ -63,7 +63,7 @@ describe('qa report', () => {
     const clean = await runQa({ outDir, log: quiet, git: cleanGit, run: async () => ({ code: 0, output: '# pass 5\n# fail 0', durationMs: 1200 }) });
     assert.equal(clean.verdict, 'PASS');
     const report = fs.readFileSync(path.join(outDir, 'report.md'), 'utf8');
-    assert.match(report, /\*\*PASS\. No issues\.\*\* 3 of 3 steps passed and no test was skipped\./);
+    assert.match(report, /\*\*PASS\. No issues\.\*\* 3 of 3 steps passed\. This mode does not list skipped tests; `npm run qa:full` does\./);
     assert.doesNotMatch(report, /## Issues|## Not verified/);
 
     const gaps = await runQa({ outDir, log: quiet, git: cleanGit, run: async () => ({ code: 0, output: TAP.replace('not ok 1 - adds', 'ok 1 - adds'), durationMs: 5 }) });

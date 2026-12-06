@@ -25,7 +25,7 @@ export const STEPS = {
   quick: [
     { id: 'typecheck', cmd: 'npm run typecheck' },
     { id: 'test-map', cmd: 'npm run test:map:check' },
-    { id: 'affected-tests', cmd: 'npm run test:affected' },
+    { id: 'affected-tests', cmd: 'npm run test:affected', hidesSkips: true },
   ],
   full: [
     { id: 'runner-deps', cmd: 'npm ci --prefix agent-runner --no-audit --no-fund && npm ci --prefix kiro-runner --no-audit --no-fund' },
@@ -102,10 +102,10 @@ export function testCounts(output) {
   const last = (re) => { const all = [...output.matchAll(re)]; return all.length ? Number(all.at(-1)[1]) : null; };
   const pass = last(/^# pass (\d+)$/gm), fail = last(/^# fail (\d+)$/gm);
   if (pass !== null) return { pass, fail: fail ?? 0 };
-  const smoke = [...output.matchAll(/^Results: (\d+) passed, (\d+) failed/gm)].at(-1);
-  if (smoke) return { pass: Number(smoke[1]), fail: Number(smoke[2]) };
   const passedModules = last(/✓ Passed\s+\((\d+)\)/g), failedModules = last(/✗ Failed\s+\((\d+)\)/g);
-  return passedModules !== null || failedModules !== null ? { passedModules: passedModules ?? 0, failedModules: failedModules ?? 0 } : null;
+  if (passedModules !== null || failedModules !== null) return { passedModules: passedModules ?? 0, failedModules: failedModules ?? 0 };
+  const smoke = [...output.matchAll(/^Results: (\d+) passed, (\d+) failed/gm)].at(-1);
+  return smoke ? { pass: Number(smoke[1]), fail: Number(smoke[2]) } : null;
 }
 
 /** Tests that did not run: TAP `# SKIP` / `# TODO` leaves, with their reason. */
@@ -180,7 +180,7 @@ export function renderReport(summary) {
   const line = verdict === 'FAIL'
     ? `**FAIL.** ${issues.length} issue${issues.length === 1 ? '' : 's'}; ${failedSteps} of ${steps.length} steps failed${integrity.length ? `, ${integrity.length} integrity problem${integrity.length === 1 ? '' : 's'}` : ''}.`
     : verdict === 'PASS'
-      ? `**PASS. No issues.** ${steps.length} of ${steps.length} steps passed and no test was skipped.`
+      ? `**PASS. No issues.** ${steps.length} of ${steps.length} steps passed${steps.some((s) => s.hidesSkips) ? '. This mode does not list skipped tests; `npm run qa:full` does.' : ' and no test was skipped.'}`
       : `**PASS WITH GAPS.** ${steps.length} of ${steps.length} steps passed, but ${skipped.length} test${skipped.length === 1 ? ' was' : 's were'} skipped and ${skipped.length === 1 ? 'is' : 'are'} not verified here.`;
   const out = [
     `# QA report (${mode})`,
@@ -253,7 +253,7 @@ export async function runQa({ mode = 'quick', base = 'origin/main_v3', outDir = 
     const { code, output, durationMs } = await run(step, path.join(outDir, 'logs', `${step.id}.log`));
     const issues = extractIssues(output, code);
     const ok = code === 0;
-    summary.steps.push({ id: step.id, ok, exitCode: code, durationMs, counts: testCounts(output), issues: ok ? [] : issues, skipped: skippedTests(output) });
+    summary.steps.push({ id: step.id, ok, exitCode: code, durationMs, counts: testCounts(output), issues: ok ? [] : issues, skipped: skippedTests(output), ...(step.hidesSkips ? { hidesSkips: true } : {}) });
     log(`  ${ok ? '✓' : '✗'} ${step.id} (${fmtTime(durationMs)})`);
   }
   if (treeState(git) !== before) {
