@@ -77,13 +77,31 @@ registerShortcuts([
 
 // ── Shell ─────────────────────────────────────────────────────────────────────
 
-function Placeholder({ tab }) {
-  // Capitalise first letter and replace hyphens with spaces as a fallback label
-  const label = tab ? tab.charAt(0).toUpperCase() + tab.slice(1).replace(/-/g, ' ') : 'Page';
+/**
+ * Pages that moved: an old link or bookmark lands on the page's new home instead of a dead end.
+ * Learn is a tab of Knowledge and Simulation a part of Tests, both per project.
+ */
+const MOVED_PAGES = {
+  learn: { label: 'Knowledge › Learn', to: (pid) => pid && `#/p/${encodeURIComponent(pid)}/knowledge/learn` },
+  simulation: { label: 'Tests › API simulation', to: (pid) => pid && `#/p/${encodeURIComponent(pid)}/tests/simulation` },
+};
+
+function NotFound({ tab, projectId }) {
+  const moved = MOVED_PAGES[tab];
+  const target = moved ? moved.to(projectId) : null;
   return (
     <div className="page">
-      <h1>{label}</h1>
-      <p className="muted">Coming soon.</p>
+      <h1>Page not found</h1>
+      {moved ? (
+        <p className="muted">
+          This page is now under <strong>{moved.label}</strong>.{' '}
+          {target ? <a href={target}>Open it</a> : 'Open a project first, then find it there.'}
+        </p>
+      ) : (
+        <p className="muted">
+          There is no page at this address. It may be an old link. <a href="#/dashboard">Go to the dashboard</a>
+        </p>
+      )}
     </div>
   );
 }
@@ -589,7 +607,7 @@ function Shell({ user, onSignOut }) {
           ) : isCreateRoute ? (
             <Create projectId={route.projectId} />
           ) : isKnowledgeRoute ? (
-            <Knowledge projectId={route.projectId} />
+            <Knowledge projectId={route.projectId} initialTab={route.rest?.[0]} />
           ) : isVaultRoute ? (
             <Vault projectId={route.projectId} user={user} />
           ) : isAccountRoute ? (
@@ -623,7 +641,7 @@ function Shell({ user, onSignOut }) {
           ) : isMailRoute ? (
             <Mail projectId={route.projectId} />
           ) : (
-            <Placeholder tab={route.tab} />
+            <NotFound tab={route.tab} projectId={navProjectId} />
           )}
         </main>
       </div>

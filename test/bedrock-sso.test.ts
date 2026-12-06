@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
 import {
   setSSOOIDCClientFactory,
+  explainSsoStartError,
   setSSOClientFactory,
   signOutSso,
   getSsoSignedInState,
@@ -994,5 +995,62 @@ describe('Bedrock SSO — accounts/roles endpoints work any time session is vali
     const body = r.body as { roles: Array<{ roleName: string }> };
     assert.ok(Array.isArray(body.roles));
     assert.ok(body.roles.length > 0, 'should return roles');
+  });
+});
+
+describe('Bedrock SSO: a sign-in that cannot start says what to fix', () => {
+  it('an unreachable AWS endpoint (the SDK\'s bare "UnknownError") names the region and the host to check', () => {
+    const e = Object.assign(new Error('UnknownError'), { name: 'UnknownError' });
+    const msg = explainSsoStartError(e, 'ap-southeast-1');
+    assert.match(msg, /Could not reach AWS IAM Identity Center in ap-southeast-1/);
+    assert.match(msg, /oidc\.ap-southeast-1\.amazonaws\.com/);
+    assert.doesNotMatch(msg, /UnknownError/);
+  });
+
+  it('a network failure from fetch is explained the same way', () => {
+    const e = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    assert.match(explainSsoStartError(e, 'us-east-1'), /Could not reach AWS IAM Identity Center in us-east-1/);
+  });
+
+  it('a start URL AWS rejects points at the URL and region', () => {
+    const e = Object.assign(new Error('Invalid start url'), { name: 'InvalidRequestException' });
+    const msg = explainSsoStartError(e, 'us-east-1');
+    assert.match(msg, /did not accept this SSO start URL/);
+    assert.match(msg, /awsapps\.com\/start/);
+  });
+
+  it('any other error keeps its own message', () => {
+    assert.equal(explainSsoStartError(new Error('Rate exceeded'), 'us-east-1'), 'Failed to start Bedrock SSO flow: Rate exceeded');
+  });
+});
+
+describe('Bedrock SSO: start route when AWS cannot be reached', () => {
+  let baseUrl: string;
+  let adminCookie: string;
+
+  before(async () => {
+    const ts = await createTestServer();
+    baseUrl = ts.baseUrl;
+    adminCookie = await loginAdmin(baseUrl);
+    setSSOOIDCClientFactory(() => ({
+      registerClient: async () => { throw Object.assign(new Error('UnknownError'), { name: 'UnknownError' }); },
+      startDeviceAuthorization: async () => { throw new Error('not reached'); },
+      createToken: async () => { throw new Error('not reached'); },
+    }) as unknown as SSOOIDCClientLike);
+  });
+
+  after(async () => {
+    setSSOOIDCClientFactory(null);
+    await cleanup();
+  });
+
+  it('answers 502 with the actionable message instead of "UnknownError"', async () => {
+    const r = await fetchJson(baseUrl, '/api/settings/bedrock-sso/start', {
+      method: 'POST',
+      body: { startUrl: 'https://d-test.awsapps.com/start', region: 'eu-west-1' },
+      cookie: adminCookie,
+    });
+    assert.equal(r.status, 502);
+    assert.match(String((r.body as { error: string }).error), /Could not reach AWS IAM Identity Center in eu-west-1/);
   });
 });

@@ -1280,6 +1280,17 @@ async function main() {
         for (const u of ['repos', 'doc-types', 'knowledge/build', 'generated-docs', 'generated-docs/g9/refresh', 'knowledge']) await p.unroute(`**/api/projects/${projectId}/${u}`).catch(() => {});
       }
     }, page);
+    await test('Old #/learn address points to Knowledge › Learn instead of "Coming soon"', async (p) => {
+      await goto(p, `/p/${projectId}/knowledge`);
+      await goto(p, '/learn');
+      await assertNoPlaceholder(p);
+      await assertHeading(p, 'Page not found');
+      const link = p.locator('main a', { hasText: 'Open it' });
+      await link.click();
+      await p.waitForFunction(() => location.hash.endsWith('/knowledge/learn'), null, { timeout: T.medium });
+      const selected = await p.locator('[role="tab"][aria-selected="true"], .tab-bar .active').first().textContent();
+      if (!selected?.includes('Learn')) throw new Error(`Learn tab not open, selected: ${selected}`);
+    }, page);
     } // end §4 knowledge
 
     // ── 5. Create ────────────────────────────────────────────────────────
