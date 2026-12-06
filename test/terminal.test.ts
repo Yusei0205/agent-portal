@@ -25,6 +25,7 @@ import {
   _overridePtyForTest,
   _resetShellCacheForTest,
   shutdownAllTerminals,
+  killPty,
 } from '../server/terminal.ts';
 
 // ── 1. buildSafeEnv ───────────────────────────────────────────────────────────
@@ -348,6 +349,8 @@ describe('PTY integration — real @lydell/node-pty', () => {
     const { cmd: shellCmd, args: shellArgs } = _defaultShellForTest();
 
     let collected = '';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let ptyProc: any;
 
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(
@@ -355,8 +358,6 @@ describe('PTY integration — real @lydell/node-pty', () => {
         20_000,
       );
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let ptyProc: any;
       try {
         ptyProc = ptyMod.spawn(shellCmd, shellArgs, {
           name: 'xterm-256color',
@@ -377,10 +378,8 @@ describe('PTY integration — real @lydell/node-pty', () => {
 
       ptyProc.onData((data: string) => {
         collected += data;
-        // Check after each chunk whether we got 'hello'
         if (collected.toLowerCase().includes('hello')) {
           clearTimeout(timeout);
-          try { ptyProc.kill(); } catch { /* ignore */ }
           resolve();
         }
       });
@@ -397,15 +396,13 @@ describe('PTY integration — real @lydell/node-pty', () => {
           if (isWin) {
             ptyProc.write('echo hello\r');
           } else {
-            ptyProc.write('echo hello\n');
+            // Quotes keep "hello" out of the echoed input, so only the command's output matches.
+            ptyProc.write("echo hel''lo\n");
           }
         } catch { /* ignore — process may have already exited */ }
-        // Safety kill after another 8s if onExit hasn't fired
-        setTimeout(() => {
-          try { ptyProc.kill(); } catch { /* ignore */ }
-        }, 8000);
       }, startupDelay);
     });
+    await killPty(ptyProc);
 
     // Strip ANSI escape codes for comparison
     const plainOutput = collected.replace(/\x1b\[[0-9;]*[mGKHJsu]/g, '').toLowerCase();
@@ -445,7 +442,7 @@ describe('PTY integration — real @lydell/node-pty', () => {
       ptyProc.resize(80, 24);
     }, 'resize back to original must not throw');
 
-    try { ptyProc.kill(); } catch { /* ignore */ }
+    await killPty(ptyProc);
   });
 
   it('kill() does not throw on an already-dead PTY', async () => {
@@ -480,6 +477,33 @@ describe('PTY integration — real @lydell/node-pty', () => {
     try { ptyProc.kill(); } catch { threw = true; }
     // Either outcome is acceptable — we just must not let it crash the process
     assert.ok(true, `kill after exit: threw=${threw} (both OK)`);
+  });
+});
+
+// ── killPty ──────────────────────────────────────────────────────────────────
+
+describe('killPty', () => {
+  const fakePty = (exitsOn: string[]) => {
+    const signals: string[] = [];
+    let onExit: ((e: { exitCode: number }) => void) | null = null;
+    return {
+      signals,
+      onData() {}, write() {}, resize() {},
+      onExit(cb: (e: { exitCode: number }) => void) { onExit = cb; },
+      kill(signal = 'SIGHUP') { signals.push(signal); if (exitsOn.includes(signal)) setImmediate(() => onExit?.({ exitCode: 0 })); },
+    };
+  };
+
+  it('resolves once the process exits after the first signal', async () => {
+    const p = fakePty(['SIGHUP']);
+    await killPty(p, 1000);
+    assert.deepEqual(p.signals, ['SIGHUP']);
+  });
+
+  it('force-kills the process when it ignores the first signal', async () => {
+    const p = fakePty([]);
+    await killPty(p, 20);
+    assert.deepEqual(p.signals, ['SIGHUP', process.platform === 'win32' ? 'SIGHUP' : 'SIGKILL']);
   });
 });
 
