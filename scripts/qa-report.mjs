@@ -137,6 +137,7 @@ export function weakenedTests({ nameStatus, diff }) {
     if (l.startsWith('+++ ')) { file = l.slice(6); continue; }
     if (l.startsWith('---') || !/^[+-]/.test(l)) continue;
     const added = l[0] === '+', text = l.slice(1).trim();
+    const code = text.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g, "''");
     if (file === 'test/test-map.json') {
       for (const [, t] of text.matchAll(/"(test\/[^"]+\.test\.[cm]?[jt]sx?)"/g)) (added ? mapAdded : mapRemoved).add(t);
     } else if (file === 'test/known-failures.json' && added && /"testName"/.test(text)) {
@@ -146,9 +147,9 @@ export function weakenedTests({ nameStatus, diff }) {
     } else if (file.startsWith('.github/workflows/') && !added && text) {
       issues.push({ where: file, problem: `CI line removed: ${text.slice(0, 160)}` });
     } else if (TEST_PATH.test(file)) {
-      const n = (text.match(/\b(assert(\.\w+)?|expect)\s*\(/g) ?? []).length;
+      const n = (code.match(/\b(assert(\.\w+)?|expect)\s*\(/g) ?? []).length;
       asserts.set(file, (asserts.get(file) ?? 0) + (added ? n : -n));
-      if (added && /\.(skip|only|todo)\s*\(|\{\s*(skip|only|todo)\s*:/.test(text)) {
+      if (added && /\.(skip|only|todo)\s*\(|\{\s*(skip|only|todo)\s*:/.test(code)) {
         issues.push({ where: file, problem: `skip/only/todo added: ${text.slice(0, 160)}` });
       }
     }

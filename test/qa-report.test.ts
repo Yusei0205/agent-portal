@@ -140,7 +140,7 @@ describe('qa report', () => {
       'test/test-map.json: test/auth.test.ts no longer in the test map',
       'test/a.test.ts: 1 fewer assertions than the base',
     ]);
-    assert.deepEqual(weakenedTests({ nameStatus: 'A\ttest/c.test.ts', diff: "+++ b/test/c.test.ts\n+  assert.ok(x);" }), []);
+    assert.deepEqual(weakenedTests({ nameStatus: 'A\ttest/c.test.ts', diff: "+++ b/test/c.test.ts\n+  assert.ok(x);\n+  const fixture = \"describe.skip('x')\";" }), []);
   });
 
   it('lists skipped tests with their reason', () => {
