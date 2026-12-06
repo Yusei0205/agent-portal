@@ -66,11 +66,13 @@
         "scripts/test-affected.mjs",
         "scripts/test-pool.mjs",
         ".github/workflows/ci.yml",
-        "scripts/qa-report.mjs"
+        "scripts/qa-report.mjs",
+        ".claude/skills"
       ],
       "tests": [
         "test/test-pool.test.ts",
-        "test/qa-report.test.ts"
+        "test/qa-report.test.ts",
+        "test/repo-claude-skills.test.ts"
       ],
       "smokeIds": []
     },

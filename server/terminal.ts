@@ -52,12 +52,12 @@ import { getMemberRow, getProjectRow } from './project-access.ts';
 import { usesCloudTerminal, cloudTerminalCapability, registerCloudTerminalRoutes } from './terminal-cloud.ts';
 // ── PTY capability ────────────────────────────────────────────────────────────
 
-interface NodePtyProcess {
+export interface NodePtyProcess {
   onData(cb: (data: string) => void): void;
   onExit(cb: (e: { exitCode: number }) => void): void;
   write(data: string): void;
   resize(cols: number, rows: number): void;
-  kill(): void;
+  kill(signal?: string): void;
 }
 
 interface NodePty {
@@ -217,6 +217,23 @@ function pipeFallbackShell(): { cmd: string; args: string[] } {
     return { cmd: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-Command', '-'] };
   }
   return { cmd: process.env.SHELL ?? '/bin/bash', args: [] };
+}
+
+// ── Stopping a PTY ────────────────────────────────────────────────────────────
+
+/**
+ * kill() sends SIGHUP, which a shell still starting up can miss; it then lives on and holds the PTY open.
+ * Resolves once the process has exited, sending SIGKILL if it has not after graceMs.
+ */
+export function killPty(proc: NodePtyProcess, graceMs = 2000): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      try { proc.kill(process.platform === 'win32' ? undefined : 'SIGKILL'); } catch { /* already gone */ }
+      resolve();
+    }, graceMs);
+    proc.onExit(() => { clearTimeout(timer); resolve(); });
+    try { proc.kill(); } catch { clearTimeout(timer); resolve(); }
+  });
 }
 
 // ── Active process tracking (for server shutdown) ─────────────────────────────
@@ -617,12 +634,12 @@ async function handleTerminalSession(
     });
 
     ws.on('close', () => {
-      try { ptyProcess.kill(); } catch { /* ignore */ }
+      void killPty(ptyProcess);
       cleanup();
     });
 
     ws.on('error', () => {
-      try { ptyProcess.kill(); } catch { /* ignore */ }
+      void killPty(ptyProcess);
       cleanup();
     });
 
