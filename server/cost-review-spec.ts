@@ -135,6 +135,11 @@ function text(v: unknown, where: string, max: number, required = false): string 
   return redactSecrets(s);
 }
 
+/** Text shown on one line (a title, a name, a table cell, a list item): line breaks become spaces. */
+function line(v: unknown, where: string, max: number, required = false): string {
+  return text(v, where, max, required).replace(/\s*\n\s*/g, ' ');
+}
+
 function list(v: unknown, where: string, max: number): unknown[] {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v)) throw new CostReviewError(`${where} must be a list.`);
@@ -143,7 +148,7 @@ function list(v: unknown, where: string, max: number): unknown[] {
 }
 
 function strings(v: unknown, where: string, max: number, chars: number): string[] {
-  return list(v, `${where}s`, max).map((x, i) => text(x, `${where} ${i + 1}`, chars)).filter(Boolean);
+  return list(v, `${where}s`, max).map((x, i) => line(x, `${where} ${i + 1}`, chars)).filter(Boolean);
 }
 
 function obj(v: unknown, where: string): Obj {
@@ -166,9 +171,13 @@ function oneOf<T extends string>(v: unknown, where: string, values: readonly T[]
   return s as T;
 }
 
-/** A dollar amount: a finite number of 0 or more. */
+/** The most one dollar amount may be, so every sum of them stays a finite number. */
+export const MAX_MONEY = 1_000_000_000;
+
+/** A dollar amount: a finite number from 0 to MAX_MONEY. */
 function money(v: unknown, where: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new CostReviewError(`${where} must be a number of 0 or more.`);
+  if (v > MAX_MONEY) throw new CostReviewError(`${where} (${v}) is above the most a review takes, USD 1,000,000,000 a month. Check the figure.`);
   return v;
 }
 
@@ -192,7 +201,7 @@ function sources(v: unknown, where: string): CostReviewSource[] {
     const o = obj(s, `${where} source ${i + 1}`);
     return {
       kind: oneOf(o.kind, `${where} source ${i + 1} kind`, SOURCE_KINDS),
-      ref: text(o.ref, `${where} source ${i + 1} ref`, COST_REVIEW_LIMITS.shortChars, true),
+      ref: line(o.ref, `${where} source ${i + 1} ref`, COST_REVIEW_LIMITS.shortChars, true),
     };
   });
 }
@@ -240,8 +249,8 @@ export function validateCostReview(input: unknown): CostReview {
     const o = obj(a, `Assumption ${i + 1}`);
     return {
       id: ident(o.id, `Assumption ${i + 1} id`, `a${i + 1}`),
-      label: text(o.label, `Assumption ${i + 1} label`, L.shortChars, true),
-      value: text(o.value, `Assumption ${i + 1} value`, L.shortChars, true),
+      label: line(o.label, `Assumption ${i + 1} label`, L.shortChars, true),
+      value: line(o.value, `Assumption ${i + 1} value`, L.shortChars, true),
       source: oneOf(o.source, `Assumption ${i + 1} source`, ASSUMPTION_SOURCES, 'assumed'),
     };
   });
@@ -258,8 +267,8 @@ export function validateCostReview(input: unknown): CostReview {
     }
     return {
       id: ident(o.id, `${where} id`, `c${i + 1}`),
-      name: text(o.name, `${where} name`, L.shortChars, true),
-      service: text(o.service, `${where} service`, L.shortChars),
+      name: line(o.name, `${where} name`, L.shortChars, true),
+      service: line(o.service, `${where} service`, L.shortChars),
       layer: oneOf(o.layer, `${where} layer`, LAYERS, 'other'),
       count: whole(o.count, `${where} count`, L.count, 1, 1),
       config: text(o.config, `${where} config`, L.shortChars),
@@ -299,7 +308,7 @@ export function validateCostReview(input: unknown): CostReview {
     }
     return {
       id: ident(o.id, `${where} id`, `f${i + 1}`),
-      title: text(o.title, `${where} title`, L.shortChars, true),
+      title: line(o.title, `${where} title`, L.shortChars, true),
       category,
       severity: oneOf(o.severity, `${where} severity`, SEVERITIES),
       componentIds: ids,
@@ -315,7 +324,7 @@ export function validateCostReview(input: unknown): CostReview {
   const billedOther = list(r.billedOther, 'The other billed spend', L.billedOther).map((b, i) => {
     const o = obj(b, `Other billed ${i + 1}`);
     return {
-      service: text(o.service, `Other billed ${i + 1} service`, L.shortChars, true),
+      service: line(o.service, `Other billed ${i + 1} service`, L.shortChars, true),
       monthly: money(o.monthly, `Other billed ${i + 1} monthly`),
     };
   });
@@ -445,7 +454,7 @@ export const COST_REVIEW_FORMAT = `{
   "questions": ["what a person still has to answer"]
 }`;
 
-/** The first line is a marker the demo provider can recognise; the rest is what a real agent follows. */
+/** The goal of a cost review session: what to read, how to price it and the exact shape of cost-review.json. */
 export function composeCostReviewPrompt(o: {
   title: string;
   repos: PromptRepo[];

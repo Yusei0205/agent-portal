@@ -153,6 +153,45 @@ describe('validateCostReview', () => {
     rejects((r) => { r.components[0].count = 0; }, /Component 1 count must be a whole number from 1/);
   });
 
+  it('caps every dollar amount at USD 1,000,000,000 so sums stay finite', () => {
+    rejects((r) => { r.components[0].monthlyCost = { low: 1, high: 1e300 }; }, /Component 1 monthly cost high .*1,000,000,000/);
+    rejects((r) => { r.findings[0].saving = { low: 1e10, high: 2e10 }; }, /Finding 1 saving low .*1,000,000,000/);
+    rejects((r) => { r.billedOther[0].monthly = 1e9 + 1; }, /Other billed 1 monthly .*1,000,000,000/);
+    const r = fullReview();
+    r.components = Array.from({ length: COST_REVIEW_LIMITS.components }, (_, i) => ({ id: `c${i}`, name: `C${i}`, monthlyCost: { low: 1e9, high: 1e9 } }));
+    r.connections = []; r.findings = []; r.assumptions = [];
+    r.billedOther = Array.from({ length: COST_REVIEW_LIMITS.billedOther }, (_, i) => ({ service: `S${i}`, monthly: 1e9 }));
+    const d = deriveCostReview(validateCostReview(r));
+    assert.ok(Number.isFinite(d.totals.monthly.high), 'the biggest allowed review sums to a finite total');
+    assert.equal(d.totals.monthly.high, 1e9 * (COST_REVIEW_LIMITS.components + COST_REVIEW_LIMITS.billedOther));
+  });
+
+  it('collapses line breaks in one-line fields so the Markdown export keeps its structure', () => {
+    const r = fullReview();
+    r.findings[0].title = 'NAT carries\nS3 traffic';
+    r.components[0].name = 'API\r\n# Gateway';
+    r.assumptions[0].label = 'Users\n## per day';
+    r.assumptions[0].value = '2000\n| x |';
+    r.dataSources.notes = ['Read the\n- account'];
+    r.questions = ['Is the NAT\n\n## needed?'];
+    r.billedOther[0].service = 'AWS\nSupport';
+    r.findings[0].sources = [{ kind: 'file', ref: 'infra/vpc.ts\n:41' }];
+    r.findings[0].why = 'Line one.\n\nLine two.';
+    const v = validateCostReview(r);
+    assert.equal(v.findings[0].title, 'NAT carries S3 traffic');
+    assert.equal(v.components[0].name, 'API # Gateway');
+    assert.equal(v.assumptions[0].label, 'Users ## per day');
+    assert.equal(v.assumptions[0].value, '2000 | x |');
+    assert.deepEqual(v.dataSources.notes, ['Read the - account']);
+    assert.deepEqual(v.questions, ['Is the NAT ## needed?']);
+    assert.equal(v.billedOther[0].service, 'AWS Support');
+    assert.equal(v.findings[0].sources[0].ref, 'infra/vpc.ts :41');
+    assert.equal(v.findings[0].why, 'Line one.\n\nLine two.', 'Markdown fields keep their lines');
+    const md = costReviewMarkdown(deriveCostReview(v), { title: 'T', version: 1, createdAt: '2026-12-09' });
+    assert.doesNotMatch(md, /^#+ (Gateway|per day|needed)/m, 'no heading came from a one-line field');
+    assert.doesNotMatch(md, /^- account/m);
+  });
+
   it('rejects unknown enum values', () => {
     rejects((r) => { r.components[0].layer = 'database'; }, /Component 1 layer must be one of: edge, api/);
     rejects((r) => { r.findings[0].category = 'style'; }, /Finding 1 category must be one of/);

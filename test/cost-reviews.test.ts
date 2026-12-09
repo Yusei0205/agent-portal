@@ -22,6 +22,7 @@ import { generateId, now } from '../server/util.ts';
 import { getSessionsRepository } from '../server/repositories/sessions.ts';
 import { getCredentialsRepository } from '../server/repositories/credentials.ts';
 import { getKnowledgeRepository } from '../server/repositories/knowledge.ts';
+import { getAiAttachmentRepository } from '../server/repositories/ai-attachments.ts';
 import { awsEnvForWorkflow } from '../server/agent/cloud-engine.ts';
 import { projectAwsEnv } from '../server/project-aws.ts';
 import { COST_REVIEW_LIMITS, validateCostReview } from '../server/cost-review-spec.ts';
@@ -502,6 +503,44 @@ describe('cost review routes', () => {
     }
   });
 
+  it('refresh re-reads the attachments that are still kept, and is 400 only when no source is left', async () => {
+    const attachment = async (name: string) => {
+      const file = path.join(tmpDir, `${generateId()}-${name}`);
+      fs.writeFileSync(file, `# ${name}`);
+      const id = generateId();
+      await getAiAttachmentRepository().create({
+        id, project_id: projectId, filename: name, original_name: name, mime_type: 'text/markdown', size: 10, kind: 'document',
+        file_path: file, parent_kind: null, parent_id: null, uploaded_by: null, created_at: now(),
+      });
+      return id;
+    };
+    const kept = await attachment('kept-design.md');
+    const gone = await attachment('swept-notes.md');
+    const cr = await create({ attachmentIds: [kept, gone] });
+    assert.equal(cr.status, 200, JSON.stringify(cr.body));
+    const id = (cr.body as J).review.id;
+    await settle(id);
+    await getAiAttachmentRepository().deleteByIds([gone]);
+
+    const view = (await api(`/${id}`)).body as J;
+    assert.deepEqual(view.review.attachments.map((a: J) => a.id), [kept]);
+    assert.equal(view.review.attachments_missing, 1, 'the form can say one attached file is gone');
+
+    const rf = await api(`/${id}/refresh`, { method: 'POST', body: {} });
+    assert.equal(rf.status, 202, JSON.stringify(rf.body));
+    const wf = await workflow((rf.body as J).workflowId);
+    assert.match(wf.goal, /kept-design\.md/);
+    assert.doesNotMatch(wf.goal, /swept-notes\.md/);
+    assert.deepEqual(fs.readdirSync(path.join(String(wf.work_dir), 'attachments')), ['kept-design.md']);
+    await settle(id);
+
+    await getAiAttachmentRepository().deleteByIds([kept]);
+    const none = await api(`/${id}/refresh`, { method: 'POST', body: {} });
+    assert.equal(none.status, 400);
+    assert.equal((none.body as J).error, NO_SOURCE);
+    assert.equal((await getCostReviewRepository().getByProjectAndId(projectId, id))?.pending_workflow_id, null, 'no run was started');
+  });
+
   it('import stores version 1 with derived totals; a bad spec is 400 with the validator message', async () => {
     const bad = await api('/import', { method: 'POST', body: { spec: review({ components: [] }) } });
     assert.equal(bad.status, 400);
@@ -638,6 +677,10 @@ describe('cost review routes', () => {
 
   it('processCostReviewOutput counts aws ce calls', async () => {
     const { id, workflowId } = await pendingReview();
+    // The count is stored only for a run that was allowed Cost Explorer.
+    await getCostReviewRepository().update(projectId, id, {
+      inputs: JSON.stringify({ workload: { text: 'An API', numbers: {} }, region: 'ap-southeast-2', useAwsAccount: true, allowCostExplorer: true, docIds: [] }),
+    });
     const bash = (command: string) => ({ type: 'tool-start', payload: { toolName: 'Bash', toolInput: JSON.stringify({ command }) } });
     const runId = await runWith(workflowId, [
       bash('aws ce get-cost-and-usage --time-period Start=2026-09-01,End=2026-12-01 --granularity MONTHLY --metrics UnblendedCost'),
@@ -651,6 +694,20 @@ describe('cost review routes', () => {
     await processCostReviewOutput(workflowId, runId, '');
     const got = (await api(`/${id}`)).body as J;
     assert.equal(got.spec.dataSources.costExplorerCalls, 3);
+  });
+
+  it('processCostReviewOutput leaves costExplorerCalls unset when Cost Explorer was not allowed', async () => {
+    const { id, workflowId } = await pendingReview();
+    const runId = await runWith(workflowId, [
+      { type: 'tool-start', payload: { toolName: 'Bash', toolInput: JSON.stringify({ command: 'ls' }) } },
+      { type: 'run-complete', payload: { result: `\`\`\`json\n${JSON.stringify(review())}\n\`\`\`` } },
+    ]);
+    await processCostReviewOutput(workflowId, runId, '');
+    const got = (await api(`/${id}`)).body as J;
+    assert.equal(got.review.status, 'ready');
+    assert.equal(got.spec.dataSources.costExplorerCalls, undefined, 'no "0 Cost Explorer calls" for a run that could not call it');
+    const md = await fetch(`${baseUrl}/api/projects/${projectId}/cost-reviews/${id}/versions/1/download?format=md`, { headers: { cookie: admin } });
+    assert.doesNotMatch(await md.text(), /Cost Explorer calls/);
   });
 
   it('countCostExplorerCalls sees global options before ce, and gives null when a shell command was not recorded', () => {
@@ -729,7 +786,7 @@ describe('cost review routes', () => {
     const ds = ((await api(`/${id}`)).body as J).spec.dataSources;
     assert.equal(ds.awsAccount, 'not-used');
     assert.equal(ds.costExplorer, 'not-used');
-    assert.equal(ds.costExplorerCalls, 0);
+    assert.equal(ds.costExplorerCalls, undefined, 'a run without Cost Explorer gets no call count, not 0');
     assert.ok(ds.notes.some((n: string) => /no AWS access/.test(n)));
   });
 

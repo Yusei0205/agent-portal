@@ -138,7 +138,9 @@ function ReviewFormModal({ projectId, review, initial, meta, onClose, onDone }) 
           {refreshing ? (
             <p className="muted small">
               The agent reads the same {review.repo_ids?.length ?? 0} repositories, {review.doc_ids?.length ?? 0} documents
-              and {review.attachments?.length ?? 0} attachments again. Change the workload below to price it differently.
+              and {review.attachments?.length ?? 0} attachments again
+              {review.attachments_missing > 0 && <> ({review.attachments_missing} attached {review.attachments_missing === 1 ? 'file is' : 'files are'} no longer kept and {review.attachments_missing === 1 ? 'is' : 'are'} skipped)</>}.
+              Change the workload below to price it differently.
             </p>
           ) : (
             <>

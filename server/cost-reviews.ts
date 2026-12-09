@@ -45,6 +45,7 @@ import {
   buildAttachmentPromptBlock,
   getAttachmentsView,
 } from './ai-attachments.ts';
+import { getAiAttachmentRepository } from './repositories/ai-attachments.ts';
 import { createWorkDir } from './workflows/working-copies.ts';
 import {
   COST_REVIEW_FILE,
@@ -167,8 +168,21 @@ async function reviewView(r: CostReviewRecord): Promise<object> {
     created_by: r.created_by,
     created_at: r.created_at,
     updated_at: r.updated_at,
-    attachments: attIds.length ? await getAttachmentsView(r.project_id, attIds) : [],
+    ...(await attachmentsOf(r.project_id, attIds)),
   };
+}
+
+/** The attachments a review was made from that are still kept, and how many are gone (swept a day after upload). */
+async function attachmentsOf(projectId: string, ids: string[]): Promise<{ attachments: object[]; attachments_missing: number }> {
+  const attachments = ids.length ? await getAttachmentsView(projectId, ids) : [];
+  return { attachments, attachments_missing: ids.length - attachments.length };
+}
+
+/** The rows of the attachments that are still kept: a refresh re-reads those and skips the ones that are gone. */
+async function keptAttachmentRows(projectId: string, ids: string[]): Promise<Row[]> {
+  const repo = getAiAttachmentRepository();
+  const found = await Promise.all(ids.map((id) => repo.getByIdForProject(id, projectId).catch(() => null)));
+  return found.filter((row) => row != null) as unknown as Row[];
 }
 
 function versionView(v: { version: number; source: string; workflow_id: string | null; run_id: string | null; created_by: string | null; created_at: string }): object {
@@ -553,7 +567,8 @@ export async function processCostReviewOutput(workflowId: string, runId: string,
       spec.dataSources.costExplorer = 'not-used';
     }
     // Kiro on AgentCore reports its tool calls without their input, so the count would be a silent 0: leave it unknown.
-    const calls = wf.engine === 'kiro' && runsOnAgentCore('kiro') ? null : countCostExplorerCalls(evs);
+    // Only a run that was allowed Cost Explorer gets a count: elsewhere a "0 calls" line would only be noise.
+    const calls = !storedInputs(r).allowCostExplorer || (wf.engine === 'kiro' && runsOnAgentCore('kiro')) ? null : countCostExplorerCalls(evs);
     if (calls !== null) spec.dataSources.costExplorerCalls = calls;
     await storeVersion(r, spec, { source: 'agent', workflowId, runId: runId || null, userId: r.created_by });
   } catch (e) {
@@ -711,10 +726,10 @@ export function registerCostReviewRoutes(): void {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const ai = await resolveCreateAi(req.user!.id, body);
     const inputs = await readInputs(r.project_id, body, storedInputs(r), ai);
-    // The files attached when it was created, if they are still kept (attachments are not tied to a review, so an upload is
-    // swept a day after it was made, like any unused one).
-    const kept = await readAttachments(r.project_id, parseJson<string[]>(r.attachment_ids, [])).catch(() => ({ rows: [] as Row[] }));
-    const workflowId = await startCostReviewGeneration(r, project, inputs, req.user!.id, kept.rows, ai);
+    // The files attached when it was created that are still kept (attachments are not tied to a review, so an upload is
+    // swept a day after it was made, like any unused one). With none left and no other source, prepareRun answers 400.
+    const kept = await keptAttachmentRows(r.project_id, parseJson<string[]>(r.attachment_ids, []));
+    const workflowId = await startCostReviewGeneration(r, project, inputs, req.user!.id, kept, ai);
     sendJson(res, 202, { review: await reviewView(await getReview(r.project_id, r.id)), workflowId });
   });
 
