@@ -780,6 +780,7 @@ The page lists all available MCP tools grouped by the scope required to call the
 | **Documents** | Generate written documents using AI. |
 | **Decks** | Generate presentation slide decks. |
 | **Blueprints** | Have an agent explain a system, or design one, with diagrams, flows, before/after and tasks. |
+| **Cost review** | Have an agent price a solution's AWS architecture and find savings and improvements. |
 
 #### Blueprints
 
@@ -797,6 +798,22 @@ flows step by step, before/after comparisons, a task breakdown, decisions and op
    engineers' detail and the files each part comes from.
 4. **↻** writes a new version from the same repositories and brief; every version is kept, and the download button saves it as
    `blueprint.json`. **Import** adds a `blueprint.json` an agent wrote in any session.
+
+#### Cost & architecture review
+
+A cost review lists a solution's AWS components with an estimated monthly cost range each, the assumptions behind the numbers, and
+findings that cut cost or improve reliability, security, performance and operations. The numbers are estimates, not a quote.
+
+1. In **Create** › **Cost review** press **New cost review**. Tick the repositories and Knowledge documents to read, attach files if
+   you like, and describe the expected workload (free text and optional numbers such as users and requests per day). At least one
+   source is needed; workload text counts as one. Numbers you leave blank are assumed by the agent and marked as assumed.
+2. Choose the AWS region. **Use the project's AWS account (read-only)** lets the agent list what is deployed; it needs a default AWS
+   account on the project and a sign-in that runs in the cloud, and it can never change anything. **Try Cost Explorer** (about USD
+   0.01 per call, billed to that account) adds real spend for the last three months.
+3. Press **Create review**. The card shows a link to the session while the agent writes; the review appears when it is ready.
+4. Pick a version in the list, download it as JSON, Markdown or Word, or press **Correct and re-run**: the form opens with the
+   inputs filled in and the assumed values added to the workload text as `label: value` lines for you to correct.
+   **Import** adds a `cost-review.json` an agent wrote in any session.
 
 ### Generating documentation or knowledge from your repositories
 

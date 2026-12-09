@@ -667,7 +667,9 @@
         "server/cost-reviews.ts",
         "server/repositories/cost-reviews-data.ts",
         "server/repositories/cost-reviews-data-sqlite.ts",
-        "server/repositories/cost-reviews-data-dynamodb.ts"
+        "server/repositories/cost-reviews-data-dynamodb.ts",
+        "web/src/pages/CostReviews.jsx",
+        "web/src/components/CostReviewViewer.jsx"
       ],
       "tests": [
         "test/cost-review-spec.test.ts",
