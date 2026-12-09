@@ -15,6 +15,15 @@ export function runsOnAgentCore(engine: string): boolean {
     || (engine === 'cursor' && Boolean(process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN));
 }
 
+/**
+ * True when a cloud run of the engine passes the project's AWS keys to the agent's shell: Claude and Kiro on AgentCore.
+ * The Codex and Cursor runners take no AWS keys, so an agent there would read the runner's own role instead of the
+ * project's account: the AWS account must not be offered or promised to those engines.
+ */
+export function forwardsProjectAwsKeys(engine: string): boolean {
+  return (engine === 'claude-code' || engine === 'kiro') && runsOnAgentCore(engine);
+}
+
 /** The AWS_* variables a session's cloud run gets: none when the session was started without AWS access. */
 export async function awsEnvForWorkflow(
   wf: Pick<WorkflowRecord, 'project_id'> & { aws_access?: 'project' | 'none' },

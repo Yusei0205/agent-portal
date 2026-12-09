@@ -36,7 +36,7 @@ import { getCostReviewRepository, type CostReviewRecord } from './repositories/c
 import { getAwsAccountsRepository } from './repositories/aws-accounts.ts';
 import { getMemberRow, getProjectRow } from './project-access.ts';
 import { readDefaultId } from './project-aws.ts';
-import { runsOnAgentCore } from './agent/cloud-engine.ts';
+import { runsOnAgentCore, forwardsProjectAwsKeys } from './agent/cloud-engine.ts';
 import { repoContext, stageKnowledgeDocs } from './create-context.ts';
 import { markdownToDocx } from './markdown-docx.ts';
 import {
@@ -240,7 +240,7 @@ async function readInputs(projectId: string, body: Record<string, unknown>, base
   if (allowCostExplorer && !useAwsAccount) throw badRequest('Cost Explorer needs "Use the project\'s AWS account".');
   if (useAwsAccount) {
     if (!account) throw badRequest('This project has no default AWS account. Add one under Setup › AWS accounts, or leave "Use the project\'s AWS account" off.');
-    if (!runsOnAgentCore(ai.engine)) throw badRequest('The project\'s AWS account can only be read by an agent that runs in the cloud. Pick a cloud sign-in, or leave "Use the project\'s AWS account" off.');
+    if (!forwardsProjectAwsKeys(ai.engine)) throw badRequest('The project\'s AWS account can only be read by a Claude or Kiro agent that runs in the cloud. Pick one of those cloud sign-ins, or leave "Use the project\'s AWS account" off.');
   }
   return { workload, region, useAwsAccount, allowCostExplorer, docIds: base?.docIds ?? [] };
 }
@@ -557,9 +557,9 @@ function readSpec(body: Record<string, unknown>): CostReview {
   }
 }
 
-/** Whether the caller's Create runs would run in the cloud (where the AWS account can be read). */
+/** Whether the caller's default Create AI would get the project's AWS keys (Claude or Kiro in the cloud). */
 async function cloudAvailable(userId: string): Promise<boolean> {
-  try { return runsOnAgentCore((await resolveCreateAi(userId, {})).engine); } catch { return false; }
+  try { return forwardsProjectAwsKeys((await resolveCreateAi(userId, {})).engine); } catch { return false; }
 }
 
 export function registerCostReviewRoutes(): void {

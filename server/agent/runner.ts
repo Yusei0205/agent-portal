@@ -47,7 +47,7 @@ import { runKiro } from './kiro.ts';
 import { runCodex } from './codex.ts';
 import { runCursor } from './cursor.ts';
 import { materialiseForRun, cleanupRunHome } from '../user-config.ts';
-import { runsOnAgentCore, awsEnvForWorkflow } from './cloud-engine.ts';
+import { runsOnAgentCore, awsEnvForWorkflow, forwardsProjectAwsKeys } from './cloud-engine.ts';
 import { collectInputFilesWithUrls } from './input-file-urls.ts';
 import { unpackInputZips } from './runner-files.ts';
 import { ensureAtlassianMcp, isAtlassianMcpUrl } from '../atlassian-mcp.ts';
@@ -628,7 +628,10 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
         }
         if (guide?.missing.length) emitRunEvent(runId, agentRun.projectId, workflowId, 'status', { text: `Test account${guide.missing.length === 1 ? '' : 's'} not found in the project (removed since the guide was set up): ${guide.missing.join(', ')}` });
       }
-      agentRun.runnerAwsEnv = (await awsEnvForWorkflow(workflow).catch((e) => { console.warn('[runner] AWS account skipped:', e); return null; })) ?? undefined;
+      // Only the runners that pass the keys to the agent get them, so the briefing never promises an account the agent cannot use.
+      agentRun.runnerAwsEnv = forwardsProjectAwsKeys(agentRun.engine)
+        ? (await awsEnvForWorkflow(workflow).catch((e) => { console.warn('[runner] AWS account skipped:', e); return null; })) ?? undefined
+        : undefined;
       if (specs.length > 0) {
         agentRun.runnerRepos = specs;
         availableRepoNames = specs.map((s) => s.name);

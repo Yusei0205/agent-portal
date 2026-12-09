@@ -397,6 +397,32 @@ describe('cost review routes', () => {
     assert.equal((await getCostReviewRepository().listByProject(noAccountProjectId)).length, 0);
   });
 
+  it('create and refresh refuse useAwsAccount on Cursor and Codex in the cloud, whose runners pass no AWS keys', async () => {
+    const cred = await getCredentialsRepository().create({
+      id: generateId(), user_id: editorId, engine: 'cursor', name: 'Cursor', mode: 'api_key', secret_enc: null,
+      extra_config: '{}', is_default: 1, last4: '', created_at: now(), updated_at: now(), updated_by: null,
+    });
+    const saved = process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN;
+    process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN = 'arn:aws:bedrock-agentcore:ap-southeast-1:1:runtime/c';
+    try {
+      const count = (await getCostReviewRepository().listByProject(projectId)).length;
+      const r = await create({ workload: { text: 'x' }, useAwsAccount: true, credentialId: cred.id }, editor);
+      assert.equal(r.status, 400, JSON.stringify(r.body));
+      assert.match((r.body as J).error, /Claude or Kiro/);
+      assert.equal((await getCostReviewRepository().listByProject(projectId)).length, count, 'nothing was stored');
+      // Without the account the same sign-in is fine.
+      const ok = await create({ workload: { text: 'x' }, credentialId: cred.id }, editor);
+      assert.equal(ok.status, 200, JSON.stringify(ok.body));
+      await settle((ok.body as J).review.id);
+      const re = await api(`/${(ok.body as J).review.id}/refresh`, { method: 'POST', body: { useAwsAccount: true, credentialId: cred.id }, cookie: editor });
+      assert.equal(re.status, 400, JSON.stringify(re.body));
+      assert.match((re.body as J).error, /Claude or Kiro/);
+    } finally {
+      if (saved === undefined) delete process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN; else process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN = saved;
+      await getCredentialsRepository().delete(cred.id);
+    }
+  });
+
   it('create refuses when no source is given', async () => {
     const count = (await getCostReviewRepository().listByProject(projectId)).length;
     for (const body of [{}, { workload: { text: '   ', numbers: { users: 10 } } }]) {
