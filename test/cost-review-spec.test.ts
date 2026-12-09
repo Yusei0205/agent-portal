@@ -1,0 +1,380 @@
+/**
+ * Cost reviews, the text side (server/cost-review-spec.ts): no database, no file system.
+ *
+ *   - validateCostReview keeps known fields, checks every reference, enum and limit, scrubs secrets, and refuses broken
+ *     specs with a message for people
+ *   - deriveCostReview: totals (with billed spend outside components), capped savings, statuses, assumed count
+ *   - costReviewFromReply / composeCostReviewPrompt / costReviewMarkdown
+ */
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COST_REVIEW_FILE,
+  COST_REVIEW_LIMITS,
+  CostReviewError,
+  LAYERS,
+  composeCostReviewPrompt,
+  costReviewFromReply,
+  costReviewMarkdown,
+  deriveCostReview,
+  validateCostReview,
+  type CostReview,
+} from '../server/cost-review-spec.ts';
+
+// ── A review that uses every field ────────────────────────────────────────────
+
+type Any = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+function fullReview(): Any {
+  return {
+    version: 1,
+    title: 'Loan portal',
+    summary: 'Serverless loan portal. **Two** quick wins.',
+    stage: 'running',
+    region: 'ap-southeast-1',
+    pricedAt: '2026-12',
+    currency: 'USD',
+    dataSources: {
+      documents: 3,
+      repositories: 2,
+      awsAccount: 'partial',
+      costExplorer: 'denied',
+      notes: ['ce:GetCostAndUsage denied; costs are estimates'],
+    },
+    assumptions: [
+      { id: 'a1', label: 'Loan applications per day', value: '500', source: 'user' },
+      { id: 'a2', label: 'Average document size', value: '2 MB', source: 'assumed' },
+      { id: 'a3', label: 'Lambda duration', value: '2 s', source: 'measured' },
+      { id: 'a4', label: 'Peak multiplier', value: '3', source: 'assumed' },
+    ],
+    components: [
+      {
+        id: 'c1', name: 'Document processing Lambdas', service: 'lambda', layer: 'compute', count: 12,
+        config: '1024 MB, x86, ~2 s avg', evidence: 'code',
+        monthlyCost: { low: 40, high: 90, basis: 'estimated' },
+        assumptionIds: ['a1', 'a3'],
+        sources: [{ kind: 'file', ref: 'infra/lambda.ts:41' }],
+      },
+      {
+        id: 'c2', name: 'NAT Gateway', service: 'nat-gateway', layer: 'network', count: 1,
+        config: '1 AZ', evidence: 'deployed',
+        monthlyCost: { low: 100, high: 150, basis: 'billed' },
+        assumptionIds: [],
+        sources: [{ kind: 'aws', ref: 'ec2 describe-nat-gateways' }],
+      },
+      {
+        id: 'c3', name: 'API Gateway', service: 'apigateway', layer: 'api', count: 1,
+        config: 'REST', evidence: 'design',
+        monthlyCost: { low: 10, high: 20, basis: 'estimated' },
+        assumptionIds: ['a2'],
+        sources: [{ kind: 'doc', ref: 'docs/md/solution-design.md' }],
+      },
+    ],
+    connections: [
+      { from: 'c3', to: 'c1', label: 'invokes' },
+      { from: 'c1', to: 'c2', label: 'egress' },
+    ],
+    findings: [
+      {
+        id: 'f1', title: 'Lambdas on x86', category: 'cost', severity: 'low', componentIds: ['c1'],
+        saving: { low: 5, high: 15 }, effort: 'S', why: 'Graviton is cheaper.', fix: 'Switch to arm64.',
+        sources: [{ kind: 'file', ref: 'infra/lambda.ts:41' }],
+      },
+      {
+        id: 'f2', title: 'NAT Gateway carries S3 traffic', category: 'cost', severity: 'high', componentIds: ['c2'],
+        saving: { low: 60, high: 120 }, effort: 'S', why: 'S3 traffic goes through NAT.', fix: 'Add an S3 gateway endpoint.',
+        sources: [{ kind: 'cost-explorer', ref: 'last 3 months' }],
+      },
+      {
+        id: 'f3', title: 'Single AZ', category: 'reliability', severity: 'medium', componentIds: ['c2', 'c1'],
+        saving: null, effort: 'M', why: 'One AZ outage stops egress.', fix: 'Add a second NAT.',
+        sources: [],
+      },
+    ],
+    billedOther: [{ service: 'AWS Support', monthly: 29 }],
+    questions: ['Is the 7-year retention a regulatory need?'],
+  };
+}
+
+function rejects(mutate: (r: Any) => void, pattern: RegExp): void {
+  const r = fullReview();
+  mutate(r);
+  assert.throws(() => validateCostReview(r), (e: unknown) => {
+    assert.ok(e instanceof CostReviewError, `expected CostReviewError, got ${String(e)}`);
+    assert.match((e as Error).message, pattern);
+    return true;
+  });
+}
+
+describe('validateCostReview', () => {
+  it('accepts a full review and drops unknown fields', () => {
+    const input = fullReview();
+    input.extra = 'x';
+    input.components[0].html = '<script>';
+    input.findings[0].score = 9;
+    input.dataSources.costExplorerCalls = 999;
+    input.totals = { monthly: { low: 1, high: 2 } };
+    const r = validateCostReview(JSON.stringify(input));
+    const expected = fullReview();
+    assert.deepEqual(r, expected);
+    assert.equal('costExplorerCalls' in r.dataSources, false);
+    assert.equal('totals' in r, false);
+    // An object works the same as its JSON.
+    assert.deepEqual(validateCostReview(fullReview()), expected);
+  });
+
+  it('fills defaults for optional fields', () => {
+    const r = validateCostReview({ title: 'T', components: [{ name: 'Bucket', monthlyCost: { low: 1, high: 2 } }] });
+    assert.equal(r.components[0].id, 'c1');
+    assert.equal(r.components[0].layer, 'other');
+    assert.equal(r.components[0].count, 1);
+    assert.equal(r.components[0].evidence, 'design');
+    assert.equal(r.components[0].monthlyCost.basis, 'estimated');
+    assert.equal(r.currency, 'USD');
+    assert.equal(r.dataSources.awsAccount, 'not-used');
+    assert.equal(r.dataSources.costExplorer, 'not-used');
+    assert.deepEqual(r.findings, []);
+    assert.deepEqual(r.billedOther, []);
+  });
+
+  it('rejects broken references, ids and costs', () => {
+    rejects((r) => { r.components[1].id = 'c1'; }, /component id "c1" is used twice/i);
+    rejects((r) => { r.connections[0].to = 'c9'; }, /Connection 1 .*"c9".*not a component/);
+    rejects((r) => { r.findings[1].componentIds = ['nope']; }, /Finding 2 .*"nope".*not a component/);
+    rejects((r) => { r.components[0].assumptionIds = ['a9']; }, /Component 1 .*"a9".*not an assumption/);
+    rejects((r) => { r.components[0].monthlyCost = { low: 90, high: 40 }; }, /Component 1 monthly cost.*low.*high/);
+    rejects((r) => { r.findings[0].saving = { low: 20, high: 10 }; }, /Finding 1 saving.*low.*high/);
+    rejects((r) => { r.components[2].monthlyCost.low = -1; }, /Component 3 monthly cost low/);
+    rejects((r) => { r.components[2].monthlyCost.high = Infinity; }, /Component 3 monthly cost high/);
+    rejects((r) => { r.components[2].monthlyCost.high = '20'; }, /Component 3 monthly cost high/);
+    rejects((r) => { r.billedOther[0].monthly = NaN; }, /Other billed 1 monthly/);
+    rejects((r) => { r.components[0].monthlyCost = undefined; }, /Component 1 monthly cost is missing/);
+    rejects((r) => { r.components[0].count = 0; }, /Component 1 count must be a whole number from 1/);
+  });
+
+  it('rejects unknown enum values', () => {
+    rejects((r) => { r.components[0].layer = 'database'; }, /Component 1 layer must be one of: edge, api/);
+    rejects((r) => { r.findings[0].category = 'style'; }, /Finding 1 category must be one of/);
+    rejects((r) => { r.findings[0].severity = 'urgent'; }, /Finding 1 severity must be one of/);
+    rejects((r) => { r.findings[0].effort = 'XL'; }, /Finding 1 effort must be one of/);
+    rejects((r) => { r.components[0].evidence = 'rumour'; }, /Component 1 evidence must be one of/);
+    rejects((r) => { r.assumptions[0].source = 'guess'; }, /Assumption 1 source must be one of/);
+    rejects((r) => { r.stage = 'dreaming'; }, /The stage must be one of/);
+    rejects((r) => { r.dataSources.awsAccount = 'yes'; }, /The AWS account use must be one of/);
+    rejects((r) => { r.components[0].sources[0].kind = 'web'; }, /Component 1 source 1 kind must be one of/);
+  });
+
+  it('rejects a saving on a finding that is not about cost', () => {
+    rejects((r) => { r.findings[2].saving = { low: 1, high: 2 }; }, /Finding 3 saving is only for cost findings/);
+  });
+
+  it('rejects lists over their limits', () => {
+    const L = COST_REVIEW_LIMITS;
+    const comp = (i: number) => ({ id: `x${i}`, name: `C${i}`, monthlyCost: { low: 0, high: 0 } });
+    rejects((r) => { r.components = Array.from({ length: L.components + 1 }, (_, i) => comp(i)); r.connections = []; r.findings = []; }, /The components has 61 entries \(max 60\)/);
+    rejects((r) => { r.connections = Array.from({ length: L.connections + 1 }, () => ({ from: 'c1', to: 'c2' })); }, /The connections has 121 entries \(max 120\)/);
+    rejects((r) => { r.findings = Array.from({ length: L.findings + 1 }, (_, i) => ({ id: `g${i}`, title: 't', category: 'operations', severity: 'low', effort: 'S' })); }, /The findings has 41 entries \(max 40\)/);
+    rejects((r) => { r.assumptions = Array.from({ length: L.assumptions + 1 }, (_, i) => ({ id: `b${i}`, label: 'l', value: 'v', source: 'user' })); r.components.forEach((c: Any) => { c.assumptionIds = []; }); }, /The assumptions has 41 entries \(max 40\)/);
+    rejects((r) => { r.components[0].sources = Array.from({ length: L.sources + 1 }, () => ({ kind: 'file', ref: 'a' })); }, /Component 1 sources has 11 entries \(max 10\)/);
+    rejects((r) => { r.findings[0].sources = Array.from({ length: L.sources + 1 }, () => ({ kind: 'file', ref: 'a' })); }, /Finding 1 sources has 11 entries \(max 10\)/);
+    rejects((r) => { r.summary = 'x'.repeat(L.summaryChars + 1); }, /The summary is too long/);
+  });
+
+  it('rejects a review over 300,000 characters', () => {
+    assert.equal(COST_REVIEW_LIMITS.jsonChars, 300_000);
+    const r = fullReview();
+    r.padding = 'x'.repeat(300_001);
+    assert.throws(() => validateCostReview(JSON.stringify(r)), (e: unknown) => e instanceof CostReviewError && /The review is too big/.test((e as Error).message));
+    assert.throws(() => validateCostReview(r), (e: unknown) => e instanceof CostReviewError && /The review is too big/.test((e as Error).message));
+  });
+
+  it('rejects a review without components, and input that is not a review', () => {
+    rejects((r) => { r.components = []; r.connections = []; r.findings = []; }, /^The review has no components/);
+    assert.throws(() => validateCostReview('{not json'), (e: unknown) => e instanceof CostReviewError && /not valid JSON/.test((e as Error).message));
+    assert.throws(() => validateCostReview([1]), (e: unknown) => e instanceof CostReviewError && /The review must be an object/.test((e as Error).message));
+    rejects((r) => { delete r.title; }, /The title is missing/);
+  });
+
+  it('scrubs secrets in every text field', () => {
+    const key = 'AKIAIOSFODNN7EXAMPLE';
+    const secret = 'aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+    const input = fullReview();
+    input.summary = `Found ${key} and ${secret} in the repo.`;
+    input.findings[0].fix = `Rotate ${key}; ${secret}`;
+    input.assumptions[0].value = `${secret} ${key}`;
+    input.questions = [`Who owns ${key}?`];
+    const r = validateCostReview(input);
+    const out = JSON.stringify(r);
+    assert.equal(out.includes(key), false);
+    assert.equal(out.includes('wJalrXUtnFEMI'), false);
+    assert.match(r.summary, /\[aws key removed\]/);
+    assert.match(r.findings[0].fix, /aws_secret_access_key = \[removed\]/);
+    assert.match(r.assumptions[0].value, /\[aws key removed\]/);
+  });
+});
+
+describe('deriveCostReview', () => {
+  it('adds components and other billed spend, caps savings, sets statuses and counts assumptions', () => {
+    const d = deriveCostReview(validateCostReview(fullReview()));
+    // components 150–260, plus 29 billed elsewhere on both ends
+    assert.deepEqual(d.totals.monthly, { low: 179, high: 289 });
+    assert.equal(d.totals.billedOther, 29);
+    assert.deepEqual(d.totals.saving, { low: 65, high: 135 });
+    assert.deepEqual(d.statuses, { c1: 'saving', c2: 'saving', c3: 'ok' });
+    assert.equal(d.assumedCount, 2);
+    // The review itself is carried over unchanged.
+    assert.equal(d.title, 'Loan portal');
+    assert.equal(d.components.length, 3);
+  });
+
+  it('caps the saving at the monthly total, end by end', () => {
+    const r = fullReview();
+    r.billedOther = [];
+    r.findings[1].saving = { low: 140, high: 300 };
+    const d = deriveCostReview(validateCostReview(r));
+    assert.deepEqual(d.totals.monthly, { low: 150, high: 260 });
+    assert.deepEqual(d.totals.saving, { low: 145, high: 260 });
+    r.findings[1].saving = { low: 160, high: 200 };
+    assert.deepEqual(deriveCostReview(validateCostReview(r)).totals.saving, { low: 150, high: 215 });
+  });
+
+  it('marks a component with only non-cost findings or a zero saving as optimise', () => {
+    const r = fullReview();
+    r.findings[0].saving = { low: 0, high: 0 };
+    r.findings[2].componentIds = ['c3'];
+    const d = deriveCostReview(validateCostReview(r));
+    assert.deepEqual(d.statuses, { c1: 'optimise', c2: 'saving', c3: 'optimise' });
+  });
+
+  it('keeps sums free of floating-point noise', () => {
+    const r = fullReview();
+    r.components = [
+      { id: 'c1', name: 'A', monthlyCost: { low: 0.1, high: 0.1 } },
+      { id: 'c2', name: 'B', monthlyCost: { low: 0.2, high: 0.2 } },
+    ];
+    r.connections = []; r.findings = []; r.billedOther = [];
+    r.assumptions = [];
+    assert.deepEqual(deriveCostReview(validateCostReview(r)).totals.monthly, { low: 0.3, high: 0.3 });
+  });
+});
+
+describe('costReviewFromReply', () => {
+  it('picks the last json fence and gives null when there is none', () => {
+    const reply = 'First:\n```json\n{"title":"old","components":[]}\n```\nThen:\n```json\n{"title":"new","components":[]}\n```\nDone.';
+    assert.equal(costReviewFromReply(reply)?.trim(), '{"title":"new","components":[]}');
+    assert.equal(costReviewFromReply('no blocks here'), null);
+    assert.equal(costReviewFromReply('```bash\nls\n```'), null);
+  });
+});
+
+describe('composeCostReviewPrompt', () => {
+  const base = {
+    title: 'Loan portal review',
+    repos: [{ name: 'infra', slug: 'infra', default_branch: 'main' }],
+    knowledge: true,
+    workload: { text: 'About 500 loan applications a day, spikes at month end.', numbers: { users: 2000, requestsPerDay: 50000, peakMultiplier: 3, storageGb: 750, filesPerMonth: 15000, dataTransferGbPerMonth: 120 } },
+    region: 'ap-southeast-1',
+    useAwsAccount: true,
+    allowCostExplorer: true,
+  };
+
+  it('carries the workload, numbers, region and the file name', () => {
+    const p = composeCostReviewPrompt(base);
+    assert.match(p, /About 500 loan applications a day/);
+    for (const n of ['2000', '50000', '750', '15000', '120']) assert.ok(p.includes(n), `missing ${n}`);
+    assert.match(p, /peak/i);
+    assert.ok(p.includes('ap-southeast-1'));
+    assert.ok(p.includes(COST_REVIEW_FILE));
+    assert.equal(COST_REVIEW_FILE, 'cost-review.json');
+    assert.ok(p.includes('repos/infra/'));
+    assert.ok(p.includes('docs/md/'));
+    assert.ok(p.includes('"monthlyCost"'), 'embeds the format');
+  });
+
+  it('asks for AWS and Cost Explorer reads only when chosen', () => {
+    const all = composeCostReviewPrompt(base);
+    assert.match(all, /get-cost-and-usage/);
+    assert.match(all, /at most 20/);
+    assert.match(all, /describe/);
+    assert.match(all, /list/);
+
+    const noCe = composeCostReviewPrompt({ ...base, allowCostExplorer: false });
+    assert.doesNotMatch(noCe, /get-cost-and-usage/);
+    assert.doesNotMatch(noCe, /at most 20/);
+    assert.match(noCe, /aws \.\.\. describe/);
+
+    const none = composeCostReviewPrompt({ ...base, useAwsAccount: false, allowCostExplorer: false });
+    assert.doesNotMatch(none, /get-cost-and-usage/);
+    assert.doesNotMatch(none, /at most 20/);
+    assert.doesNotMatch(none, /aws \.\.\. describe/);
+    assert.match(none, /no AWS account/i);
+  });
+
+  it('always asks for assumed labels, no keys and whole-group costs', () => {
+    for (const p of [
+      composeCostReviewPrompt(base),
+      composeCostReviewPrompt({ ...base, repos: [], knowledge: false, workload: { text: '', numbers: {} }, useAwsAccount: false, allowCostExplorer: false }),
+    ]) {
+      assert.match(p, /"assumed"/);
+      assert.match(p, /never write .*keys/i);
+      assert.match(p, /monthlyCost.*whole group/i);
+    }
+  });
+
+  it('says when no workload was given', () => {
+    const p = composeCostReviewPrompt({ ...base, workload: { text: '', numbers: {} } });
+    assert.match(p, /No workload was given/);
+  });
+});
+
+describe('costReviewMarkdown', () => {
+  const meta = { title: 'Loan portal', version: 3, createdAt: '2026-12-09T10:00:00.000Z' };
+
+  it('renders totals, other billed, findings by saving, assumptions and the estimate note', () => {
+    const md = costReviewMarkdown(deriveCostReview(validateCostReview(fullReview())), meta);
+    assert.match(md, /^# Loan portal/);
+    assert.match(md, /version 3/i);
+    assert.match(md, /\$179–\$289 per month/);
+    assert.match(md, /Other billed: \$29/);
+    assert.match(md, /\$65–\$135 per month/);
+    // f2 (saving 120) before f1 (saving 15) before f3 (no saving)
+    const i2 = md.indexOf('NAT Gateway carries S3 traffic');
+    const i1 = md.indexOf('Lambdas on x86');
+    const i3 = md.indexOf('Single AZ');
+    assert.ok(i2 > 0 && i2 < i1 && i1 < i3, `order: ${i2} ${i1} ${i3}`);
+    assert.match(md, /\| Assumption \| Value \| Source \|/);
+    assert.match(md, /\| Average document size \| 2 MB \| assumed \|/);
+    assert.match(md, /Is the 7-year retention a regulatory need\?/);
+    assert.match(md, /Cost Explorer: denied/);
+    assert.ok(md.includes('These are estimates, not a quote.'));
+  });
+
+  it('orders findings without savings by severity and leaves out an empty other-billed line', () => {
+    const r = fullReview();
+    r.billedOther = [];
+    r.findings = [
+      { id: 'g1', title: 'Low one', category: 'operations', severity: 'low', effort: 'S', componentIds: ['c1'] },
+      { id: 'g2', title: 'High one', category: 'security', severity: 'high', effort: 'M', componentIds: ['c1'] },
+      { id: 'g3', title: 'Medium one', category: 'performance', severity: 'medium', effort: 'L', componentIds: ['c1'] },
+    ];
+    const md = costReviewMarkdown(deriveCostReview(validateCostReview(r)), meta);
+    assert.doesNotMatch(md, /Other billed/);
+    assert.ok(md.indexOf('High one') < md.indexOf('Medium one') && md.indexOf('Medium one') < md.indexOf('Low one'));
+  });
+
+  it('escapes table cells', () => {
+    const r = fullReview();
+    r.assumptions[1].value = 'a | b';
+    const md = costReviewMarkdown(deriveCostReview(validateCostReview(r)), meta);
+    assert.ok(md.includes('a \\| b'));
+  });
+});
+
+describe('LAYERS', () => {
+  it('keeps the spec order the viewer copies', () => {
+    assert.deepEqual([...LAYERS], ['edge', 'api', 'compute', 'data', 'messaging', 'network', 'security', 'observability', 'other']);
+    const typed: CostReview['components'][number]['layer'] = LAYERS[0];
+    assert.equal(typed, 'edge');
+  });
+});

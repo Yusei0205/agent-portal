@@ -18,6 +18,23 @@ describe('redactSecrets', () => {
     assert.ok(!/AKIA|ghp_|hunter2|abcdefghijklmnopqrstuvwx/.test(out), out);
     assert.match(out, /run npm test/);
   });
+  test('masks secret names that carry a prefix, in plain and JSON form', () => {
+    const out = redactSecrets([
+      'aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      'db_password: hunter3',
+      'x_api_key=abc123xyz',
+      'AWS_SESSION_TOKEN=FwoGZXIvYXdzEXAMPLE',
+      'client-secret: s3cr3t',
+      '{"aws_secret_access_key": "jsonsecret"}',
+    ].join('\n'));
+    assert.ok(!/wJalrXUtnFEMI|hunter3|abc123xyz|FwoGZXIvYXdzEXAMPLE|s3cr3t|jsonsecret/.test(out), out);
+    assert.match(out, /aws_secret_access_key = \[removed\]/);
+    assert.match(out, /db_password: \[removed\]/);
+  });
+  test('leaves words that only look like secret names', () => {
+    const text = 'max_tokens: 4096, tokens: 120, token_count: 7, secretary: Ann, passwords_reset: 3';
+    assert.equal(redactSecrets(text), text);
+  });
   test('masks a private key block', () => {
     assert.ok(!/MIIE/.test(redactSecrets('-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----')));
   });
