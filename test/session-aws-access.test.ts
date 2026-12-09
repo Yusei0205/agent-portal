@@ -7,7 +7,7 @@
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestServer, cleanup } from './fixtures.ts';
+import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
 import { runsOnAgentCore, awsEnvForWorkflow } from '../server/agent/cloud-engine.ts';
 import { projectAwsEnv } from '../server/project-aws.ts';
 import { getAwsAccountsRepository } from '../server/repositories/aws-accounts.ts';
@@ -141,6 +141,36 @@ describe('aws_access in the DynamoDB repository', () => {
       const child = generateId();
       await repo.createChildWorkflowChecked(baseInput(child), { parentId: parent, userId: 'u1', maxRunningPerParent: 0, maxRunningPerUser: 0 });
       assert.equal((await repo.getWorkflowById(child))?.aws_access, access);
+    }
+  });
+});
+
+describe('a copied session keeps its aws_access', () => {
+  let baseUrl: string;
+  let cookie = '';
+  let projectId: string;
+  before(async () => {
+    clearSessionsRepository();
+    ({ baseUrl } = await createTestServer());
+    const r = await fetchJson(baseUrl, '/api/auth/setup', {
+      method: 'POST',
+      body: { email: `admin-${Date.now()}@test.com`, name: 'Admin', password: 'password1234', provider: 'demo' },
+    });
+    cookie = r.cookie ?? '';
+    const p = await fetchJson(baseUrl, '/api/projects', { method: 'POST', body: { name: `Copy AWS ${Date.now()}` }, cookie });
+    projectId = (p.body as { project: { id: string } }).project.id;
+  });
+  after(async () => { clearSessionsRepository(); await cleanup(); });
+
+  it('a copy of a none session stays none, a copy of a project session stays project', async () => {
+    for (const access of ['none', 'project'] as const) {
+      const id = generateId();
+      await getSessionsRepository().createWorkflow(baseInput(id, { project_id: projectId, title: `S ${access}`, aws_access: access }));
+      const r = await fetchJson(baseUrl, `/api/projects/${projectId}/workflows/${id}/duplicate`, { method: 'POST', body: {}, cookie });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const copyId = (r.body as { workflow: { id: string } }).workflow.id;
+      assert.notEqual(copyId, id);
+      assert.equal((await getSessionsRepository().getWorkflowById(copyId))?.aws_access, access);
     }
   });
 });
