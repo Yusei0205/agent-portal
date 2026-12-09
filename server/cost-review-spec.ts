@@ -363,12 +363,22 @@ export function deriveCostReview(r: CostReview): DerivedCostReview {
  * The review in an agent's final reply when its file is not on this server. Markdown fields may hold their own ``` fences, so a
  * block does not simply end at the next ```: from the last ```json marker backwards, take the shortest span up to a following
  * ``` that parses as JSON with "components". Null when no block does.
+ *
+ * The work is bounded for a hostile reply: a marker whose block does not start with `{` is skipped without parsing, and at
+ * most REPLY_PARSE_ATTEMPTS spans are parsed in all.
  */
+const REPLY_PARSE_ATTEMPTS = 200;
+
 export function costReviewFromReply(reply: string): string | null {
   const s = String(reply ?? '');
   const starts = [...s.matchAll(/```json[^\S\r\n]*\r?\n/gi)].map((m) => m.index! + m[0].length);
+  let attempts = 0;
   for (let i = starts.length - 1; i >= 0; i--) {
+    let first = starts[i];
+    while (first < s.length && /\s/.test(s[first])) first++;
+    if (s[first] !== '{') continue;
     for (let end = s.indexOf('```', starts[i]); end !== -1; end = s.indexOf('```', end + 3)) {
+      if (++attempts > REPLY_PARSE_ATTEMPTS) return null;
       const block = s.slice(starts[i], end);
       try {
         const v: unknown = JSON.parse(block);

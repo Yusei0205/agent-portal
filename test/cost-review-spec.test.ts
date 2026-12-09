@@ -293,6 +293,18 @@ describe('costReviewFromReply', () => {
     assert.equal(costReviewFromReply('```json\n["components"]\n```'), null);
     assert.equal(costReviewFromReply('```json\n{"components": []}'), null, 'an unclosed block');
   });
+
+  it('bounds its work on a hostile reply (2,000 markers and fences)', () => {
+    const valid = JSON.stringify({ title: 'V', components: [] });
+    const hostile = '```json\n{\n```\n'.repeat(2000);
+    const notObjects = '```json\nnot json\n```\n'.repeat(2000);
+    const t0 = Date.now();
+    assert.equal(costReviewFromReply(hostile), null);
+    assert.equal(costReviewFromReply(notObjects), null);
+    assert.equal(JSON.parse(costReviewFromReply(`${hostile}\`\`\`json\n${valid}\n\`\`\``)!).title, 'V', 'the last block is still found');
+    assert.equal(JSON.parse(costReviewFromReply(`\`\`\`json\n${valid}\n\`\`\`\n${notObjects}`)!).title, 'V', 'markers not followed by { cost no parse');
+    assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+  });
 });
 
 describe('composeCostReviewPrompt', () => {
