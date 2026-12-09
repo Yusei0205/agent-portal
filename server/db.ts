@@ -2493,6 +2493,15 @@ function ensureFlowStateColumn(database: DatabaseSync): void {
 }
 
 /**
+ * Whether a session's cloud runs get the project's AWS keys ('project', the default, or 'none'). Checked on every start like
+ * the flow state column, so it does not depend on a migration number.
+ */
+function ensureAwsAccessColumn(database: DatabaseSync): void {
+  const cols = database.prepare('PRAGMA table_info(p6_workflows)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'aws_access')) database.exec("ALTER TABLE p6_workflows ADD COLUMN aws_access TEXT NOT NULL DEFAULT 'project'");
+}
+
+/**
  * The API simulation tables, checked on every start instead of trusting a migration number. Migration numbers are
  * positions in the list above, so two branches that each add one claim the same number, and a database that has met the
  * other branch skips this one. Everything here is idempotent: it creates what is missing and changes nothing else.
@@ -2661,6 +2670,7 @@ export function openDb(file?: string, cfg?: Config): DatabaseSync {
 
   ensureApiSimSchema(db);
   ensureFlowStateColumn(db);
+  ensureAwsAccessColumn(db);
   ensureBlueprintSchema(db);
   ensureAutofixSchema(db);
   ensurePipelineSchema(db);
