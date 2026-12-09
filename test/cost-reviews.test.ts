@@ -301,6 +301,7 @@ describe('cost review routes', () => {
     assert.equal(b.hasAwsAccount, true);
     assert.equal(b.awsRegion, 'ap-southeast-2');
     assert.equal(b.cloudAvailable, false, 'the demo engine is local');
+    assert.deepEqual(b.awsEngines, [], 'no engine runs in the cloud here');
     const none = await fetchJson(baseUrl, `/api/projects/${noAccountProjectId}/cost-reviews`, { cookie: admin });
     assert.equal((none.body as J).hasAwsAccount, false);
     assert.equal((none.body as J).awsRegion, null);
@@ -363,6 +364,7 @@ describe('cost review routes', () => {
     try {
       const list = await api('', { cookie: editor });
       assert.equal((list.body as J).cloudAvailable, true);
+      assert.deepEqual((list.body as J).awsEngines, ['claude-code'], 'the engines whose cloud runs get the project keys');
       const cr = await create({ workload: { text: 'Loan portal' }, useAwsAccount: true, credentialId: cred.id, region: 'eu-west-1' }, editor);
       assert.equal(cr.status, 200, JSON.stringify(cr.body));
       const rv = (cr.body as J).review;

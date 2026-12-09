@@ -675,6 +675,7 @@
         "web/src/components/costReviewSteps.js",
         "web/src/components/costReviewLayout.js",
         "web/src/components/costReviewFormat.js",
+        "web/src/components/costReviewAws.js",
         "web/src/styles/cost-review.css",
         "test/fixtures/cost-review-sample.json"
       ],

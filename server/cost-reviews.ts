@@ -7,7 +7,7 @@
  * See cost-review-spec.ts for the format, the checks, the derived totals and the prompt. Each new spec is a version.
  *
  * Routes:
- *   GET    /api/projects/:id/cost-reviews                          — list, limits, regions, the AWS account and engine (viewer)
+ *   GET    /api/projects/:id/cost-reviews                          — list, limits, regions, the AWS account and engines (viewer)
  *   POST   /api/projects/:id/cost-reviews                          — create + start an agent run (editor)
  *   POST   /api/projects/:id/cost-reviews/import                   — create from a spec, no agent (editor)
  *   GET    /api/projects/:id/cost-reviews/:rid                     — the review and its latest version (viewer)
@@ -601,6 +601,8 @@ export function registerCostReviewRoutes(): void {
       hasAwsAccount: Boolean(account),
       awsRegion: account?.region ?? null,
       cloudAvailable: await cloudAvailable(req.user!.id),
+      // The engines whose runs get the project's AWS keys, so the form follows the sign-in picked in it.
+      awsEngines: (['claude-code', 'kiro'] as const).filter((e) => forwardsProjectAwsKeys(e)),
     });
   });
 

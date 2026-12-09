@@ -6,7 +6,9 @@ import ModelOptions from './ModelOptions.jsx';
  * Which credential and model an AI feature (for example test generation) should use, like the New session dialog.
  *
  * Lists the person's own Claude Code credentials and the models they can use, and reports { credentialId, model }
- * through onChange. With no credential of their own the portal's provider is used, and the picker says so.
+ * through onChange, with the chosen sign-in's engine as a second argument ({ engine }, undefined with no sign-in) for forms
+ * whose options depend on it. The engine is not in the first object, which callers send to the server as it is.
+ * With no credential of their own the portal's provider is used, and the picker says so.
  * "Portal default" for the model leaves it to the portal setting.
  *
  * With `allowPortalDefault` the first choice is "Portal default" (no sign-in of the person's own), and it stays selected until
@@ -63,9 +65,10 @@ export function AiChoicePicker({ onChange, disabled = false, idPrefix = 'ai', al
 
   useEffect(() => { loadModels(); }, [loadModels]);
 
+  const chosenEngine = chosen?.engine;
   useEffect(() => {
-    onChange?.({ credentialId: credentialId || undefined, model: model || undefined });
-  }, [credentialId, model]); // eslint-disable-line react-hooks/exhaustive-deps
+    onChange?.({ credentialId: credentialId || undefined, model: model || undefined }, { engine: chosenEngine });
+  }, [credentialId, model, chosenEngine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (creds === null) return null;
 

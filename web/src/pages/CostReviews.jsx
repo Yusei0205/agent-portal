@@ -7,6 +7,7 @@ import { AiChoicePicker } from '../components/AiChoicePicker.jsx';
 import { AwsRegionSelect } from '../components/AwsRegionSelect.jsx';
 import { CreateContextPicker } from '../components/CreateContextPicker.jsx';
 import { CostReviewViewer } from '../components/CostReviewViewer.jsx';
+import { awsAccountBlocker } from '../components/costReviewAws.js';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
@@ -62,6 +63,7 @@ function ReviewFormModal({ projectId, review, initial, meta, onClose, onDone }) 
   useEscape(onClose);
   const refreshing = Boolean(review);
   const [ai, setAi] = useState({});
+  const [aiEngine, setAiEngine] = useState(undefined); // the engine of the sign-in picked below; undefined = the default AI
   const [name, setName] = useState('');
   const [context, setContext] = useState({ repoIds: [], docIds: [] });
   const [attachmentIds, setAttachmentIds] = useState([]);
@@ -69,16 +71,24 @@ function ReviewFormModal({ projectId, review, initial, meta, onClose, onDone }) 
   const [text, setText] = useState(initial?.text ?? '');
   const [numbers, setNumbers] = useState(() => Object.fromEntries(NUMBER_FIELDS.map(([k]) => [k, initial?.numbers?.[k] != null ? String(initial.numbers[k]) : ''])));
   const [region, setRegion] = useState(initial?.region || meta.awsRegion || DEFAULT_REGION);
-  const [useAws, setUseAws] = useState(Boolean(initial?.useAwsAccount) && meta.hasAwsAccount && meta.cloudAvailable);
+  const [useAws, setUseAws] = useState(Boolean(initial?.useAwsAccount) && !awsAccountBlocker(meta, undefined));
   const [costExplorer, setCostExplorer] = useState(initial ? Boolean(initial.allowCostExplorer) : true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  const awsDisabledReason = !meta.hasAwsAccount
-    ? 'This project has no default AWS account.'
-    : !meta.cloudAvailable
-      ? 'Reading the AWS account needs an agent that runs in the cloud, and the default sign-in does not.'
-      : null;
+  // Follows the sign-in picked in this form: only Claude and Kiro in the cloud get the account's keys.
+  const awsDisabledReason = awsAccountBlocker(meta, aiEngine);
+  const restoredAws = useRef(false);
+  const pickAi = useCallback((choice, info) => {
+    setAi(choice);
+    setAiEngine(info?.engine);
+    // A re-run made with the account starts ticked when the sign-in first chosen can read it (once: then it is the person's).
+    if (info?.engine && !restoredAws.current) {
+      restoredAws.current = true;
+      if (initial?.useAwsAccount && !awsAccountBlocker(meta, info.engine)) setUseAws(true);
+    }
+  }, [initial, meta]);
+  useEffect(() => { if (awsDisabledReason) setUseAws(false); }, [awsDisabledReason]);
 
   // On a re-run the sources are the ones the review was made from; only a new review picks them.
   const hasSource = refreshing || context.repoIds.length > 0 || context.docIds.length > 0 || attachmentIds.length > 0 || text.trim().length > 0;
@@ -95,8 +105,8 @@ function ReviewFormModal({ projectId, review, initial, meta, onClose, onDone }) 
       ...ai,
       workload: { text: text.trim(), numbers: given },
       region,
-      useAwsAccount: useAws,
-      allowCostExplorer: useAws && costExplorer,
+      useAwsAccount: useAws && !awsDisabledReason,
+      allowCostExplorer: useAws && !awsDisabledReason && costExplorer,
     };
     if (!refreshing) {
       Object.assign(body, {
@@ -207,7 +217,7 @@ function ReviewFormModal({ projectId, review, initial, meta, onClose, onDone }) 
             )}
           </div>
 
-          <AiChoicePicker onChange={setAi} disabled={busy} idPrefix="cr-ai" />
+          <AiChoicePicker onChange={pickAi} disabled={busy} idPrefix="cr-ai" />
 
           {error && <div className="error-note" role="alert">{error}</div>}
           <div className="row gap-sm">

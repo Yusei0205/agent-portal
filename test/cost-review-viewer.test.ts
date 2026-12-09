@@ -3,6 +3,7 @@
  *   web/src/components/costReviewSteps.js  — the walkthrough steps (overview, layers, findings, recap)
  *   web/src/components/costReviewLayout.js — the isometric layout of tiles, layer bands and connections
  *   web/src/components/costReviewFormat.js — money and ranges as the viewer shows them
+ *   web/src/components/costReviewAws.js    — whether the form may offer the project's AWS account for the chosen sign-in
  * Checked against the sample review the UI smoke test imports (test/fixtures/cost-review-sample.json).
  */
 import { describe, it } from 'node:test';
@@ -16,6 +17,8 @@ import { LAYERS, buildSteps, orderFindings, stepRef } from '../web/src/component
 import { layoutReview, ISO } from '../web/src/components/costReviewLayout.js';
 // @ts-expect-error — plain JS module without type declarations
 import { money, formatRange, costExplorerLabel } from '../web/src/components/costReviewFormat.js';
+// @ts-expect-error — plain JS module without type declarations
+import { awsAccountBlocker } from '../web/src/components/costReviewAws.js';
 
 interface Step { kind: string; id: string; title: string; componentIds: string[] }
 interface Tile { id: string; layer: string; wx: number; wy: number; cx: number; cy: number }
@@ -110,5 +113,21 @@ describe('cost review viewer: money', () => {
   it('says what Cost Explorer means for the numbers', () => {
     assert.equal(costExplorerLabel('denied'), 'Cost Explorer: denied → estimates');
     assert.equal(costExplorerLabel('used'), 'Cost Explorer: used → billed costs');
+  });
+});
+
+describe('cost review form: the AWS account checkbox', () => {
+  const meta = { hasAwsAccount: true, cloudAvailable: false, awsEngines: ['claude-code', 'kiro'] };
+  it('follows the sign-in picked in the form, not the default AI', () => {
+    assert.equal(awsAccountBlocker(meta, 'claude-code'), null, 'Claude in the cloud gets the keys although the default does not');
+    assert.equal(awsAccountBlocker(meta, 'kiro'), null);
+    assert.match(awsAccountBlocker({ ...meta, cloudAvailable: true }, 'codex'), /Claude or Kiro/, 'Codex never gets the keys');
+    assert.match(awsAccountBlocker({ ...meta, cloudAvailable: true }, 'cursor'), /Claude or Kiro/);
+    assert.match(awsAccountBlocker({ ...meta, awsEngines: [] }, 'claude-code'), /Claude or Kiro/, 'Claude on this machine does not either');
+  });
+  it('falls back to the default AI when no sign-in is chosen, and needs a project account', () => {
+    assert.equal(awsAccountBlocker({ ...meta, cloudAvailable: true }, undefined), null);
+    assert.match(awsAccountBlocker(meta, undefined), /default sign-in/);
+    assert.match(awsAccountBlocker({ ...meta, hasAwsAccount: false }, 'claude-code'), /no default AWS account/);
   });
 });
