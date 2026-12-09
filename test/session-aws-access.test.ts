@@ -90,6 +90,18 @@ describe('aws_access in the SQLite repository', () => {
     await repo.createWorkflow(baseInput(id, { aws_access: 'none' }));
     assert.equal((await repo.getWorkflowById(id))?.aws_access, 'none');
   });
+
+  it('a child takes its parent aws_access', async () => {
+    const repo = getSessionsRepository();
+    const opts = { userId: 'u1', maxRunningPerParent: 0, maxRunningPerUser: 0 };
+    for (const access of ['none', 'project'] as const) {
+      const parent = generateId();
+      await repo.createWorkflow(baseInput(parent, { aws_access: access }));
+      const child = generateId();
+      await repo.createChildWorkflowChecked(baseInput(child), { parentId: parent, ...opts });
+      assert.equal((await repo.getWorkflowById(child))?.aws_access, access);
+    }
+  });
 });
 
 describe('aws_access in the DynamoDB repository', () => {
@@ -99,6 +111,11 @@ describe('aws_access in the DynamoDB repository', () => {
       const k = (key: any) => `${key.PK.S}|${key.SK.S}`;
       if (cmd.constructor.name === 'PutItemCommand') { items.set(k(cmd.input.Item), structuredClone(cmd.input.Item)); return {}; }
       if (cmd.constructor.name === 'GetItemCommand') return { Item: items.get(k(cmd.input.Key)) };
+      if (cmd.constructor.name === 'TransactWriteItemsCommand') {
+        for (const t of cmd.input.TransactItems) if (t.Put) items.set(k(t.Put.Item), structuredClone(t.Put.Item));
+        return {};
+      }
+      if (cmd.constructor.name === 'UpdateItemCommand') return {};
       throw new Error(`unexpected ${cmd.constructor.name}`);
     },
   };
@@ -115,5 +132,15 @@ describe('aws_access in the DynamoDB repository', () => {
     const id = generateId();
     await repo.createWorkflow(baseInput(id, { aws_access: 'none' }));
     assert.equal((await repo.getWorkflowById(id))?.aws_access, 'none');
+  });
+
+  it('a child takes its parent aws_access', async () => {
+    for (const access of ['none', 'project'] as const) {
+      const parent = generateId();
+      await repo.createWorkflow(baseInput(parent, { aws_access: access }));
+      const child = generateId();
+      await repo.createChildWorkflowChecked(baseInput(child), { parentId: parent, userId: 'u1', maxRunningPerParent: 0, maxRunningPerUser: 0 });
+      assert.equal((await repo.getWorkflowById(child))?.aws_access, access);
+    }
   });
 });

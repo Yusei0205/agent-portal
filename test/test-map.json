@@ -288,6 +288,7 @@
         "server/repositories/vault-files-dynamodb.ts",
         "web/src/lib/session-title.js",
         "server/agent/host-limit.ts",
+        "server/agent/cloud-engine.ts",
         "web/src/pages/sessions/SessionList.jsx",
         "web/src/pages/sessions/SessionLive.jsx",
         "web/src/pages/sessions/SessionsShell.jsx",
