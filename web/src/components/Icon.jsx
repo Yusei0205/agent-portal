@@ -4,6 +4,7 @@ const PATHS = {
   maximize:     'M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5',
   // Navigation
   play:         'M7 4v16l13-8L7 4Z',
+  pause:        'M8 5v14M16 5v14',
   star:         'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.2l-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z',
   projects:     'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z',
   inbox:        'M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6l2-8Z',

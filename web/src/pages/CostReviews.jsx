@@ -281,8 +281,8 @@ function ReviewDetail({ projectId, review, onRerun, onCorrect, onDelete }) {
   const [loaded, setLoaded] = useState(null);     // { spec, inputs, version }
   const [error, setError] = useState(null);
 
-  // A different review starts at its latest version.
-  useEffect(() => { setSelected(null); }, [review.id]);
+  // A different review, or a new version of this one (a re-run finished), starts at its latest version.
+  useEffect(() => { setSelected(null); }, [review.id, review.version]);
 
   useEffect(() => {
     if (!review.version) { setVersions([]); return undefined; }
@@ -321,7 +321,7 @@ function ReviewDetail({ projectId, review, onRerun, onCorrect, onDelete }) {
         <div className="row tight" style={{ flexWrap: 'wrap' }}>
           {versions.length > 1 && (
             <>
-              <label htmlFor="cr-version" className="visually-hidden">Version</label>
+              <label htmlFor="cr-version" className="sr-only">Version</label>
               <select id="cr-version" value={shown} onChange={(e) => setSelected(Number(e.target.value))}>
                 {versions.map((v) => <option key={v.version} value={v.version}>v{v.version} · {formatDate(v.created_at)}{v.source === 'import' ? ' · imported' : ''}</option>)}
               </select>
@@ -344,7 +344,7 @@ function ReviewDetail({ projectId, review, onRerun, onCorrect, onDelete }) {
       </div>
 
       {review.generating && (
-        <div className="info-note" role="status">
+        <div className="cr-note" role="status">
           The agent is writing this review.
           {review.workflow_id && <> <a href={`#/p/${projectId}/sessions/${review.workflow_id}`}>Watch the session</a></>}
         </div>
@@ -358,7 +358,7 @@ function ReviewDetail({ projectId, review, onRerun, onCorrect, onDelete }) {
       {error && <div className="error-note" role="alert">{error}</div>}
       {shown > 0 && !spec && !error && <div className="spinner" aria-label="Loading…" />}
 
-      {spec && <CostReviewViewer review={spec} onCorrectAssumptions={correct} />}
+      {spec && <CostReviewViewer key={`${review.id}:${shown}`} review={spec} onCorrectAssumptions={correct} />}
 
       {inputs && (
         <section aria-label="Inputs">
@@ -497,10 +497,9 @@ export function CostReviews({ projectId }) {
                 <li key={r.id}>
                   <button
                     type="button"
-                    className={`btn btn-block${current?.id === r.id ? ' btn-primary' : ''}`}
+                    className={`btn cr-review-pick${current?.id === r.id ? ' btn-primary' : ''}`}
                     aria-current={current?.id === r.id ? 'true' : undefined}
                     onClick={() => setSelectedId(r.id)}
-                    style={{ textAlign: 'left' }}
                   >
                     {r.title}
                     <span className="small"> · {r.version > 0 ? `v${r.version}` : 'no version'} · {r.generating ? 'writing…' : r.status === 'error' ? 'error' : formatDate(r.updated_at)}</span>

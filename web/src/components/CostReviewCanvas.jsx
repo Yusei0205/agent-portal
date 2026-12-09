@@ -1,0 +1,231 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { ISO, tileFaces } from './costReviewLayout.js';
+import { STATUS_LABELS, formatRange, shorten } from './costReviewFormat.js';
+
+/**
+ * The isometric map of a cost review: layer bands on grid paper, connections as paths, one tile per component with its
+ * service, ×count, cost range and status colour. Tiles are buttons; request dots run along the active step's connections
+ * unless the person prefers reduced motion. Pan by dragging the background or scrolling the box; zoom with the toolbar.
+ */
+
+const STATUS_MARK = { ok: '✓', optimise: '!', saving: '$' };
+const DOT_SECONDS = 2.6;
+/** The smallest drawing scale, so tiles stay readable on a phone (the box scrolls instead). */
+const MIN_SCALE = 0.62;
+
+function Tile({ tile, status, active, dimmed, selected, heat, currency, onSelect }) {
+  const { component: c, cx, cy } = tile;
+  const faces = tileFaces(cx, cy);
+  const name = `${c.name}${c.count > 1 ? ` ×${c.count}` : ''}`;
+  const label = `${name}, ${c.service || 'service'}, ${formatRange(c.monthlyCost, currency)} per month, ${STATUS_LABELS[status] ?? STATUS_LABELS.ok}${heat ? `, ${Math.round(heat.share * 100)}% of the total` : ''}`;
+  const onKeyDown = (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      onSelect(c.id);
+    }
+  };
+  const className = ['cr-tile', active && 'is-active', dimmed && 'is-dimmed', selected && 'is-selected'].filter(Boolean).join(' ');
+  return (
+    <g
+      className={className}
+      data-status={status}
+      data-component-id={c.id}
+      role="button"
+      tabIndex={0}
+      aria-label={label}
+      aria-pressed={selected}
+      onClick={() => onSelect(c.id)}
+      onKeyDown={onKeyDown}
+    >
+      <polygon className="cr-tile-left" points={faces.left} />
+      <polygon className="cr-tile-right" points={faces.right} />
+      <polygon className="cr-tile-top" points={faces.top} />
+      {heat && <polygon className="cr-tile-heat" points={faces.top} style={{ fillOpacity: 0.08 + heat.tint * 0.5 }} />}
+      <polygon className="cr-tile-status-halo" points={faces.inner} />
+      <polygon className="cr-tile-status" points={faces.inner} />
+      <text className="cr-tile-service" x={cx} y={cy + 4} textAnchor="middle" aria-hidden="true">{shorten((c.service || '').toUpperCase(), 12)}</text>
+      <circle className="cr-tile-mark" cx={cx + faces.halfWidth - 14} cy={cy} r={8} />
+      <text className="cr-tile-mark-text" x={cx + faces.halfWidth - 14} y={cy + 3.5} textAnchor="middle" aria-hidden="true">{STATUS_MARK[status] ?? STATUS_MARK.ok}</text>
+    </g>
+  );
+}
+
+/** The chips over and under a tile. Not focusable: the tile itself is the button and carries the same words. */
+function TileLabels({ tile, dimmed, currency, onSelect }) {
+  const { component: c, cx, cy } = tile;
+  const name = shorten(c.name, 22);
+  const width = name.length * 6.8 + 22;
+  const chipY = cy - ISO.tile * ISO.uy - 34;
+  const cost = `${c.count > 1 ? `×${c.count} · ` : ''}${formatRange(c.monthlyCost, currency)}/mo`;
+  return (
+    <g className={`cr-tile-labels${dimmed ? ' is-dimmed' : ''}`} aria-hidden="true" onClick={() => onSelect(c.id)}>
+      <rect className="cr-chip-shadow" x={cx - width / 2 + 2.5} y={chipY + 2.5} width={width} height={22} rx={11} />
+      <rect className="cr-chip" x={cx - width / 2} y={chipY} width={width} height={22} rx={11} />
+      <text className="cr-chip-text" x={cx} y={chipY + 15} textAnchor="middle">{name}</text>
+      <text className="cr-tile-cost" x={cx} y={cy + ISO.tile * ISO.uy + ISO.depth + 16} textAnchor="middle">{cost}</text>
+    </g>
+  );
+}
+
+export function CostReviewCanvas({
+  review, layout, activeIds, activeEdgeIds, showEdgeLabels, selectedId, onSelect,
+  costHeat, findingsOnly, paused, replayKey, reducedMotion, zoom,
+}) {
+  const boxRef = useRef(null);
+  const svgRef = useRef(null);
+  const drag = useRef(null);
+  const statuses = review.statuses || {};
+  const currency = review.currency || 'USD';
+
+  const withFindings = useMemo(() => new Set((review.findings || []).flatMap((f) => f.componentIds || [])), [review.findings]);
+  const heatOf = useMemo(() => {
+    const total = (review.components || []).reduce((s, c) => s + (c.monthlyCost?.high ?? 0), 0);
+    const max = Math.max(0, ...(review.components || []).map((c) => c.monthlyCost?.high ?? 0));
+    return (c) => (total > 0 && max > 0 ? { share: (c.monthlyCost?.high ?? 0) / total, tint: (c.monthlyCost?.high ?? 0) / max } : { share: 0, tint: 0 });
+  }, [review.components]);
+
+  // Back to front, so nearer tiles cover the ones behind them.
+  const tiles = useMemo(() => [...layout.tiles].sort((a, b) => a.wx + a.wy - (b.wx + b.wy)), [layout.tiles]);
+
+  // Restart the dots on a new step or Replay; pause and resume with the toolbar or Space.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || reducedMotion || typeof svg.setCurrentTime !== 'function') return;
+    svg.setCurrentTime(0);
+  }, [replayKey, activeEdgeIds, reducedMotion]);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof svg.pauseAnimations !== 'function') return;
+    if (paused || reducedMotion) svg.pauseAnimations();
+    else svg.unpauseAnimations();
+  }, [paused, reducedMotion, replayKey]);
+
+  // Bring the step's tiles into view when the map is bigger than its box (a phone, or zoomed in).
+  useEffect(() => {
+    const box = boxRef.current;
+    const svg = svgRef.current;
+    if (!box || !svg || (box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1)) return;
+    const shown = layout.tiles.filter((t) => activeIds.has(t.id));
+    if (!shown.length) return;
+    const boxRect = box.getBoundingClientRect();
+    const svgRect = svg.getBoundingClientRect();
+    const scale = svgRect.width / layout.viewBox.w;
+    const xs = shown.map((t) => t.cx);
+    const ys = shown.map((t) => t.cy);
+    const midX = ((Math.min(...xs) + Math.max(...xs)) / 2 - layout.viewBox.x) * scale + svgRect.left - boxRect.left + box.scrollLeft;
+    const midY = ((Math.min(...ys) + Math.max(...ys)) / 2 - layout.viewBox.y) * scale + svgRect.top - boxRect.top + box.scrollTop;
+    box.scrollTo({ left: midX - box.clientWidth / 2, top: midY - box.clientHeight / 2, behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [activeIds, layout, zoom, reducedMotion]);
+
+  // Drag the grid paper to pan; tiles keep their clicks.
+  const onPointerDown = (event) => {
+    // Touch and pen scroll the box natively; the mouse drags.
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.target.closest?.('.cr-tile, .cr-tile-labels')) return;
+    const box = boxRef.current;
+    drag.current = { x: event.clientX, y: event.clientY, left: box.scrollLeft, top: box.scrollTop, id: event.pointerId };
+    box.setPointerCapture?.(event.pointerId);
+    box.classList.add('is-panning');
+  };
+  const onPointerMove = (event) => {
+    const d = drag.current;
+    if (!d || d.id !== event.pointerId) return;
+    boxRef.current.scrollLeft = d.left - (event.clientX - d.x);
+    boxRef.current.scrollTop = d.top - (event.clientY - d.y);
+  };
+  const endDrag = (event) => {
+    if (!drag.current || drag.current.id !== event.pointerId) return;
+    drag.current = null;
+    boxRef.current?.classList.remove('is-panning');
+  };
+
+  const { x, y, w, h } = layout.viewBox;
+  const layerCount = layout.bands.length;
+  const svgStyle = { width: `max(${zoom * 100}%, ${Math.round(w * MIN_SCALE * zoom)}px)` };
+
+  return (
+    <div
+      ref={boxRef}
+      className="cr-canvas"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+    >
+      <svg
+        ref={svgRef}
+        className="cr-svg"
+        viewBox={`${x} ${y} ${w} ${h}`}
+        style={svgStyle}
+        role="group"
+        aria-label={`Architecture map: ${review.components?.length ?? 0} components in ${layerCount} layers`}
+      >
+        <g aria-hidden="true">
+          {layout.bands.map((band) => (
+            <g key={band.layer} className="cr-band">
+              <polygon points={band.points} />
+              <text x={band.labelAt.x} y={band.labelAt.y - 10} textAnchor="middle">{band.label.toUpperCase()}</text>
+            </g>
+          ))}
+          {layout.edges.map((edge) => (
+            <path key={edge.id} className={`cr-edge${activeEdgeIds.has(edge.id) ? ' is-active' : ''}`} d={edge.d} />
+          ))}
+        </g>
+        {tiles.map((tile) => {
+          const status = statuses[tile.id] ?? 'ok';
+          const dimmed = (findingsOnly && !withFindings.has(tile.id)) || !activeIds.has(tile.id);
+          return (
+            <Tile
+              key={tile.id}
+              tile={tile}
+              status={status}
+              active={activeIds.has(tile.id)}
+              dimmed={dimmed}
+              selected={selectedId === tile.id}
+              heat={costHeat ? heatOf(tile.component) : null}
+              currency={currency}
+              onSelect={onSelect}
+            />
+          );
+        })}
+        <g>
+          {tiles.map((tile) => (
+            <TileLabels
+              key={tile.id}
+              tile={tile}
+              currency={currency}
+              dimmed={(findingsOnly && !withFindings.has(tile.id)) || !activeIds.has(tile.id)}
+              onSelect={onSelect}
+            />
+          ))}
+        </g>
+        {showEdgeLabels && (
+          <g aria-hidden="true">
+            {layout.edges.filter((e) => activeEdgeIds.has(e.id) && e.label).map((edge) => {
+              const { x: bx, y: by } = edge.mid;
+              const text = shorten(edge.label, 18);
+              const width = text.length * 6 + 14;
+              return (
+                <g key={edge.id} className="cr-edge-label">
+                  <rect x={bx - width / 2} y={by - 9} width={width} height={18} rx={9} />
+                  <text x={bx} y={by + 4} textAnchor="middle">{text}</text>
+                </g>
+              );
+            })}
+          </g>
+        )}
+        {!reducedMotion && (
+          <g key={replayKey} aria-hidden="true" className="cr-dots">
+            {layout.edges.filter((e) => activeEdgeIds.has(e.id)).map((edge) => [0, 1].map((k) => (
+              <circle key={`${edge.id}-${k}`} r={4.5} className={k ? 'cr-dot is-reply' : 'cr-dot'}>
+                <animateMotion dur={`${DOT_SECONDS}s`} begin={`${-k * (DOT_SECONDS / 2)}s`} repeatCount="indefinite" path={edge.d} />
+              </circle>
+            )))}
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+}
+
+export default CostReviewCanvas;

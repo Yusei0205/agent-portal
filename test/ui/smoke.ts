@@ -16,6 +16,8 @@ import * as cp from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+// @ts-expect-error — plain JS module without type declarations
+import { buildSteps as buildCostReviewSteps } from '../../web/src/components/costReviewSteps.js';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -1301,7 +1303,7 @@ async function main() {
       await goto(p, `/p/${projectId}/create`);
       await assertNoPlaceholder(p);
       await p.waitForSelector('.tab-bar, [role="tablist"]', { timeout: 8000 });
-      await assertTabsExist(p, ['Diagrams', 'Documents', 'Decks', 'Blueprints']);
+      await assertTabsExist(p, ['Diagrams', 'Documents', 'Decks', 'Blueprints', 'Cost review']);
     }, page);
 
     await test('Create › Blueprints: an imported blueprint opens in the viewer with its diagram and before/after', async (p) => {
@@ -1332,6 +1334,128 @@ async function main() {
       await p.keyboard.press('Escape');
       // Leave the Create page on its first tab for the tests after this one.
       await p.getByRole('tab', { name: 'Diagrams' }).click();
+    }, page);
+
+    await test('Create › Cost review: an imported review opens with its map, steps to a finding and opens a tile', async (p) => {
+      const spec = JSON.parse(fs.readFileSync(path.resolve('test/fixtures/cost-review-sample.json'), 'utf8'));
+      const imported = await apiPost(`/api/projects/${projectId}/cost-reviews/import`, { spec });
+      const reviewId = imported?.review?.id;
+      if (!reviewId) throw new Error(`Import failed: ${JSON.stringify(imported)}`);
+      // The steps the viewer should walk, from the derived review the server stored.
+      const derived = (await apiGet(`/api/projects/${projectId}/cost-reviews/${reviewId}/versions/1`)).spec;
+      const steps: Array<{ kind: string; title: string }> = buildCostReviewSteps(derived);
+      const costFinding = derived.findings.find((f: { category: string }) => f.category === 'cost');
+      const target = steps.findIndex((s) => s.kind === 'finding' && s.title === costFinding.title);
+      if (target < 1) throw new Error(`No step for the cost finding: ${JSON.stringify(steps)}`);
+      try {
+        await goto(p, `/p/${projectId}/create`);
+        await p.getByRole('tab', { name: 'Cost review' }).click();
+        await p.getByRole('navigation', { name: 'Cost reviews' }).getByRole('button', { name: /Smoke loan portal/ }).first().click();
+        const viewer = p.locator('[data-testid="cost-review-viewer"]');
+        await viewer.waitFor({ timeout: T.long });
+        const total = await viewer.locator('[data-testid="cost-review-total"]').innerText();
+        if (!total.includes('$291–$554')) throw new Error(`The strip does not show the total: ${total}`);
+        await viewer.getByText('Cost Explorer: denied → estimates').waitFor({ timeout: T.short });
+        if ((await viewer.locator('.cr-tile').count()) !== 6) throw new Error('The map should draw 6 tiles');
+        const panelTitle = viewer.locator('[data-testid="cost-review-panel"] h3');
+        if ((await panelTitle.innerText()).trim() !== derived.title) throw new Error(`The first step is not the overview: ${await panelTitle.innerText()}`);
+
+        // → steps; the cost finding (biggest saving) is the first finding after the layers.
+        await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        let presses = 0;
+        while ((await panelTitle.innerText()).trim() !== costFinding.title && presses <= steps.length) {
+          await p.keyboard.press('ArrowRight');
+          presses++;
+        }
+        if (presses !== target) throw new Error(`Reached the cost finding after ${presses} presses, expected ${target}`);
+        const panel = viewer.locator('[data-testid="cost-review-panel"]');
+        await panel.getByText('Saves about').waitFor({ timeout: T.short });
+        await panel.locator('code', { hasText: 'DetectDocumentText' }).waitFor({ timeout: T.medium });
+        if (!(await viewer.locator('[aria-current="step"]').innerText()).includes(String(target + 1))) throw new Error('The timeline does not mark the current step');
+        await p.keyboard.press('ArrowLeft');
+        if ((await panelTitle.innerText()).trim() === costFinding.title) throw new Error('← did not step back');
+        await p.keyboard.press('ArrowRight');
+
+        // A tile opens its component: config, cost and sources.
+        await viewer.getByRole('button', { name: /^Document bucket,/ }).click();
+        await panel.getByText('Standard class, 400 GB, versioning on').waitFor({ timeout: T.short });
+        if ((await panelTitle.innerText()).trim() !== 'Document bucket') throw new Error(`The panel does not show the tile: ${await panelTitle.innerText()}`);
+        await panel.getByRole('button', { name: /Back to step/ }).click();
+        await panel.getByText('Saves about').waitFor({ timeout: T.short });
+
+        // Cost heat tints every tile; request dots run, and stop when the person asks for reduced motion.
+        await viewer.getByRole('button', { name: 'Cost heat' }).click();
+        if ((await viewer.locator('.cr-tile-heat').count()) !== 6) throw new Error('Cost heat should tint all 6 tiles');
+        await viewer.getByRole('button', { name: 'Cost heat' }).click();
+        if ((await viewer.locator('.cr-dot').count()) === 0) throw new Error('No request dots on the step\'s connections');
+        await p.emulateMedia({ reducedMotion: 'reduce' });
+        try {
+          await p.waitForFunction(() => document.querySelectorAll('.cr-dot').length === 0, null, { timeout: T.short });
+          if (!(await viewer.getByRole('button', { name: 'Replay' }).isDisabled())) throw new Error('Replay should be off with reduced motion');
+        } finally {
+          await p.emulateMedia({ reducedMotion: 'no-preference' });
+        }
+
+        for (const width of [1280, 390]) {
+          await p.setViewportSize({ width, height: 800 });
+          await p.waitForTimeout(200);
+          const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          if (overflow > 1) {
+            // The elements that stick out and are not inside a box that scrolls or clips them.
+            const wide = await p.evaluate(() => {
+              const edge = document.documentElement.clientWidth + 1;
+              const out: string[] = [];
+              for (const el of document.querySelectorAll('body *')) {
+                if (el.getBoundingClientRect().right <= edge) continue;
+                let clipped = false;
+                for (let a = el.parentElement; a && a !== document.body && !clipped; a = a.parentElement) {
+                  clipped = getComputedStyle(a).overflowX !== 'visible' && a.getBoundingClientRect().right <= edge;
+                }
+                if (!clipped) out.push(`${el.tagName.toLowerCase()}.${el.getAttribute('class')?.split(' ')[0] ?? ''}`);
+              }
+              return out.slice(0, 6).join(', ');
+            });
+            throw new Error(`The page scrolls sideways by ${overflow}px at ${width}px wide (${wide})`);
+          }
+        }
+
+        // Screenshots for a person to look at (SMOKE_SHOTS=<folder>), not assertions: light and dark through the portal's
+        // own mode switch, wide and phone width, on the cost finding.
+        const shots = process.env.SMOKE_SHOTS;
+        if (shots) {
+          fs.mkdirSync(shots, { recursive: true });
+          const mode = await p.evaluate(() => localStorage.getItem('portal-mode'));
+          try {
+            for (const theme of ['light', 'dark']) {
+              await p.evaluate((m) => localStorage.setItem('portal-mode', m), theme);
+              for (const [label, width, height] of [['desktop', 1440, 1700], ['390', 390, 2300]] as const) {
+                await p.setViewportSize({ width, height });
+                await goto(p, `/p/${projectId}/create`, 0);
+                await p.reload({ waitUntil: 'domcontentloaded' }); // the mode is read when the page loads
+                await p.waitForTimeout(600);
+                await p.getByRole('tab', { name: 'Cost review' }).click();
+                await p.getByRole('navigation', { name: 'Cost reviews' }).getByRole('button', { name: /Smoke loan portal/ }).first().click();
+                await viewer.waitFor({ timeout: T.long });
+                await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+                for (let i = 0; i < target; i++) await p.keyboard.press('ArrowRight');
+                await panel.getByText('Saves about').waitFor({ timeout: T.short });
+                await p.waitForTimeout(400);
+                await viewer.screenshot({ path: path.join(shots, `cost-review-${theme}-${label}.png`) });
+              }
+            }
+          } finally {
+            await p.evaluate((m) => { if (m == null) localStorage.removeItem('portal-mode'); else localStorage.setItem('portal-mode', m); }, mode);
+            await p.setViewportSize({ width: 1280, height: 800 });
+            await goto(p, `/p/${projectId}/create`, 0);
+            await p.reload({ waitUntil: 'domcontentloaded' });
+            await p.waitForTimeout(600);
+          }
+        }
+      } finally {
+        await p.setViewportSize({ width: 1280, height: 800 });
+        // Leave the Create page on its first tab for the tests after this one.
+        await p.getByRole('tab', { name: 'Diagrams' }).click().catch(() => {});
+      }
     }, page);
 
     await test('Create › New document: "+ New type…" saves the project\'s own type and writes a custom document', async (p) => {

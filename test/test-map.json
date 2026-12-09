@@ -669,12 +669,24 @@
         "server/repositories/cost-reviews-data-sqlite.ts",
         "server/repositories/cost-reviews-data-dynamodb.ts",
         "web/src/pages/CostReviews.jsx",
-        "web/src/components/CostReviewViewer.jsx"
+        "web/src/components/CostReviewViewer.jsx",
+        "web/src/components/CostReviewCanvas.jsx",
+        "web/src/components/CostReviewPanel.jsx",
+        "web/src/components/costReviewSteps.js",
+        "web/src/components/costReviewLayout.js",
+        "web/src/components/costReviewFormat.js",
+        "web/src/styles/cost-review.css",
+        "test/fixtures/cost-review-sample.json"
       ],
       "tests": [
         "test/cost-review-spec.test.ts",
-        "test/cost-reviews.test.ts"
-      ]
+        "test/cost-reviews.test.ts",
+        "test/cost-review-viewer.test.ts"
+      ],
+      "smokeIds": [
+        "create"
+      ],
+      "note": "Section 5 (Create) imports test/fixtures/cost-review-sample.json, steps to the cost finding and opens a tile."
     },
     "code-map": {
       "description": "Code map — graphify code graph of each repository: runner build and upload, search, neighbourhood view",

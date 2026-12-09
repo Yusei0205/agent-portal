@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "title": "Smoke loan portal",
+  "summary": "A loan application portal: **CloudFront** in front of an API, Lambdas that read scanned documents with Textract, and DynamoDB and S3 for storage.\n\nThe biggest saving is in Textract, which reads every page twice.",
+  "stage": "building",
+  "region": "ap-southeast-1",
+  "pricedAt": "2026-12",
+  "currency": "USD",
+  "dataSources": {
+    "documents": 2,
+    "repositories": 1,
+    "awsAccount": "partial",
+    "costExplorer": "denied",
+    "notes": ["ce:GetCostAndUsage denied; costs are estimates"]
+  },
+  "assumptions": [
+    { "id": "a1", "label": "Loan applications per day", "value": "500", "source": "user" },
+    { "id": "a2", "label": "Pages per application", "value": "6", "source": "assumed" },
+    { "id": "a3", "label": "Log retention", "value": "90 days", "source": "assumed" }
+  ],
+  "components": [
+    { "id": "c1", "name": "Web distribution", "service": "cloudfront", "layer": "edge", "count": 1, "config": "Price class 200, 50 GB out per month", "evidence": "code", "monthlyCost": { "low": 5, "high": 10, "basis": "estimated" }, "assumptionIds": [], "sources": [{ "kind": "file", "ref": "infra/cdn.ts:12" }] },
+    { "id": "c2", "name": "Loan API", "service": "apigateway", "layer": "api", "count": 1, "config": "REST API, 15,000 requests a day", "evidence": "code", "monthlyCost": { "low": 12, "high": 20, "basis": "estimated" }, "assumptionIds": ["a1"], "sources": [{ "kind": "file", "ref": "infra/api.ts:8" }] },
+    { "id": "c3", "name": "Document processing Lambdas", "service": "lambda", "layer": "compute", "count": 12, "config": "1024 MB, x86, ~2 s avg", "evidence": "deployed", "monthlyCost": { "low": 40, "high": 90, "basis": "estimated" }, "assumptionIds": ["a1", "a3"], "sources": [{ "kind": "file", "ref": "infra/lambda.ts:41" }, { "kind": "aws", "ref": "lambda list-functions" }] },
+    { "id": "c4", "name": "Textract OCR", "service": "textract", "layer": "compute", "count": 1, "config": "Two passes per page: DetectDocumentText then AnalyzeDocument", "evidence": "code", "monthlyCost": { "low": 150, "high": 300, "basis": "estimated" }, "assumptionIds": ["a1", "a2"], "sources": [{ "kind": "file", "ref": "src/ocr.ts:77" }] },
+    { "id": "c5", "name": "Applications table", "service": "dynamodb", "layer": "data", "count": 1, "config": "On-demand, 2 GSIs", "evidence": "deployed", "monthlyCost": { "low": 25, "high": 60, "basis": "estimated" }, "assumptionIds": ["a1"], "sources": [{ "kind": "aws", "ref": "dynamodb describe-table" }] },
+    { "id": "c6", "name": "Document bucket", "service": "s3", "layer": "data", "count": 1, "config": "Standard class, 400 GB, versioning on", "evidence": "deployed", "monthlyCost": { "low": 30, "high": 45, "basis": "estimated" }, "assumptionIds": ["a2"], "sources": [{ "kind": "aws", "ref": "s3api get-bucket-versioning" }] }
+  ],
+  "connections": [
+    { "from": "c1", "to": "c2", "label": "routes" },
+    { "from": "c2", "to": "c3", "label": "invokes" },
+    { "from": "c3", "to": "c4", "label": "reads pages" },
+    { "from": "c3", "to": "c5", "label": "writes" },
+    { "from": "c3", "to": "c6", "label": "stores" }
+  ],
+  "findings": [
+    { "id": "f1", "title": "No dead-letter queue on the processing Lambdas", "category": "reliability", "severity": "medium", "componentIds": ["c3"], "saving": null, "effort": "S", "why": "A failed document is retried twice and then **lost**.", "fix": "Add an SQS dead-letter queue and an alarm on its depth.", "sources": [{ "kind": "file", "ref": "infra/lambda.ts:41" }] },
+    { "id": "f2", "title": "Textract reads every page twice", "category": "cost", "severity": "high", "componentIds": ["c4"], "saving": { "low": 60, "high": 120 }, "effort": "S", "why": "`DetectDocumentText` runs before `AnalyzeDocument`, which returns the same text.", "fix": "- Drop the first pass\n- Use the text from `AnalyzeDocument`", "sources": [{ "kind": "file", "ref": "src/ocr.ts:77" }] },
+    { "id": "f3", "title": "Document bucket allows public ACLs", "category": "security", "severity": "high", "componentIds": ["c6"], "saving": null, "effort": "S", "why": "Block Public Access is off on the bucket.", "fix": "Turn on Block Public Access for the bucket.", "sources": [{ "kind": "aws", "ref": "s3api get-public-access-block" }] }
+  ],
+  "billedOther": [{ "service": "AWS Support", "monthly": 29 }],
+  "questions": ["Is the 7-year retention of documents a regulatory need?"]
+}
