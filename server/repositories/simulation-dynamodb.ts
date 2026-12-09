@@ -73,6 +73,17 @@ function toVersion(i: Record<string, AttributeValue>): SimVersionRecord {
   };
 }
 
+let callSeq = 0;
+
+/**
+ * A call's sort key: its time, then a sequence that grows with every call this server logs, then its id. Calls in the same
+ * millisecond therefore sort in the order they were made (the id alone is random and would shuffle them).
+ */
+export function callSortKey(at: string, id: string): string {
+  callSeq = (callSeq + 1) % 1e12;
+  return `${at}#${String(callSeq).padStart(12, '0')}#${id}`;
+}
+
 export class DynamoDbSimulationRepository implements SimulationRepository {
   private readonly client: DynamoDBClient;
   constructor() { this.client = getDynamoDbClient(); }
@@ -154,11 +165,11 @@ export class DynamoDbSimulationRepository implements SimulationRepository {
     await this.addVersion({ ...cur, ...(fields.status ? { status: fields.status } : {}), ...(fields.spec ? { spec: fields.spec } : {}) });
   }
 
-  // Calls: PK=SIMCALL#<apiId>  SK=<ISO time>#<random>, newest read first, the oldest beyond a few hundred dropped.
+  // Calls: PK=SIMCALL#<apiId>  SK=callSortKey(at, id), newest read first, the oldest beyond a few hundred dropped.
   async appendCall(rec: SimCallRecord): Promise<void> {
     await this.client.send(new PutItemCommand({
       TableName: table(),
-      Item: { PK: av(`SIMCALL#${rec.api_id}`), SK: av(`${rec.at}#${rec.id}`), ...marshalItem({ ...rec }) },
+      Item: { PK: av(`SIMCALL#${rec.api_id}`), SK: av(callSortKey(rec.at, rec.id)), ...marshalItem({ ...rec }) },
     }));
     // Trim now and then, not on every call.
     if (Math.random() < 0.05) {

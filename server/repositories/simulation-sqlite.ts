@@ -141,11 +141,11 @@ export class SqliteSimulationRepository implements SimulationRepository {
   async appendCall(rec: SimCallRecord): Promise<void> {
     insert('sim_calls', { ...rec });
     // Keep the newest few hundred: the log is for looking at what just happened, not for keeping everything.
-    dbRun('DELETE FROM sim_calls WHERE api_id = ? AND id NOT IN (SELECT id FROM sim_calls WHERE api_id = ? ORDER BY at DESC, id DESC LIMIT ?)', rec.api_id, rec.api_id, KEEP_CALLS);
+    dbRun('DELETE FROM sim_calls WHERE api_id = ? AND id NOT IN (SELECT id FROM sim_calls WHERE api_id = ? ORDER BY at DESC, rowid DESC LIMIT ?)', rec.api_id, rec.api_id, KEEP_CALLS);
   }
 
   async listCalls(apiId: string, limit: number): Promise<SimCallRecord[]> {
-    return all<Row>('SELECT * FROM sim_calls WHERE api_id = ? ORDER BY at DESC, id DESC LIMIT ?', apiId, Math.max(1, Math.min(limit, KEEP_CALLS))).map((r) => ({
+    return all<Row>('SELECT * FROM sim_calls WHERE api_id = ? ORDER BY at DESC, rowid DESC LIMIT ?', apiId, Math.max(1, Math.min(limit, KEEP_CALLS))).map((r) => ({
       id: String(r.id), api_id: String(r.api_id), at: String(r.at), via: String(r.via) === 'mcp' ? 'mcp' : 'rest', method: String(r.method), path: String(r.path),
       status: Number(r.status), mode: String(r.mode) === 'live' ? 'live' : 'mock', source: String(r.source), rule_id: r.rule_id != null ? String(r.rule_id) : null,
       warnings: Number(r.warnings ?? 0), ms: Number(r.ms ?? 0), request_text: r.request_text != null ? String(r.request_text) : null, response_text: r.response_text != null ? String(r.response_text) : null,

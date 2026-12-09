@@ -12,6 +12,7 @@ import { redact } from '../server/api-sim/call-log.ts';
 import { handleMockRequest } from '../server/api-sim/mock-engine.ts';
 import { _allowPrivateAddressesForTests } from '../server/api-sim/call.ts';
 import { getSimulationRepository } from '../server/repositories/simulation.ts';
+import { callSortKey } from '../server/repositories/simulation-dynamodb.ts';
 import { McpHttpClient } from '../server/agent/runner-mcp.ts';
 import type { ApiSpec, MockRule, Operation, RuleStore } from '../server/api-sim/types.ts';
 
@@ -272,6 +273,26 @@ describe('stateful mocks, the call log and the live login, end to end', () => {
     assert.equal((await fetchJson(baseUrl, m('/calls'), { method: 'DELETE', cookie: outsider })).status, 404);
     assert.equal((await fetchJson(baseUrl, m('/calls'), { method: 'DELETE', cookie })).status, 200);
     assert.deepEqual(await repo.listCalls(apiId, 10), []);
+  });
+
+  test('calls in the same millisecond list newest first, in the order they were made', async () => {
+    const repo = getSimulationRepository();
+    await repo.clearCalls(apiId);
+    const at = '2026-01-01T00:00:00.000Z';
+    // Ids that sort the other way round from the order of the calls, so only insertion order can give the right answer.
+    for (const id of ['zz-first', 'mm-second', 'aa-third']) {
+      await repo.appendCall({ id, api_id: apiId, at, via: 'rest', method: 'GET', path: '/x', status: 200, mode: 'mock', source: 'generated', rule_id: null, warnings: 0, ms: 1, request_text: null, response_text: null });
+    }
+    assert.deepEqual((await repo.listCalls(apiId, 10)).map((c) => c.id), ['aa-third', 'mm-second', 'zz-first']);
+    await repo.clearCalls(apiId);
+  });
+
+  test('the DynamoDB sort key orders same-millisecond calls by the order they were made', () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    const keys = ['zz-first', 'mm-second', 'aa-third'].map((id) => callSortKey(at, id));
+    assert.deepEqual([...keys].sort(), keys);
+    assert.ok(keys.every((k) => k.startsWith(`${at}#`)));
+    assert.ok(callSortKey('2026-01-01T00:00:00.001Z', 'a') > keys[2], 'a later millisecond sorts after');
   });
 
   test('calls made through the MCP tools are logged too, as MCP', async () => {
