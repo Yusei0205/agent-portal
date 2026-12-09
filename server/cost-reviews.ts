@@ -409,8 +409,25 @@ async function startCostReviewGeneration(
   try { emit(r.project_id, { type: 'workflow.created', id: workflowId }); } catch { /* best effort */ }
 
   const start = runStarter;
-  setTimeout(() => { start(workflowId).catch(() => { /* runner errors are reported by the run itself */ }); }, 0);
+  setTimeout(() => { start(workflowId).catch((e) => failRunStart(workflowId, e)); }, 0);
   return workflowId;
+}
+
+/**
+ * The run could not start (startRun throws before a run exists, for example at the concurrency limit): no lifecycle hook
+ * will end it, so end it here. Otherwise the review waits for ever and Re-run answers 409. The session is marked failed
+ * only while it is still pending, so a session another caller moved on is left alone.
+ */
+async function failRunStart(workflowId: string, e: unknown): Promise<void> {
+  try {
+    const msg = String((e as Error)?.message ?? e ?? '').trim() || 'unknown error';
+    await failCostReviewRun(workflowId, `The run could not start: ${msg}`);
+    const sessions = getSessionsRepository();
+    const wf = await sessions.getWorkflowById(workflowId);
+    if (wf?.status === 'pending') await sessions.updateWorkflow(workflowId, { status: 'failed', updated_at: now() });
+  } catch (err) {
+    console.warn('[cost-reviews] could not record a failed start:', err);
+  }
 }
 
 /** The cost review a run is writing, if any. */

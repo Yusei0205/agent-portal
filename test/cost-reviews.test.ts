@@ -599,6 +599,41 @@ describe('cost review routes', () => {
     assert.equal(await costReviewForWorkflow(projectId, (rf2.body as J).workflowId), null);
   });
 
+  it('a run that cannot start ends the review (error, or ready with the previous version) and frees Re-run', async () => {
+    const waitIdle = async (id: string) => {
+      for (let i = 0; i < 200; i++) {
+        const r = await getCostReviewRepository().getByProjectAndId(projectId, id);
+        if (!r?.pending_workflow_id) return r;
+        await new Promise((res) => setTimeout(res, 10));
+      }
+      return getCostReviewRepository().getByProjectAndId(projectId, id);
+    };
+    const limit = 'The portal is already running 4 agent runs. Wait for one to finish before starting another.';
+    setCostReviewRunStarterForTests(async () => { throw new Error(limit); });
+    try {
+      // A first run: no version to keep, so the review shows the error.
+      const { id, workflowId } = await pendingReview();
+      const r = await waitIdle(id);
+      assert.equal(r?.pending_workflow_id, null, 'no run is waiting');
+      assert.equal(r?.status, 'error');
+      assert.match(String(r?.error), /already running 4 agent runs/);
+      assert.equal((await workflow(workflowId)).status, 'failed');
+
+      // A re-run that cannot start keeps the version it had.
+      await api(`/${id}/import`, { method: 'POST', body: { spec: review() } });
+      const rf = await api(`/${id}/refresh`, { method: 'POST', body: {} });
+      assert.equal(rf.status, 202, JSON.stringify(rf.body));
+      const r2 = await waitIdle(id);
+      assert.equal(r2?.pending_workflow_id, null);
+      assert.equal(r2?.status, 'ready');
+      assert.equal(r2?.version, 1);
+      assert.match(String(r2?.error), /already running 4 agent runs/);
+      assert.equal((await workflow((rf.body as J).workflowId)).status, 'failed');
+    } finally {
+      setCostReviewRunStarterForTests(async (wid) => { started.push(wid); });
+    }
+  });
+
   it('processCostReviewOutput counts aws ce calls', async () => {
     const { id, workflowId } = await pendingReview();
     const bash = (command: string) => ({ type: 'tool-start', payload: { toolName: 'Bash', toolInput: JSON.stringify({ command }) } });
