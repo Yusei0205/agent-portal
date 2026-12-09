@@ -27,6 +27,7 @@ import { projectAwsEnv } from '../server/project-aws.ts';
 import { COST_REVIEW_LIMITS, validateCostReview } from '../server/cost-review-spec.ts';
 import {
   costReviewForWorkflow,
+  countCostExplorerCalls,
   failCostReviewRun,
   processCostReviewOutput,
   setCostReviewRunStarterForTests,
@@ -587,6 +588,73 @@ describe('cost review routes', () => {
     await processCostReviewOutput(workflowId, runId, '');
     const got = (await api(`/${id}`)).body as J;
     assert.equal(got.spec.dataSources.costExplorerCalls, 3);
+  });
+
+  it('countCostExplorerCalls sees global options before ce, and gives null when a shell command was not recorded', () => {
+    const ev = (toolName: string, toolInput: string) => ({ type: 'tool-start', payload: JSON.stringify({ toolName, toolInput }) });
+    const cmd = (command: string) => ev('Bash', JSON.stringify({ command }));
+    assert.equal(countCostExplorerCalls([
+      cmd('aws --region ap-southeast-1 ce get-cost-and-usage --granularity MONTHLY'),
+      cmd('aws --no-cli-pager --output json ce get-cost-forecast'),
+      cmd('aws --region=us-east-1 ce get-dimension-values'),
+      cmd('aws --profile x s3 ls'),
+      cmd('aws ec2 describe-instances --filters Name=tag:ce,Values=1'),
+    ]), 3);
+    assert.equal(countCostExplorerCalls([cmd('aws ce get-cost-and-usage'), ev('shell', '{}')]), null, 'a Kiro-style call hides its command');
+    assert.equal(countCostExplorerCalls([ev('Read', '{}'), cmd('aws ce get-cost-and-usage')]), 1, 'only shell calls matter');
+  });
+
+  it('processCostReviewOutput leaves costExplorerCalls unset when a shell command was not recorded', async () => {
+    const { id, workflowId } = await pendingReview();
+    const runId = await runWith(workflowId, [
+      { type: 'tool-start', payload: { toolName: 'Bash', toolInput: JSON.stringify({ command: 'aws ce get-cost-and-usage' }) } },
+      { type: 'tool-start', payload: { toolName: 'shell', toolInput: '{}' } },
+      { type: 'run-complete', payload: { result: `\`\`\`json\n${JSON.stringify(review())}\n\`\`\`` } },
+    ]);
+    await processCostReviewOutput(workflowId, runId, '');
+    const got = (await api(`/${id}`)).body as J;
+    assert.equal(got.review.status, 'ready');
+    assert.equal(got.spec.dataSources.costExplorerCalls, undefined);
+    const md = await fetch(`${baseUrl}/api/projects/${projectId}/cost-reviews/${id}/versions/1/download?format=md`, { headers: { cookie: admin } });
+    assert.doesNotMatch(await md.text(), /Cost Explorer calls/);
+  });
+
+  it('processCostReviewOutput leaves costExplorerCalls unset for Kiro on AgentCore', async () => {
+    // Created first: with a Kiro runtime set, a Create run needs a sign-in. The run is then the Kiro cloud one.
+    const { id, workflowId } = await pendingReview();
+    await getSessionsRepository().updateWorkflow(workflowId, { engine: 'kiro' });
+    const saved = process.env.PORTAL_KIRO_AGENTCORE_RUNTIME_ARN;
+    process.env.PORTAL_KIRO_AGENTCORE_RUNTIME_ARN = 'arn:aws:bedrock-agentcore:ap-southeast-1:1:runtime/k';
+    try {
+      const runId = await runWith(workflowId, [
+        { type: 'run-complete', payload: { result: `\`\`\`json\n${JSON.stringify(review())}\n\`\`\`` } },
+      ]);
+      await processCostReviewOutput(workflowId, runId, '');
+      const got = (await api(`/${id}`)).body as J;
+      assert.equal(got.review.status, 'ready');
+      assert.equal(got.spec.dataSources.costExplorerCalls, undefined);
+    } finally {
+      if (saved === undefined) delete process.env.PORTAL_KIRO_AGENTCORE_RUNTIME_ARN; else process.env.PORTAL_KIRO_AGENTCORE_RUNTIME_ARN = saved;
+    }
+  });
+
+  it('processCostReviewOutput with invalid JSON or an invalid spec on a first run sets error and stores no version', async () => {
+    for (const [content, pattern] of [
+      ['{"title": "Broken", "components": [', /not valid JSON/],
+      [JSON.stringify(review({ connections: [{ from: 'c1', to: 'nope', label: 'x' }] })), /nope/],
+    ] as const) {
+      const { id, workflowId } = await pendingReview();
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), content);
+      await processCostReviewOutput(workflowId, '', dir);
+      const r = await getCostReviewRepository().getByProjectAndId(projectId, id);
+      assert.equal(r?.status, 'error');
+      assert.match(String(r?.error), /^The cost review could not be stored: /);
+      assert.match(String(r?.error), pattern);
+      assert.equal(r?.pending_workflow_id, null);
+      assert.equal(r?.version, 0);
+      assert.deepEqual(await getCostReviewRepository().listVersions(id), []);
+    }
   });
 
   it('processCostReviewOutput forces awsAccount not-used when aws_access was none', async () => {

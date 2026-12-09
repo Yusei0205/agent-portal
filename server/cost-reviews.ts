@@ -484,15 +484,24 @@ function shellCommand(toolInput: unknown): string {
   }
 }
 
-/** How many shell tool calls of the run ran `aws ce …` (Cost Explorer, billed to the reviewed account). */
-export function countCostExplorerCalls(evs: { type: string; payload: string }[]): number {
+/** `aws ce …`, also with global options before the service (`aws --region ap-southeast-1 ce …`, `aws --no-cli-pager ce …`). */
+const COST_EXPLORER_RE = /(^|[^\w-])aws\s+(?:--[\w-]+(?:[=\s]+[^\s-]\S*)?\s+)*ce\s/;
+
+/**
+ * How many shell tool calls of the run ran `aws ce …` (Cost Explorer, billed to the reviewed account), or null when that
+ * cannot be known: a shell call whose command was not recorded (Kiro on AgentCore records every tool input as `{}`) might
+ * have been one, and a figure about money billed to the account must not be a guess.
+ */
+export function countCostExplorerCalls(evs: { type: string; payload: string }[]): number | null {
   let n = 0;
   for (const ev of evs) {
     if (ev.type !== 'tool-start') continue;
     let p: { toolName?: unknown; toolInput?: unknown };
     try { p = JSON.parse(ev.payload) as typeof p; } catch { continue; }
     if (!SHELL_TOOLS.has(String(p.toolName ?? '').toLowerCase())) continue;
-    if (/(^|[^\w-])aws\s+ce\s/.test(shellCommand(p.toolInput))) n++;
+    const command = shellCommand(p.toolInput).trim();
+    if (!command) return null;
+    if (COST_EXPLORER_RE.test(command)) n++;
   }
   return n;
 }
@@ -526,7 +535,9 @@ export async function processCostReviewOutput(workflowId: string, runId: string,
       spec.dataSources.awsAccount = 'not-used';
       spec.dataSources.costExplorer = 'not-used';
     }
-    spec.dataSources.costExplorerCalls = countCostExplorerCalls(evs);
+    // Kiro on AgentCore reports its tool calls without their input, so the count would be a silent 0: leave it unknown.
+    const calls = wf.engine === 'kiro' && runsOnAgentCore('kiro') ? null : countCostExplorerCalls(evs);
+    if (calls !== null) spec.dataSources.costExplorerCalls = calls;
     await storeVersion(r, spec, { source: 'agent', workflowId, runId: runId || null, userId: r.created_by });
   } catch (e) {
     const msg = e instanceof CostReviewError ? e.message : String((e as Error)?.message ?? e);
