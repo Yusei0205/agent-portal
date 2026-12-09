@@ -31,6 +31,7 @@ import { registerRunRoutes } from './runs.ts';
 import { registerInboxRoutes } from './inbox.ts';
 import { registerDiagramRoutes } from './diagrams.ts';
 import { registerBlueprintRoutes } from './blueprints.ts';
+import { registerCostReviewRoutes } from './cost-reviews.ts';
 import { registerKnowledgeRoutes } from './knowledge.ts';
 import { registerKnowledgeSearchRoutes } from './knowledge-search.ts';
 import { registerVaultRoutes } from './vault.ts';
@@ -298,6 +299,7 @@ export async function startServer(
   registerInboxRoutes();
   registerDiagramRoutes();
   registerBlueprintRoutes();
+  registerCostReviewRoutes();
   registerKnowledgeFromCodeRoutes();
   registerDocTypeRoutes();
   registerKnowledgeRoutes();
