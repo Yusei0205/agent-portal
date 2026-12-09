@@ -663,10 +663,14 @@
     "cost-reviews": {
       "description": "Cost & architecture reviews: an agent reviews a solution's AWS architecture and running cost as a structured spec (components with cost ranges, connections, assumptions, findings); the server validates it and derives totals and statuses",
       "sources": [
-        "server/cost-review-spec.ts"
+        "server/cost-review-spec.ts",
+        "server/repositories/cost-reviews-data.ts",
+        "server/repositories/cost-reviews-data-sqlite.ts",
+        "server/repositories/cost-reviews-data-dynamodb.ts"
       ],
       "tests": [
-        "test/cost-review-spec.test.ts"
+        "test/cost-review-spec.test.ts",
+        "test/cost-reviews.test.ts"
       ]
     },
     "code-map": {

@@ -220,6 +220,7 @@ export async function startServer(
   const { initGeneratedDocRepository } = await import('./repositories/generated-docs-data.ts');
   const { initDiagramRepository } = await import('./repositories/diagrams-data.ts');
   const { initBlueprintRepository } = await import('./repositories/blueprints-data.ts');
+  const { initCostReviewRepository } = await import('./repositories/cost-reviews-data.ts');
   const { initDocTemplateRepository } = await import('./repositories/doc-templates-data.ts');
   const { initLearnRepository } = await import('./repositories/learn.ts');
   const { initTestingRepository } = await import('./repositories/testing-data.ts');
@@ -228,6 +229,7 @@ export async function startServer(
   await initGeneratedDocRepository();
   await initDiagramRepository();
   await initBlueprintRepository();
+  await initCostReviewRepository();
   await initDocTemplateRepository();
   await initLearnRepository();
   await initTestingRepository();
