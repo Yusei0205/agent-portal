@@ -275,7 +275,11 @@ function ImportModal({ projectId, onClose, onImported }) {
 
 // ── Selected review: versions, inputs, assumptions and the viewer ─────────────
 
-function ReviewDetail({ projectId, review, onRerun, onCorrect, onDelete }) {
+/**
+ * One review: the side column (the list of reviews, its inputs and assumptions), which folds away so the map and its
+ * explanation get the full width, and the main column (header and viewer).
+ */
+function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun, onCorrect, onDelete }) {
   const [versions, setVersions] = useState([]);
   const [selected, setSelected] = useState(null); // version number; null = the latest
   const [loaded, setLoaded] = useState(null);     // { spec, inputs, version }
@@ -311,12 +315,49 @@ function ReviewDetail({ projectId, review, onRerun, onCorrect, onDelete }) {
   const base = `/api/projects/${projectId}/cost-reviews/${review.id}/versions/${shown}/download`;
   const canRerun = review.repo_ids?.length > 0 || review.doc_ids?.length > 0 || review.attachments?.length > 0 || Boolean(review.inputs?.workload?.text);
 
+  const sideId = 'cr-side';
   return (
-    <div className="stack">
+    <div className={`cr-page${sideOpen ? ' is-side-open' : ''}`}>
+      {sideOpen && (
+        <div id={sideId} className="cr-page-side stack">
+          {list}
+          {inputs && (
+            <section aria-label="Inputs">
+              <h4>Inputs</h4>
+              <p className="small" style={{ whiteSpace: 'pre-wrap' }}>{inputs.workload?.text || <span className="muted">No workload description.</span>}</p>
+              <p className="muted small">
+                Region {inputs.region}
+                {NUMBER_FIELDS.filter(([k]) => inputs.workload?.numbers?.[k] != null).map(([k, label]) => ` · ${label}: ${inputs.workload.numbers[k]}`)}
+                {inputs.useAwsAccount ? ' · AWS account read' : ''}
+                {inputs.allowCostExplorer ? ' · Cost Explorer tried' : ''}
+              </p>
+            </section>
+          )}
+          {assumptions.length > 0 && (
+            <section aria-label="Assumptions">
+              <div className="row tight" style={{ justifyContent: 'space-between' }}>
+                <h4>Assumptions</h4>
+                <button type="button" className="btn btn-sm" onClick={correct} disabled={review.generating}>Correct and re-run</button>
+              </div>
+              <ul className="small">
+                {assumptions.map((a) => (
+                  <li key={a.id}>{a.label}: <strong>{a.value}</strong> <span className="muted">({a.source})</span></li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+    <div className="cr-page-main stack">
       <div className="row tight" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <div>
+        <div className="row tight" style={{ alignItems: 'flex-start', minWidth: 0 }}>
+          <button type="button" className="btn btn-sm" aria-expanded={sideOpen} aria-controls={sideOpen ? sideId : undefined} onClick={onToggleSide}>
+            <Icon name={sideOpen ? 'chevron-left' : 'chevron-right'} size={13} /> Reviews &amp; inputs
+          </button>
+          <div style={{ minWidth: 0 }}>
           <h3 style={{ margin: 0 }}>{review.title}</h3>
           <div className="muted small">{review.version > 0 ? `v${shown} of ${review.version}` : 'No version yet'} · <StatusBadge review={review} /></div>
+          </div>
         </div>
         <div className="row tight" style={{ flexWrap: 'wrap' }}>
           {versions.length > 1 && (
@@ -359,33 +400,7 @@ function ReviewDetail({ projectId, review, onRerun, onCorrect, onDelete }) {
       {shown > 0 && !spec && !error && <div className="spinner" aria-label="Loading…" />}
 
       {spec && <CostReviewViewer key={`${review.id}:${shown}`} review={spec} onCorrectAssumptions={correct} />}
-
-      {inputs && (
-        <section aria-label="Inputs">
-          <h4>Inputs</h4>
-          <p className="small" style={{ whiteSpace: 'pre-wrap' }}>{inputs.workload?.text || <span className="muted">No workload description.</span>}</p>
-          <p className="muted small">
-            Region {inputs.region}
-            {NUMBER_FIELDS.filter(([k]) => inputs.workload?.numbers?.[k] != null).map(([k, label]) => ` · ${label}: ${inputs.workload.numbers[k]}`)}
-            {inputs.useAwsAccount ? ' · AWS account read' : ''}
-            {inputs.allowCostExplorer ? ' · Cost Explorer tried' : ''}
-          </p>
-        </section>
-      )}
-
-      {assumptions.length > 0 && (
-        <section aria-label="Assumptions">
-          <div className="row tight" style={{ justifyContent: 'space-between' }}>
-            <h4>Assumptions</h4>
-            <button type="button" className="btn btn-sm" onClick={correct} disabled={review.generating}>Correct and re-run</button>
-          </div>
-          <ul className="small">
-            {assumptions.map((a) => (
-              <li key={a.id}>{a.label}: <strong>{a.value}</strong> <span className="muted">({a.source})</span></li>
-            ))}
-          </ul>
-        </section>
-      )}
+    </div>
     </div>
   );
 }
@@ -399,6 +414,8 @@ export function CostReviews({ projectId }) {
   const [error, setError] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [dialog, setDialog] = useState(null); // 'new' | 'import' | { rerun: review, initial }
+  // The side column (reviews, inputs, assumptions) starts folded so the map and its explanation get the full width.
+  const [sideOpen, setSideOpen] = useState(false);
   const { confirmState, requestConfirm } = useConfirm();
   const { toast, toasts, removeToast } = useToast();
 
@@ -489,29 +506,35 @@ export function CostReviews({ projectId }) {
         </div>
       )}
 
-      {reviews.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
-          <nav aria-label="Cost reviews" style={{ flex: '1 1 240px', minWidth: 0 }}>
-            <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-              {reviews.map((r) => (
-                <li key={r.id}>
-                  <button
-                    type="button"
-                    className={`btn cr-review-pick${current?.id === r.id ? ' btn-primary' : ''}`}
-                    aria-current={current?.id === r.id ? 'true' : undefined}
-                    onClick={() => setSelectedId(r.id)}
-                  >
-                    {r.title}
-                    <span className="small"> · {r.version > 0 ? `v${r.version}` : 'no version'} · {r.generating ? 'writing…' : r.status === 'error' ? 'error' : formatDate(r.updated_at)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <div style={{ flex: '3 1 420px', minWidth: 0 }}>
-            {current && <ReviewDetail projectId={projectId} review={current} onRerun={rerun} onCorrect={correct} onDelete={remove} />}
-          </div>
-        </div>
+      {current && (
+        <ReviewDetail
+          projectId={projectId}
+          review={current}
+          sideOpen={sideOpen}
+          onToggleSide={() => setSideOpen((v) => !v)}
+          list={(
+            <nav aria-label="Cost reviews">
+              <ul className="stack" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                {reviews.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      className={`btn cr-review-pick${current.id === r.id ? ' btn-primary' : ''}`}
+                      aria-current={current.id === r.id ? 'true' : undefined}
+                      onClick={() => setSelectedId(r.id)}
+                    >
+                      {r.title}
+                      <span className="small"> · {r.version > 0 ? `v${r.version}` : 'no version'} · {r.generating ? 'writing…' : r.status === 'error' ? 'error' : formatDate(r.updated_at)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+          onRerun={rerun}
+          onCorrect={correct}
+          onDelete={remove}
+        />
       )}
 
       {dialog === 'new' && <ReviewFormModal projectId={projectId} meta={meta} onClose={() => setDialog(null)} onDone={added} />}

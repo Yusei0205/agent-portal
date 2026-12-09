@@ -236,10 +236,23 @@
 .cr-tile-mark-text { font-size: 11px; font-weight: 800; fill: var(--cr-tile-top); }
 .cr-tile.is-active .cr-tile-top { stroke-width: 2.2; }
 .cr-tile.is-selected .cr-tile-top, .cr-tile:focus-visible .cr-tile-top { stroke: var(--cr-focus); stroke-width: 3.5; }
-.cr-tile.is-dimmed { opacity: 0.38; }
-.cr-tile.is-dimmed:focus-visible, .cr-tile.is-dimmed.is-selected { opacity: 1; }
+/* Off-step tiles: the body is drawn in faded but opaque colours (so paths behind it stay hidden), the words are not
+   faded (ink-2 on the faded fill stays above 6:1 in both themes). Focus or selection brings the colours back. */
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) {
+  --dim-top: color-mix(in srgb, var(--cr-tile-top) 35%, var(--cr-canvas));
+  --dim-line: color-mix(in srgb, var(--cr-line) 35%, var(--cr-canvas));
+}
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-top { fill: var(--dim-top); stroke: var(--dim-line); }
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-left { fill: color-mix(in srgb, var(--cr-tile-left) 35%, var(--cr-canvas)); stroke: var(--dim-line); }
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-right { fill: color-mix(in srgb, var(--cr-tile-right) 35%, var(--cr-canvas)); stroke: var(--dim-line); }
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-status-halo { stroke: var(--dim-top); }
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-status { stroke: color-mix(in srgb, var(--st) 40%, var(--cr-canvas)); }
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-heat,
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-mark,
+.cr-tile.is-dimmed:not(:focus-visible):not(.is-selected) .cr-tile-mark-text { opacity: 0.4; }
 .cr-tile-labels { cursor: pointer; transition: opacity 200ms ease-out; }
-.cr-tile-labels.is-dimmed { opacity: 0.45; }
+.cr-tile-labels.is-dimmed .cr-chip, .cr-tile-labels.is-dimmed .cr-chip-shadow { opacity: 0.4; }
+.cr-tile-labels.is-dimmed .cr-chip-text { fill: var(--cr-ink-2); font-weight: 600; }
 .cr-chip { fill: var(--cr-surface-2); stroke: var(--cr-line); stroke-width: 1.5; }
 .cr-chip-shadow { fill: var(--cr-shadow); }
 .cr-chip-text { font-size: 11px; font-weight: 700; fill: var(--cr-ink); }
@@ -355,5 +368,11 @@
 .cr-note {
   padding: 8px 12px; border-radius: var(--radius); font-size: 0.84rem;
   color: var(--info); background: var(--info-wash); border: 1px solid color-mix(in srgb, var(--info) 30%, transparent);
+}
+.cr-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.cr-page.is-side-open { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
+.cr-page-side, .cr-page-main { min-width: 0; }
+@media (max-width: 900px) {
+  .cr-page.is-side-open { grid-template-columns: minmax(0, 1fr); }
 }
 .cr-review-pick { display: flex; flex-wrap: wrap; justify-content: flex-start; width: 100%; text-align: left; }

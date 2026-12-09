@@ -1350,9 +1350,25 @@ async function main() {
       try {
         await goto(p, `/p/${projectId}/create`);
         await p.getByRole('tab', { name: 'Cost review' }).click();
+        // The side column (reviews, inputs, assumptions) is folded while a review is open; the toggle opens and closes it.
+        const side = p.getByRole('button', { name: 'Reviews & inputs' });
+        await side.waitFor({ timeout: T.long });
+        if ((await side.getAttribute('aria-expanded')) !== 'false') throw new Error('The reviews column should start folded');
+        if ((await p.getByRole('navigation', { name: 'Cost reviews' }).count()) !== 0) throw new Error('The review list shows while folded');
+        await side.click();
         await p.getByRole('navigation', { name: 'Cost reviews' }).getByRole('button', { name: /Smoke loan portal/ }).first().click();
+        await p.getByRole('region', { name: 'Assumptions' }).waitFor({ timeout: T.short });
+        if ((await side.getAttribute('aria-expanded')) !== 'true') throw new Error('The toggle does not say the column is open');
+        await side.click();
+        await p.getByRole('navigation', { name: 'Cost reviews' }).waitFor({ state: 'detached', timeout: T.short });
         const viewer = p.locator('[data-testid="cost-review-viewer"]');
         await viewer.waitFor({ timeout: T.long });
+        // At 1280 wide the explanation sits to the right of the map, not under it.
+        const canvasBox = await viewer.locator('.cr-canvas').boundingBox();
+        const panelBox = await viewer.locator('[data-testid="cost-review-panel"]').boundingBox();
+        if (!canvasBox || !panelBox || panelBox.x < canvasBox.x + canvasBox.width) {
+          throw new Error(`The panel is not beside the map at 1280px: canvas ${JSON.stringify(canvasBox)}, panel ${JSON.stringify(panelBox)}`);
+        }
         const total = await viewer.locator('[data-testid="cost-review-total"]').innerText();
         if (!total.includes('$291–$554')) throw new Error(`The strip does not show the total: ${total}`);
         await viewer.getByText('Cost Explorer: denied → estimates').waitFor({ timeout: T.short });
@@ -1434,7 +1450,6 @@ async function main() {
                 await p.reload({ waitUntil: 'domcontentloaded' }); // the mode is read when the page loads
                 await p.waitForTimeout(600);
                 await p.getByRole('tab', { name: 'Cost review' }).click();
-                await p.getByRole('navigation', { name: 'Cost reviews' }).getByRole('button', { name: /Smoke loan portal/ }).first().click();
                 await viewer.waitFor({ timeout: T.long });
                 await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
                 for (let i = 0; i < target; i++) await p.keyboard.press('ArrowRight');
