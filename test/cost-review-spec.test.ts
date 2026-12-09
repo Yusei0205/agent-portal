@@ -266,6 +266,33 @@ describe('costReviewFromReply', () => {
     assert.equal(costReviewFromReply('no blocks here'), null);
     assert.equal(costReviewFromReply('```bash\nls\n```'), null);
   });
+
+  it('survives a code fence inside a Markdown field', () => {
+    const review = fullReview();
+    review.findings[1].fix = 'Run:\n```bash\naws ec2 create-vpc-endpoint --service-name com.amazonaws.ap-southeast-1.s3\n```\nThen remove the route.';
+    const reply = `The review is written.\n\n\`\`\`json\n${JSON.stringify(review, null, 2)}\n\`\`\`\n\nTotal about $180-290 a month.`;
+    const out = costReviewFromReply(reply);
+    assert.ok(out, 'no block found');
+    assert.deepEqual(JSON.parse(out), review);
+    assert.match(validateCostReview(out).findings[1].fix, /```bash/);
+  });
+
+  it('takes the last valid json block, and falls back to an earlier one when the last is broken', () => {
+    const a = JSON.stringify({ title: 'A', components: [] });
+    const b = JSON.stringify({ title: 'B', components: [] });
+    const two = `\`\`\`json\n${a}\n\`\`\`\ntext\n\`\`\`json\n${b}\n\`\`\``;
+    assert.equal(JSON.parse(costReviewFromReply(two)!).title, 'B');
+    const lastBroken = `\`\`\`json\n${a}\n\`\`\`\n\`\`\`json\n{"title": "C", "components": [\n\`\`\``;
+    assert.equal(JSON.parse(costReviewFromReply(lastBroken)!).title, 'A');
+    const lastNotReview = `\`\`\`json\n${a}\n\`\`\`\n\`\`\`json\n{"ok": true}\n\`\`\``;
+    assert.equal(JSON.parse(costReviewFromReply(lastNotReview)!).title, 'A');
+  });
+
+  it('gives null when no json block parses to a review', () => {
+    assert.equal(costReviewFromReply('```json\n{"title": "X", "components": [\n```\nand ```json\n{"title": "Y"}\n```'), null);
+    assert.equal(costReviewFromReply('```json\n["components"]\n```'), null);
+    assert.equal(costReviewFromReply('```json\n{"components": []}'), null, 'an unclosed block');
+  });
 });
 
 describe('composeCostReviewPrompt', () => {
@@ -319,6 +346,7 @@ describe('composeCostReviewPrompt', () => {
       assert.match(p, /"assumed"/);
       assert.match(p, /never write .*keys/i);
       assert.match(p, /monthlyCost.*whole group/i);
+      assert.match(p, /no ``` .*inside JSON string values/i);
     }
   });
 

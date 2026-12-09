@@ -359,11 +359,22 @@ export function deriveCostReview(r: CostReview): DerivedCostReview {
 
 // ── The agent's reply ─────────────────────────────────────────────────────────
 
-/** The review in an agent's final reply when its file is not on this server: the last ```json block that has components. */
+/**
+ * The review in an agent's final reply when its file is not on this server. Markdown fields may hold their own ``` fences, so a
+ * block does not simply end at the next ```: from the last ```json marker backwards, take the shortest span up to a following
+ * ``` that parses as JSON with "components". Null when no block does.
+ */
 export function costReviewFromReply(reply: string): string | null {
-  const blocks = [...String(reply ?? '').matchAll(/```json[^\S\r\n]*\r?\n([\s\S]*?)```/gi)].map((m) => m[1]);
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    if (/"components"\s*:/.test(blocks[i])) return blocks[i];
+  const s = String(reply ?? '');
+  const starts = [...s.matchAll(/```json[^\S\r\n]*\r?\n/gi)].map((m) => m.index! + m[0].length);
+  for (let i = starts.length - 1; i >= 0; i--) {
+    for (let end = s.indexOf('```', starts[i]); end !== -1; end = s.indexOf('```', end + 3)) {
+      const block = s.slice(starts[i], end);
+      try {
+        const v: unknown = JSON.parse(block);
+        if (isObj(v) && 'components' in v) return block;
+      } catch { /* the block goes on past this fence */ }
+    }
   }
   return null;
 }
@@ -466,7 +477,7 @@ export function composeCostReviewPrompt(o: {
     `Steps:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
     `Write the result as JSON in exactly this shape (leave out what you have nothing for; at most ${L.components} components, ${L.connections} connections, ${L.findings} findings, ${L.assumptions} assumptions, ${L.sources} sources per entry):`,
     COST_REVIEW_FORMAT,
-    `Rules: every "monthlyCost" is for the whole group (all "count" items), not one item. Costs are numbers in USD per month with low <= high. Every number that was not given by the user or measured is marked "assumed" in "assumptions". "saving" only on "cost" findings, otherwise leave it out. Ids are short (letters, digits, "-", "_", "."), and every "from", "to", "componentIds" and "assumptionIds" entry names an existing id. Markdown fields are plain Markdown: no HTML. Cite files as repo-name/path/to/file.ext:line. Never write access keys, secret keys, passwords, tokens or account credentials into the review.`,
+    `Rules: every "monthlyCost" is for the whole group (all "count" items), not one item. Costs are numbers in USD per month with low <= high. Every number that was not given by the user or measured is marked "assumed" in "assumptions". "saving" only on "cost" findings, otherwise leave it out. Ids are short (letters, digits, "-", "_", "."), and every "from", "to", "componentIds" and "assumptionIds" entry names an existing id. Markdown fields are plain Markdown: no HTML, and no \`\`\` code fences inside JSON string values (indent code by four spaces instead). Cite files as repo-name/path/to/file.ext:line. Never write access keys, secret keys, passwords, tokens or account credentials into the review.`,
     `When the file is written, end your reply with the same JSON in one fenced \`\`\`json block (the portal reads it from there when it cannot see your folder), then one sentence on the total and the biggest saving.`,
     'Do not change anything inside repos/ and do not create any other file.',
   ].filter(Boolean).join('\n');
