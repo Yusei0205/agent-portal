@@ -315,7 +315,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
     let live = true;
     setError(null);
     api.get(`/api/projects/${projectId}/cost-reviews/${review.id}/versions/${shown}`)
-      .then((r) => { if (live) setLoaded({ spec: r.spec, inputs: r.inputs, version: shown }); })
+      .then((r) => { if (live) setLoaded({ spec: r.spec && { ...r.spec, verification: r.verification }, inputs: r.inputs, version: shown }); })
       .catch((err) => { if (live) { setLoaded(null); setError(err.message || 'Could not load this version'); } });
     return () => { live = false; };
   }, [projectId, review.id, shown]);

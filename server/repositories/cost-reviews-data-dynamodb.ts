@@ -16,6 +16,7 @@ import type {
   CreateCostReviewInput,
   CostReviewUpdate,
 } from './cost-reviews-data.ts';
+import type { Verification } from '../evidence-verify.ts';
 
 const KEY_ATTRS = new Set(['PK', 'SK']);
 
@@ -51,6 +52,7 @@ function itemToVersion(item: Record<string, AttributeValue>): CostReviewVersionR
     source:       getString(item, 'source') ?? 'agent',
     workflow_id:  getString(item, 'workflow_id'),
     run_id:       getString(item, 'run_id'),
+    verification: getString(item, 'verification'),
     created_by:   getString(item, 'created_by'),
     created_at:   getString(item, 'created_at') ?? '',
   };
@@ -188,5 +190,15 @@ export class DynamoDbCostReviewRepository implements CostReviewRepository {
       Key: marshalItem({ PK: this.verPk(reviewId), SK: this.verSk(version) }),
     }));
     return resp.Item ? itemToVersion(resp.Item) : null;
+  }
+
+  async setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>): Promise<void> {
+    await this.client.send(new UpdateItemCommand({
+      TableName: this.tableName,
+      Key: marshalItem({ PK: this.verPk(reviewId), SK: this.verSk(version) }),
+      UpdateExpression: 'SET #verification = :verification',
+      ExpressionAttributeNames: { '#verification': 'verification' },
+      ExpressionAttributeValues: marshalItem({ ':verification': JSON.stringify(v) }),
+    }));
   }
 }

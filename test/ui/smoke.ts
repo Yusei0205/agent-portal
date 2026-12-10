@@ -1348,6 +1348,12 @@ async function main() {
       const target = steps.findIndex((s) => s.kind === 'finding' && s.title === costFinding.title);
       if (target < 1) throw new Error(`No step for the cost finding: ${JSON.stringify(steps)}`);
       try {
+        // The model check needs a subscription: give the cost finding a verdict, as the verify route would.
+        await p.route(`**/cost-reviews/${reviewId}/versions/1`, async (route) => {
+          const res = await route.fetch();
+          const body = await res.json();
+          await route.fulfill({ response: res, json: { ...body, verification: { [costFinding.id]: { status: 'unsupported', reason: 'The cited lines do not mention a second pass', checkedAt: '', key: '', sources: [] } } } });
+        });
         await goto(p, `/p/${projectId}/create`);
         await p.getByRole('tab', { name: 'Cost review' }).click();
         // The side column (reviews, inputs, assumptions) is folded while a review is open; the toggle opens and closes it.
@@ -1386,6 +1392,8 @@ async function main() {
         if (presses !== target) throw new Error(`Reached the cost finding after ${presses} presses, expected ${target}`);
         const panel = viewer.locator('[data-testid="cost-review-panel"]');
         await panel.getByText('Saves about').waitFor({ timeout: T.short });
+        await panel.getByText('Unsupported', { exact: true }).waitFor({ timeout: T.short });
+        await panel.getByText('The cited lines do not mention a second pass').waitFor({ timeout: T.short });
         await panel.locator('code', { hasText: 'DetectDocumentText' }).waitFor({ timeout: T.medium });
         if (!(await viewer.locator('[aria-current="step"]').innerText()).includes(String(target + 1))) throw new Error('The timeline does not mark the current step');
         await p.keyboard.press('ArrowLeft');

@@ -15,7 +15,8 @@
  *   POST   /api/projects/:id/cost-reviews/:rid/refresh             — a new run, optionally with changed inputs (editor)
  *   POST   /api/projects/:id/cost-reviews/:rid/import              — add a version from a spec (editor)
  *   GET    /api/projects/:id/cost-reviews/:rid/versions            — the versions, newest first, without specs (viewer)
- *   GET    /api/projects/:id/cost-reviews/:rid/versions/:v         — one version with its spec (viewer)
+ *   GET    /api/projects/:id/cost-reviews/:rid/versions/:v         — one version with its spec and verification, stale applied (viewer)
+ *   POST   /api/projects/:id/cost-reviews/:rid/versions/:v/verify  — check the findings' citations (editor; 409 while generating)
  *   GET    /api/projects/:id/cost-reviews/:rid/versions/:v/download?format=json|md|docx — that version as a file (viewer)
  *
  * AWS keys reach the session only when the person ticks "Use the project's AWS account": the workflow is created with
@@ -33,7 +34,9 @@ import { config } from './config.ts';
 import { emit } from './events.ts';
 import { resolveCreateAi, type CreateAi } from './create-ai.ts';
 import { getSessionsRepository } from './repositories/sessions.ts';
-import { getCostReviewRepository, type CostReviewRecord } from './repositories/cost-reviews-data.ts';
+import { getCostReviewRepository, type CostReviewRecord, type CostReviewVersionRecord } from './repositories/cost-reviews-data.ts';
+import { verifyClaims, checkStale, type Verification } from './evidence-verify.ts';
+import type { Citation, ResolveContext } from './evidence.ts';
 import { getAwsAccountsRepository } from './repositories/aws-accounts.ts';
 import { getMemberRow, getProjectRow } from './project-access.ts';
 import { readDefaultId } from './project-aws.ts';
@@ -298,6 +301,7 @@ async function storeVersion(
     source: meta.source,
     workflow_id: meta.workflowId,
     run_id: meta.runId,
+    verification: null,
     created_by: meta.userId,
     created_at: ts,
   });
@@ -311,6 +315,41 @@ async function storeVersion(
   });
   notifyProject(r.project_id, { id: r.id });
   return version;
+}
+
+// ── Verification ──────────────────────────────────────────────────────────────
+
+const citationsOf = (f: DerivedCostReview['findings'][number]): Citation[] => f.sources.filter((s): s is Citation => !('ref' in s));
+
+async function evidenceContext(r: CostReviewRecord, v: CostReviewVersionRecord): Promise<ResolveContext & { spec: DerivedCostReview | null }> {
+  const project = await getProjectRow(r.project_id);
+  const kept = await keptAttachmentRows(r.project_id, parseJson<string[]>(r.attachment_ids, []));
+  return {
+    projectId: r.project_id,
+    projectSlug: String(project?.slug ?? ''),
+    runId: v.run_id ?? undefined,
+    attachmentIds: kept.map((a) => String(a.id)),
+    spec: parseJson<DerivedCostReview | null>(v.spec, null),
+  };
+}
+
+/** One model call per batch of findings, on `userId`'s subscription; stores and returns the result. */
+async function verifyVersion(r: CostReviewRecord, v: CostReviewVersionRecord, userId: string): Promise<Record<string, Verification>> {
+  const { spec, ...ctx } = await evidenceContext(r, v);
+  const claims = (spec?.findings ?? []).map((f) => ({ id: f.id, text: `${f.title}. ${f.why}`, citations: citationsOf(f) }));
+  const result = await verifyClaims(claims, { ...ctx, userId, previous: parseJson<Record<string, Verification> | undefined>(v.verification, undefined) });
+  await getCostReviewRepository().setVersionVerification(r.id, v.version, result);
+  return result;
+}
+
+/** The stored verification with `stale` applied when a cited source changed since; no model call. */
+async function currentVerification(r: CostReviewRecord, v: CostReviewVersionRecord): Promise<Record<string, Verification> | null> {
+  const stored = parseJson<Record<string, Verification> | null>(v.verification, null);
+  if (!stored) return null;
+  const { spec, ...ctx } = await evidenceContext(r, v);
+  const out = { ...stored };
+  for (const f of spec?.findings ?? []) if (out[f.id]) out[f.id] = await checkStale(out[f.id], citationsOf(f), ctx);
+  return out;
 }
 
 // ── Generation ────────────────────────────────────────────────────────────────
@@ -571,7 +610,12 @@ export async function processCostReviewOutput(workflowId: string, runId: string,
     // Only a run that was allowed Cost Explorer gets a count: elsewhere a "0 calls" line would only be noise.
     const calls = !storedInputs(r).allowCostExplorer || (wf.engine === 'kiro' && runsOnAgentCore('kiro')) ? null : countCostExplorerCalls(evs);
     if (calls !== null) spec.dataSources.costExplorerCalls = calls;
-    await storeVersion(r, spec, { source: 'agent', workflowId, runId: runId || null, userId: r.created_by });
+    const version = await storeVersion(r, spec, { source: 'agent', workflowId, runId: runId || null, userId: r.created_by });
+    // The person who clicked generate pays for the check; a failure here must not undo the stored review.
+    try {
+      const stored = await getCostReviewRepository().getVersionByNumber(r.id, version);
+      if (stored && r.created_by) await verifyVersion(r, stored, r.created_by);
+    } catch (e) { console.warn('[cost-reviews] verification failed:', e); }
   } catch (e) {
     const msg = e instanceof CostReviewError ? e.message : String((e as Error)?.message ?? e);
     await failCostReviewRun(workflowId, `The cost review could not be stored: ${msg}`);
@@ -762,12 +806,24 @@ export function registerCostReviewRoutes(): void {
   router.get('/api/projects/:id/cost-reviews/:rid/versions/:v', async (req: PortalRequest, res: PortalResponse) => {
     const project = await requireProjectAccess(req, res, req.params.id);
     if (!project) return;
-    const { version } = await readVersion(String(project.id), req.params.rid, req.params.v);
+    const { r, version } = await readVersion(String(project.id), req.params.rid, req.params.v);
     sendJson(res, 200, {
       version: versionView(version),
       spec: parseJson<DerivedCostReview | null>(version.spec, null),
       inputs: parseJson<CostReviewInputs | null>(version.inputs, null),
+      verification: await currentVerification(r, version),
     });
+  });
+
+  router.post('/api/projects/:id/cost-reviews/:rid/versions/:v/verify', async (req: PortalRequest, res: PortalResponse) => {
+    const project = await requireProjectAccess(req, res, req.params.id, 'editor');
+    if (!project) return;
+    const { r, version } = await readVersion(String(project.id), req.params.rid, req.params.v);
+    if (r.pending_workflow_id) {
+      sendJson(res, 409, { error: 'The cost review is being written. Verify it when the run is done.' });
+      return;
+    }
+    sendJson(res, 200, { verification: await verifyVersion(r, version, req.user!.id) });
   });
 
   router.get('/api/projects/:id/cost-reviews/:rid/versions/:v/download', async (req: PortalRequest, res: PortalResponse) => {
@@ -785,7 +841,7 @@ export function registerCostReviewRoutes(): void {
       buf = Buffer.from(JSON.stringify(spec, null, 2), 'utf8');
       type = 'application/json; charset=utf-8';
     } else {
-      const md = costReviewMarkdown(spec, { title: r.title, version: version.version, createdAt: version.created_at });
+      const md = costReviewMarkdown(spec, { title: r.title, version: version.version, createdAt: version.created_at, verification: await currentVerification(r, version) });
       if (format === 'md') {
         buf = Buffer.from(md, 'utf8');
         type = 'text/markdown; charset=utf-8';

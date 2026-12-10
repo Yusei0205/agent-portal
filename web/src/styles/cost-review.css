@@ -312,6 +312,10 @@
 .cr-saving { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--cr-save); border-radius: 8px; background: var(--cr-save-wash); }
 .cr-sources { padding-left: 0 !important; list-style: none; font-size: 0.78rem; }
 .cr-sources code { word-break: break-all; }
+.cr-verdict { font-size: 0.8rem; margin: 0.6rem 0 0; }
+.cr-verdict-badge { font: 700 0.68rem/1.4 var(--mono); text-transform: uppercase; border: 1px solid var(--cr-ink-2); border-radius: 4px; padding: 0 0.35rem; }
+.cr-verdict[data-status="supported"] .cr-verdict-badge { border-color: var(--cr-ok); color: var(--cr-ok); }
+.cr-verdict[data-status="unsupported"] .cr-verdict-badge, .cr-verdict[data-status="source-missing"] .cr-verdict-badge { border-color: var(--cr-save); color: var(--cr-save); }
 .cr-source-kind { font: 700 0.64rem/1.4 var(--mono); text-transform: uppercase; color: var(--cr-ink-2); }
 .cr-links { font-size: 0.8rem; }
 .cr-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }

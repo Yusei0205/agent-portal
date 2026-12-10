@@ -26,6 +26,8 @@ import { getAiAttachmentRepository } from '../server/repositories/ai-attachments
 import { awsEnvForWorkflow } from '../server/agent/cloud-engine.ts';
 import { projectAwsEnv } from '../server/project-aws.ts';
 import { COST_REVIEW_LIMITS, validateCostReview } from '../server/cost-review-spec.ts';
+import { setAssistantGenerationForTest } from '../server/assistant/provider.ts';
+import { setVerifierModelForTest } from '../server/evidence-verify.ts';
 import {
   costReviewForWorkflow,
   countCostExplorerCalls,
@@ -85,7 +87,7 @@ const base = {
   lead_agent: '', attachment_ids: '[]', created_by: 'u1', created_at: '2026-01-01', updated_at: '2026-01-01',
 };
 const ver = (reviewId: string, version: number): CostReviewVersionRecord => ({
-  review_id: reviewId, version, spec: `{"v":${version}}`, inputs, source: 'agent', workflow_id: null, run_id: null, created_by: 'u1', created_at: 'now',
+  review_id: reviewId, version, spec: `{"v":${version}}`, inputs, source: 'agent', workflow_id: null, run_id: null, verification: null, created_by: 'u1', created_at: 'now',
 });
 
 /** The same checks for both backends. */
@@ -116,6 +118,9 @@ async function exercise(repo: CostReviewRepository, p1: string, p2: string): Pro
   for (const v of [1, 2, 3]) await repo.createVersion(ver(id, v));
   assert.equal((await repo.getLatestVersion(id))?.version, 3);
   assert.deepEqual((await repo.listVersions(id)).map((v) => v.version), [3, 2, 1]);
+  await repo.setVersionVerification(id, 2, { f1: { status: 'supported', reason: 'ok', checkedAt: 'now', key: 'k', sources: [] } });
+  assert.equal(JSON.parse((await repo.getVersionByNumber(id, 2))!.verification!).f1.status, 'supported');
+  assert.equal((await repo.getVersionByNumber(id, 1))!.verification, null);
   const v2 = await repo.getVersionByNumber(id, 2);
   assert.equal(v2?.spec, '{"v":2}');
   assert.equal(v2?.inputs, inputs);
@@ -818,6 +823,60 @@ describe('cost review routes', () => {
     assert.equal(buf.subarray(0, 2).toString('latin1'), 'PK');
 
     assert.equal((await dl('pdf')).status, 400);
+  });
+
+  describe('evidence', () => {
+    const model = { engine: 'claude-code' as const, credentialId: null, model: 'haiku-x', label: 'x' };
+    const asked: string[] = [];
+    let reply = '{"f1":{"status":"unsupported","reason":"The section does not say that"}}';
+    before(() => {
+      setVerifierModelForTest(model);
+      setAssistantGenerationForTest(async (_s, _u, userId) => { asked.push(userId); return reply; });
+    });
+    after(() => { setVerifierModelForTest(null); setAssistantGenerationForTest(null); });
+
+    async function citedReview(): Promise<{ id: string; docId: string; version: J }> {
+      const docId = await knowledgeDoc('ready');
+      const spec = review({ findings: [{ ...(review().findings as J[])[0], sources: [{ kind: 'doc', doc: docId, section: 'Solution design' }] }] });
+      const { id, workflowId } = await pendingReview();
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput(workflowId, '', dir);
+      return { id, docId, version: ((await api(`/${id}/versions/1`)).body as J) };
+    }
+
+    it('verifies each finding after generation on the generating user\'s subscription', async () => {
+      asked.length = 0;
+      const { id, version } = await citedReview();
+      assert.equal(version.verification.f1.status, 'unsupported');
+      assert.equal(version.verification.f1.reason, 'The section does not say that');
+      assert.equal(version.verification.f1.sources.length, 1);
+      assert.deepEqual(asked, [(await getCostReviewRepository().getByProjectAndId(projectId, id))!.created_by]);
+    });
+
+    it('a viewer cannot verify, an editor can, and a running review answers 409', async () => {
+      const { id } = await citedReview();
+      assert.equal((await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: viewer })).status, 403);
+      const ok = await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+      assert.equal(ok.status, 200);
+      assert.equal((ok.body as J).verification.f1.status, 'unsupported', 'an unchanged claim keeps its verdict');
+      await getCostReviewRepository().update(projectId, id, { pending_workflow_id: 'wf-running' });
+      assert.equal((await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor })).status, 409);
+      await settle(id);
+    });
+
+    it('opening a version after the source changed shows stale with no model call; the export prints status and reason', async () => {
+      reply = '{"f1":{"status":"supported","reason":"It does"}}';
+      const { id, docId } = await citedReview();
+      await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+      fs.writeFileSync(path.join(config.dataDir, 'projects', projectSlug, 'docs', 'md', `${docId}.md`), '# Solution design\nThree Lambdas now.');
+      const before = asked.length;
+      const got = (await api(`/${id}/versions/1`)).body as J;
+      assert.equal(got.verification.f1.status, 'stale');
+      assert.equal(asked.length, before);
+      const md = await (await fetch(`${baseUrl}/api/projects/${projectId}/cost-reviews/${id}/versions/1/download?format=md`, { headers: { cookie: admin } })).text();
+      assert.match(md, /Verification: stale\. It does/);
+    });
   });
 
   it('delete removes the review and versions', async () => {

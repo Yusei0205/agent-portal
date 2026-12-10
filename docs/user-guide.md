@@ -822,6 +822,11 @@ findings that cut cost or improve reliability, security, performance and operati
    and re-run**: the form opens with the inputs filled in and the assumed values added to the workload text as `label: value` lines
    for you to correct. The list of reviews, the inputs and the assumptions are folded behind **Reviews & inputs** so the map gets
    the full width. **Import** adds a `cost-review.json` an agent wrote in any session.
+6. Each finding shows a badge: **Supported**, **Partly supported**, **Unsupported**, **Source missing**, **No citation**, **Stale** or
+   **Not verified**, with the reason, and its sources as the portal found them. The portal checks that each cited file, document
+   section, attachment or command exists and a model reads the excerpts to judge the claim, on your own Claude or Codex sign-in
+   (without one the finding stays **Not verified**). **Stale** means a cited source changed since the check. Editors can re-check a
+   version through the API (`POST .../versions/<n>/verify`); the Markdown and Word exports print each status and reason.
 
 ### Generating documentation or knowledge from your repositories
 

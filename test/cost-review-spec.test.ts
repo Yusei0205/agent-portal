@@ -185,7 +185,7 @@ describe('validateCostReview', () => {
     assert.deepEqual(v.dataSources.notes, ['Read the - account']);
     assert.deepEqual(v.questions, ['Is the NAT ## needed?']);
     assert.equal(v.billedOther[0].service, 'AWS Support');
-    assert.equal(v.findings[0].sources[0].ref, 'infra/vpc.ts :41');
+    assert.equal((v.findings[0].sources[0] as { ref: string }).ref, 'infra/vpc.ts :41');
     assert.equal(v.findings[0].why, 'Line one.\n\nLine two.', 'Markdown fields keep their lines');
     const md = costReviewMarkdown(deriveCostReview(v), { title: 'T', version: 1, createdAt: '2026-12-09' });
     assert.doesNotMatch(md, /^#+ (Gateway|per day|needed)/m, 'no heading came from a one-line field');
@@ -496,6 +496,46 @@ describe('costReviewMarkdown', () => {
     r.assumptions[1].value = 'a | b';
     const md = costReviewMarkdown(deriveCostReview(validateCostReview(r)), meta);
     assert.ok(md.includes('a \\| b'));
+  });
+});
+
+describe('citations in sources', () => {
+  const cites = [
+    { kind: 'repo', repo: 'shop', path: 'infra/vpc.ts', lines: [41, 48], commit: 'abc1234' },
+    { kind: 'doc', doc: 'design-1a2b3c.md', section: 'Costs' },
+    { kind: 'attachment', name: 'notes.txt', lines: [1, 3] },
+    { kind: 'run', command: 'aws ec2 describe-nat-gateways' },
+  ];
+
+  it('accepts every citation kind next to the legacy shape', () => {
+    const r = fullReview();
+    r.findings[0].sources = [...cites, { kind: 'file', ref: 'infra/lambda.ts:41' }];
+    const v = validateCostReview(r);
+    assert.deepEqual(v.findings[0].sources.slice(0, 4), cites);
+    assert.deepEqual(v.findings[0].sources[4], { kind: 'file', ref: 'infra/lambda.ts:41' });
+  });
+
+  it('rejects a person citation and a malformed one', () => {
+    rejects((r) => { r.findings[0].sources = [{ kind: 'person', by: 'me', at: '2026-12-10', statement: 'ok' }]; }, /Finding 1 source 1.*person citation/);
+    rejects((r) => { r.findings[0].sources = [{ kind: 'repo', repo: 'shop', path: 'a', lines: [5, 1], commit: 'abc1234' }]; }, /Finding 1 source 1.*lines/);
+  });
+
+  it('the prompt asks for commits and shows the citation shapes', () => {
+    const p = composeCostReviewPrompt({ title: 'T', repos: [], knowledge: false, workload: { text: '', numbers: {} }, region: 'ap-southeast-1', useAwsAccount: false, allowCostExplorer: false });
+    assert.match(p, /git rev-parse HEAD/);
+    for (const k of ['"kind":"repo"', '"kind":"doc"', '"kind":"attachment"', '"kind":"run"']) assert.ok(p.includes(k), k);
+  });
+
+  it('the Markdown export prints each finding\'s status and reason, and the source', () => {
+    const r = fullReview();
+    r.findings[1].sources = [cites[0]];
+    const md = costReviewMarkdown(deriveCostReview(validateCostReview(r)), {
+      title: 'T', version: 1, createdAt: '2026-12-10',
+      verification: { f2: { status: 'unsupported', reason: 'The file says nothing about NAT', checkedAt: '', key: '', sources: [] } },
+    });
+    assert.match(md, /Verification: unsupported\. The file says nothing about NAT/);
+    assert.match(md, /Verification: not verified/);
+    assert.match(md, /repo shop\/infra\/vpc\.ts:41-48@abc1234/);
   });
 });
 

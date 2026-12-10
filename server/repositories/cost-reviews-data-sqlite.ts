@@ -11,6 +11,7 @@ import type {
   CreateCostReviewInput,
   CostReviewUpdate,
 } from './cost-reviews-data.ts';
+import type { Verification } from '../evidence-verify.ts';
 
 const optStr = (v: unknown): string | null => (v != null ? String(v) : null);
 
@@ -46,6 +47,7 @@ function toVersion(row: Row): CostReviewVersionRecord {
     source:       String(row.source ?? 'agent'),
     workflow_id:  optStr(row.workflow_id),
     run_id:       optStr(row.run_id),
+    verification: optStr(row.verification),
     created_by:   optStr(row.created_by),
     created_at:   String(row.created_at ?? ''),
   };
@@ -106,5 +108,9 @@ export class SqliteCostReviewRepository implements CostReviewRepository {
   async getVersionByNumber(reviewId: string, version: number): Promise<CostReviewVersionRecord | null> {
     const row = one<Row>('SELECT * FROM cost_review_versions WHERE review_id = ? AND version = ?', reviewId, version);
     return row ? toVersion(row) : null;
+  }
+
+  async setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>): Promise<void> {
+    dbRun('UPDATE cost_review_versions SET verification = ? WHERE review_id = ? AND version = ?', JSON.stringify(v), reviewId, version);
   }
 }
