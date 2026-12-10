@@ -1868,6 +1868,10 @@ async function main() {
         await draft.getByLabel('Resource name').fill('Release verification');
         const row = checklist.getByRole('group', { name: /Release verification/ });
         await row.getByLabel('Review status').selectOption('approved');
+        // Approval needs a supported "done" verdict or a sign-off in the same save.
+        const statement = 'Release checklist checked by the smoke test.';
+        await row.getByLabel('Sign-off statement').fill(statement);
+        await row.getByRole('button', { name: 'Sign off', exact: true }).click();
         const notes = 'Release checklist reviewed in the local test portal.';
         await row.getByLabel('Review notes').fill(notes);
         await checklist.getByRole('button', { name: 'Save changes' }).click();
@@ -1877,6 +1881,7 @@ async function main() {
         assert.equal(await row.getByLabel('Review status').inputValue({ timeout: T.long }), 'approved');
         assert.equal(await row.getByLabel('Review notes').inputValue(), notes);
         await row.getByText('Last reviewed', { exact: false }).waitFor({ timeout: T.long });
+        await row.getByText(statement, { exact: false }).waitFor({ timeout: T.long });
         if (process.env.CHECKLIST_PROOF_FILE) {
           await row.screenshot({ path: process.env.CHECKLIST_PROOF_FILE, timeout: T.long });
         }
