@@ -19,7 +19,8 @@
  *   GET    /api/projects/:id/cost-reviews/:rid/versions/:v/download?format=json|md|docx — that version as a file (viewer)
  *
  * AWS keys reach the session only when the person ticks "Use the project's AWS account": the workflow is created with
- * aws_access 'none' otherwise, and the runner then passes no keys (agent/cloud-engine.ts awsEnvForWorkflow).
+ * aws_access 'none' otherwise, and the runner then passes no keys (agent/cloud-engine.ts awsEnvForWorkflow) and takes its own
+ * AWS role away from the agent (dropsRunnerRole).
  */
 
 import fs from 'node:fs';

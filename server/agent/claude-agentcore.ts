@@ -46,6 +46,8 @@ export interface ClaudeAgentCoreOpts {
   mcpServers?: import('./runner-mcp.ts').McpServerSpec[];
   /** The project's AWS account as AWS_* variables for the agent's shell. */
   awsEnv?: Record<string, string>;
+  /** The session has no AWS access: the runner takes its own AWS role away from the agent (sent only then). */
+  noRunnerRole?: boolean;
   /** Staged files (attachments, project documents) the runner writes into the work folder first. */
   inputFiles?: import('./runner-files.ts').InputFile[];
   /** A user guide run's test accounts for the browser's sign_in tool (the runner types them; the model never sees them) and the hosts they may be typed on. */
@@ -202,6 +204,7 @@ export async function runClaudeViaAgentCore(ctx: RunContext, opts: ClaudeAgentCo
     ...(opts.repos?.length ? { repos: opts.repos } : {}),
     ...(opts.mcpServers?.length ? { mcpServers: opts.mcpServers } : {}),
     ...(opts.awsEnv && Object.keys(opts.awsEnv).length ? { awsEnv: opts.awsEnv } : {}),
+    ...(opts.noRunnerRole ? { noRunnerRole: true } : {}),
     ...(opts.inputFiles?.length ? { inputFiles: opts.inputFiles } : {}),
     ...(opts.checks?.length ? { checks: opts.checks } : {}),
     ...(opts.agents && Object.keys(opts.agents).length ? { agents: opts.agents } : {}),

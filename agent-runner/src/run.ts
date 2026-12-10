@@ -36,8 +36,16 @@
  * AWS_CONTAINER_CREDENTIALS_RELATIVE_URI (not in the scrub denylist), so the
  * credential chain works without re-injecting direct AWS_ACCESS_KEY_ID values.
  * For local testing where explicit creds are passed via --env-file those values
- * ARE re-added so Claude Code can reach Bedrock; shell-level isolation of those
- * values requires a wrapper shell and is tracked as an open question for part 2.
+ * ARE re-added so Claude Code can reach Bedrock.
+ *
+ * A session without AWS access (payload.noRunnerRole, the session's aws_access 'none')
+ * must not act as this runner's role. With an Anthropic credential or the person's own
+ * Bedrock access Claude Code does not need the role, so it is taken out of the SDK env.
+ * On the machine-role Bedrock path Claude Code needs it for its model calls, so it stays
+ * in Claude Code's own env, and every shell command (and stdio MCP server) goes through
+ * no-aws-role-shell.sh (CLAUDE_CODE_SHELL_PREFIX), which starts it without any AWS
+ * credential variable and with AWS_EC2_METADATA_DISABLED=true. The in-process browser
+ * tools keep the role. See claudeRunnerAwsEnv in server/agent/env-scrub.ts.
  *
  * Session storage
  * ───────────────
@@ -52,7 +60,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { scrubEnvForShell } from '../shared/agent/env-scrub.ts';
+import { scrubEnvForShell, claudeRunnerAwsEnv } from '../shared/agent/env-scrub.ts';
 import { decideToolCall, inputFingerprint } from '../shared/agent/tool-policy.ts';
 import { SKILL_SERVER, parseSkillLibrary, skillToolSpec } from '../shared/agent/skill-library.ts';
 import { estimateCost } from '../shared/agent/pricing.ts';
@@ -124,6 +132,12 @@ function stopReasonOf(subtype: string, fallback: string): string {
   if (subtype === 'error_during_execution') return 'error';
   return fallback;
 }
+
+/**
+ * The wrapper every shell command (and stdio MCP server) of a session without AWS access goes through
+ * (CLAUDE_CODE_SHELL_PREFIX): it starts the command without the runner's AWS role. build.mjs copies it next to the bundle.
+ */
+export const NO_AWS_ROLE_SHELL = path.join(path.dirname(fileURLToPath(import.meta.url)), 'no-aws-role-shell.sh');
 
 /** The engine's tool that starts a subagent (named Task in older Claude Code versions). */
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
@@ -267,6 +281,15 @@ export async function runInvocation(
   const maxBudgetUsd = payload.maxBudgetUsd ?? DEFAULT_MAX_BUDGET_USD;
   const maxMinutes = payload.maxMinutes ?? DEFAULT_MAX_MINUTES;
 
+  // A session without AWS access: this runner takes its own AWS role away from the agent (claudeRunnerAwsEnv). Said
+  // first, so the portal knows the image honours the field; without the wrapper the run does not start.
+  if (payload.noRunnerRole) {
+    try { fs.accessSync(NO_AWS_ROLE_SHELL, fs.constants.X_OK); } catch {
+      throw new Error('This runner image has no shell wrapper for a session without AWS access (no-aws-role-shell.sh); rebuild the image.');
+    }
+    emit({ type: 'aws-role-removed' });
+  }
+
   // ── Work dir ────────────────────────────────────────────────────────────────
   // Use sessionId as the directory key so repeated invocations to the same session
   // share a work dir (within the same microVM lifetime).
@@ -339,7 +362,7 @@ export async function runInvocation(
   // Local testing only: AGENT_RUNNER_ANTHROPIC_BASE_URL sends model calls to an
   // Anthropic-compatible stand-in (test/mock-anthropic-api.ts) instead of Bedrock.
   const devAnthropicUrl = process.env.AGENT_RUNNER_ANTHROPIC_BASE_URL;
-  const sdkEnv: Record<string, string> = {
+  const baseSdkEnv: Record<string, string> = {
     ...scrubbed,
     ...(devAnthropicUrl
       ? { ANTHROPIC_BASE_URL: devAnthropicUrl, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? 'local-test-key' }
@@ -356,52 +379,18 @@ export async function runInvocation(
 
   if (payload.auth) {
     // The user's own Anthropic credential, valid for this run only (the microVM is isolated per session).
-    if (payload.auth.kind === 'api_key') sdkEnv.ANTHROPIC_API_KEY = payload.auth.secret;
-    else sdkEnv.CLAUDE_CODE_OAUTH_TOKEN = payload.auth.secret;
+    if (payload.auth.kind === 'api_key') baseSdkEnv.ANTHROPIC_API_KEY = payload.auth.secret;
+    else baseSdkEnv.CLAUDE_CODE_OAUTH_TOKEN = payload.auth.secret;
   } else if (!devAnthropicUrl) {
-    sdkEnv.CLAUDE_CODE_USE_BEDROCK = '1';
+    baseSdkEnv.CLAUDE_CODE_USE_BEDROCK = '1';
     // Claude Code's aliases (haiku/sonnet/opus) -> the global Bedrock profiles the runtime role allows.
-    Object.assign(sdkEnv, BEDROCK_ALIAS_MODELS);
+    Object.assign(baseSdkEnv, BEDROCK_ALIAS_MODELS);
   }
 
-  // Re-add AWS credential chain vars needed by Claude Code itself (Bedrock path).
-  // (Harmless with an Anthropic credential: the SDK ignores them.)
-  // In AgentCore prod these are typically absent (IAM role via metadata service).
-  // In local testing they are set via --env-file and needed for Bedrock auth.
-  const credVarsToRestore = [
-    'AWS_ACCESS_KEY_ID',
-    'AWS_SECRET_ACCESS_KEY',
-    'AWS_SESSION_TOKEN',
-    'AWS_BEARER_TOKEN_BEDROCK',
-  ];
-  const credChainVars = [
-    'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
-    'AWS_CONTAINER_CREDENTIALS_FULL_URI',
-    'AWS_WEB_IDENTITY_TOKEN_FILE',
-    'AWS_ROLE_ARN',
-    'AWS_ROLE_SESSION_NAME',
-    'AWS_PROFILE',
-    'AWS_CONFIG_FILE',
-    'AWS_SHARED_CREDENTIALS_FILE',
-  ];
-  for (const k of [...credVarsToRestore, ...credChainVars]) {
-    const v = (process.env as Record<string, string | undefined>)[k];
-    if (v !== undefined) sdkEnv[k] = v;
-  }
-
-  // The person's own AWS access for Bedrock (pasted keys or an assumed role): the machine's role is taken out so the
-  // model calls are made, and billed, as that account.
-  if (payload.bedrockEnv && !payload.auth) {
-    for (const k of [...credVarsToRestore, ...credChainVars]) delete sdkEnv[k];
-    Object.assign(sdkEnv, payload.bedrockEnv);
-  }
-
-  // The project's AWS account for the agent's shell. With an Anthropic credential the machine's own role is not
-  // needed (it only serves Bedrock), so it is taken out and the agent can only act as the account it was given.
-  if (payload.awsEnv && payload.auth) {
-    for (const k of [...credVarsToRestore, ...credChainVars]) delete sdkEnv[k];
-    Object.assign(sdkEnv, payload.awsEnv);
-  }
+  // The AWS part (shared/agent/env-scrub.ts claudeRunnerAwsEnv): the runner's role for Claude Code's own Bedrock calls,
+  // the person's Bedrock access, the project's account for the agent's shell, and, for a session without AWS access,
+  // the shell wrapper that starts every command without the runner's role.
+  const sdkEnv = claudeRunnerAwsEnv(baseSdkEnv, process.env as Record<string, string | undefined>, payload, NO_AWS_ROLE_SHELL);
 
   // ── Load SDK ────────────────────────────────────────────────────────────────
   const sdk = await loadSdk();

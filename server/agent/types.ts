@@ -31,6 +31,8 @@ export interface AgentRun {
   localPortalData?: import('./runner-mcp.ts').McpServerSpec;
   /** The project's default AWS account as AWS_* variables for the agent's shell (server/project-aws.ts). */
   runnerAwsEnv?: Record<string, string>;
+  /** Set for a session without AWS access on a Claude or Kiro runner: the runner takes its own AWS role away from the agent. */
+  runnerNoAwsRole?: boolean;
   /** Files staged in the run folder (attachments, chosen project documents) to hand to the runner. */
   runnerInputFiles?: import('./runner-files.ts').InputFile[];
   /** A user guide run's test accounts (role, username, password) for the browser's sign_in tool, and the hosts they may be typed on. */

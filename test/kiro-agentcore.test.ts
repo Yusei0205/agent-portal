@@ -196,6 +196,29 @@ describe('AgentCore — text event → assistant-text', () => {
     assert.equal(texts[1].payload.text, 'world!');
   });
 
+  it('a session without AWS access asks the runner to remove its own AWS role; a project session does not; an old image stops the run', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    let confirm = true;
+    _setAgentCoreInvokerOverride(async function* (_a, _s, payload) {
+      sent.push(payload);
+      if (payload.noRunnerRole && confirm) yield { type: 'aws-role-removed' } as unknown as AgentCoreSSEEvent;
+      yield { type: 'text', text: 'ok' } as AgentCoreSSEEvent;
+      yield { type: 'result', runId: 'r1', exitCode: 0, durationMs: 100, coldStartMs: 50, tokenRefreshed: false } as AgentCoreSSEEvent;
+    });
+    const run = async (noRunnerRole?: boolean) => {
+      const td = makeTestData(cfg);
+      const { ctx } = await makeCtx(td.runId, td.workflowId, td.projectId, td.workDir, cfg);
+      return runKiroViaAgentCore(ctx, { runtimeArn: FAKE_ARN, runId: td.runId, prompt: 'x', token: SAMPLE_TOKEN, credentialId: null, expectedCiphertext: null, noRunnerRole });
+    };
+    await run(true);
+    await run();
+    assert.equal(sent[0].noRunnerRole, true);
+    assert.ok(!('noRunnerRole' in sent[1]), "a 'project' session's payload has no new field");
+    // An image from before the field ignores it and says nothing: the run fails instead of running with the role.
+    confirm = false;
+    await assert.rejects(run(true), /did not confirm that it keeps its own AWS role/);
+  });
+
   it('emits status {state:thinking} at start and {state:idle} at end', async () => {
     _setAgentCoreInvokerOverride(async function* () {
       yield { type: 'text', text: 'ok' } as AgentCoreSSEEvent;

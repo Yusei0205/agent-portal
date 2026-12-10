@@ -1603,6 +1603,25 @@
       ],
       "smokeIds": []
     },
+    "runner-aws-role": {
+      "description": "A session without AWS access cannot act as the cloud runner's own AWS role: the noRunnerRole field, the runners' env, agent-runner's shell wrapper and the portal's check of the runner's confirmation",
+      "sources": [
+        "server/agent/env-scrub.ts",
+        "server/agent/cloud-engine.ts",
+        "server/agent/kiro-agentcore.ts",
+        "server/agent/claude-agentcore.ts",
+        "agent-runner/src/no-aws-role-shell.sh",
+        "agent-runner/src/run.ts",
+        "agent-runner/src/validate.ts",
+        "kiro-runner/src/run.ts",
+        "kiro-runner/src/validate.ts"
+      ],
+      "tests": [
+        "test/runner-aws-role.test.ts"
+      ],
+      "smokeIds": [],
+      "note": "test/engine/agentcore-runner-engine.test.ts (npm run test:engine) runs the wrapper under the real Claude Code engine."
+    },
     "background-jobs": {
       "description": "Background jobs: local setImmediate, Lambda self-invoke, inline fallback, and dispatch from /internal/events.",
       "sources": [

@@ -83,6 +83,8 @@ RUN npm ci --omit=dev
 
 # Copy compiled bundle from builder
 COPY --from=builder /build/dist/ ./dist/
+# The shell wrapper for sessions without AWS access (run.ts NO_AWS_ROLE_SHELL): a run without it does not start.
+RUN test -x dist/no-aws-role-shell.sh && test -x /bin/bash
 
 # Create a non-root user with a fixed UID
 # Create a non-root user (reuse the node user that already exists in node:22-slim at UID 1000)

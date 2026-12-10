@@ -4,12 +4,13 @@
  *   - runsOnAgentCore: true only for an engine whose AgentCore runtime ARN is set
  *   - forwardsProjectAwsKeys: true only for Claude and Kiro on AgentCore (the runners that pass AWS keys to the agent)
  *   - awsEnvForWorkflow: null for 'none', the project's env for 'project'
+ *   - dropsRunnerRole: true only for 'none' on Claude and Kiro on AgentCore (the runner then removes its own AWS role)
  *   - the column is stored and read back by both repositories (SQLite and DynamoDB against an in-memory table)
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
-import { runsOnAgentCore, awsEnvForWorkflow, forwardsProjectAwsKeys } from '../server/agent/cloud-engine.ts';
+import { runsOnAgentCore, awsEnvForWorkflow, forwardsProjectAwsKeys, dropsRunnerRole } from '../server/agent/cloud-engine.ts';
 import { projectAwsEnv } from '../server/project-aws.ts';
 import { getAwsAccountsRepository } from '../server/repositories/aws-accounts.ts';
 import { getSessionsRepository, clearSessionsRepository } from '../server/repositories/sessions.ts';
@@ -64,6 +65,24 @@ describe('forwardsProjectAwsKeys', () => {
     assert.equal(runsOnAgentCore('cursor'), true, 'Cursor runs in the cloud');
     assert.equal(forwardsProjectAwsKeys('cursor'), false, 'but gets no project keys');
     assert.equal(forwardsProjectAwsKeys('demo'), false);
+    for (const k of ARN_VARS) delete process.env[k];
+  });
+});
+
+describe('dropsRunnerRole', () => {
+  const saved: Record<string, string | undefined> = {};
+  before(() => { for (const k of ARN_VARS) { saved[k] = process.env[k]; delete process.env[k]; } });
+  after(() => { for (const k of ARN_VARS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+
+  it('is true only for a session without AWS access on the Claude or Kiro runner', () => {
+    assert.equal(dropsRunnerRole('claude-code', { aws_access: 'none' }), false, 'a local run has no runner role');
+    for (const k of ARN_VARS) process.env[k] = 'arn:aws:bedrock-agentcore:ap-southeast-1:1:runtime/x';
+    assert.equal(dropsRunnerRole('claude-code', { aws_access: 'none' }), true);
+    assert.equal(dropsRunnerRole('kiro', { aws_access: 'none' }), true);
+    assert.equal(dropsRunnerRole('claude-code', { aws_access: 'project' }), false, "'project' is unchanged");
+    assert.equal(dropsRunnerRole('kiro', {}), false, 'not set means project');
+    assert.equal(dropsRunnerRole('codex', { aws_access: 'none' }), false, 'the Codex runner takes no such field');
+    assert.equal(dropsRunnerRole('cursor', { aws_access: 'none' }), false, 'the Cursor runner takes no such field');
     for (const k of ARN_VARS) delete process.env[k];
   });
 });

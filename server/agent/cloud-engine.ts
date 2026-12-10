@@ -24,6 +24,15 @@ export function forwardsProjectAwsKeys(engine: string): boolean {
   return (engine === 'claude-code' || engine === 'kiro') && runsOnAgentCore(engine);
 }
 
+/**
+ * True when a cloud run of the session must not be able to act as the runner container's own AWS role: the session was
+ * started without AWS access (aws_access 'none') and the engine is Claude or Kiro on AgentCore. The run's payload then
+ * carries `noRunnerRole: true` (sent only then, so a 'project' session's payload is unchanged for any runner image).
+ */
+export function dropsRunnerRole(engine: string, wf: { aws_access?: 'project' | 'none' }): boolean {
+  return wf.aws_access === 'none' && forwardsProjectAwsKeys(engine);
+}
+
 /** The AWS_* variables a session's cloud run gets: none when the session was started without AWS access. */
 export async function awsEnvForWorkflow(
   wf: Pick<WorkflowRecord, 'project_id'> & { aws_access?: 'project' | 'none' },

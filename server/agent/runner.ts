@@ -47,7 +47,7 @@ import { runKiro } from './kiro.ts';
 import { runCodex } from './codex.ts';
 import { runCursor } from './cursor.ts';
 import { materialiseForRun, cleanupRunHome } from '../user-config.ts';
-import { runsOnAgentCore, awsEnvForWorkflow, forwardsProjectAwsKeys } from './cloud-engine.ts';
+import { runsOnAgentCore, awsEnvForWorkflow, forwardsProjectAwsKeys, dropsRunnerRole } from './cloud-engine.ts';
 import { collectInputFilesWithUrls } from './input-file-urls.ts';
 import { unpackInputZips } from './runner-files.ts';
 import { ensureAtlassianMcp, isAtlassianMcpUrl } from '../atlassian-mcp.ts';
@@ -632,6 +632,8 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
       agentRun.runnerAwsEnv = forwardsProjectAwsKeys(agentRun.engine)
         ? (await awsEnvForWorkflow(workflow).catch((e) => { console.warn('[runner] AWS account skipped:', e); return null; })) ?? undefined
         : undefined;
+      // A session without AWS access must not act as the runner's own AWS role either (the runner removes it).
+      agentRun.runnerNoAwsRole = dropsRunnerRole(agentRun.engine, workflow) || undefined;
       if (specs.length > 0) {
         agentRun.runnerRepos = specs;
         availableRepoNames = specs.map((s) => s.name);

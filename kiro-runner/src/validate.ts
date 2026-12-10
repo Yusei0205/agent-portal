@@ -49,6 +49,12 @@ export interface KiroRunPayload {
   mcpServers?: unknown[];
   /** AWS_* variables for the agent's shell: the project's AWS account. */
   awsEnv?: Record<string, string>;
+  /**
+   * true = the session runs without AWS access (aws_access 'none'): kiro-cli gets none of this runner's own AWS role
+   * (see run.ts). The runner says so first with an `aws-role-removed` event; an image from before this field ignores it
+   * and says nothing, and the portal then stops the run.
+   */
+  noRunnerRole?: boolean;
   /** Staged files to write into the work folder first (checked again by shared/runner-files.ts). */
   inputFiles?: unknown[];
   /** Check steps to run after the agent finishes (checked again in run.ts by shared/runner-checks.ts). */
@@ -201,6 +207,9 @@ function validateKiroRun(obj: Record<string, unknown>): ValidationResult {
   if (obj.checkedReport !== undefined && typeof obj.checkedReport !== 'boolean') {
     return err('"checkedReport" must be a boolean');
   }
+  if (obj.noRunnerRole !== undefined && typeof obj.noRunnerRole !== 'boolean') {
+    return err('"noRunnerRole" must be a boolean');
+  }
 
   const t = obj.token;
   if (typeof t !== 'object' || t === null || Array.isArray(t)) {
@@ -260,6 +269,7 @@ function validateKiroRun(obj: Record<string, unknown>): ValidationResult {
       ...(Array.isArray(obj.repos) ? { repos: obj.repos as unknown[] } : {}),
       ...(Array.isArray(obj.mcpServers) ? { mcpServers: obj.mcpServers as unknown[] } : {}),
       ...(cleanAwsEnv(obj.awsEnv) ? { awsEnv: cleanAwsEnv(obj.awsEnv) } : {}),
+      ...(obj.noRunnerRole === true ? { noRunnerRole: true } : {}),
       ...(Array.isArray(obj.inputFiles) && obj.inputFiles.length <= 30 ? { inputFiles: obj.inputFiles as unknown[] } : {}),
       ...(Array.isArray(obj.checks) && obj.checks.length <= 8 ? { checks: obj.checks as unknown[] } : {}),
       ...(obj.snapshot ? { snapshot: obj.snapshot } : {}),
