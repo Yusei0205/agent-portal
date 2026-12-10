@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { ISO, tileFaces } from './costReviewLayout.js';
 import { STATUS_LABELS, formatRange, shorten } from './costReviewFormat.js';
+import { componentAttention } from './costReviewSteps.js';
 
 /**
  * The isometric map of a cost review: layer bands on grid paper, connections as paths, one tile per component with its
@@ -13,11 +14,17 @@ const DOT_SECONDS = 2.6;
 /** The smallest drawing scale, so tiles stay readable on a phone (the box scrolls instead). */
 const MIN_SCALE = 0.62;
 
-function Tile({ tile, status, active, dimmed, selected, heat, currency, onSelect }) {
+/** What the tile's label says: the saving, or the issue count with the highest severity; '' for a tile without findings. */
+function attentionText(status, a, currency) {
+  if (!a || status === 'ok') return '';
+  return status === 'saving' && a.saving ? `save ${formatRange(a.saving, currency)}/mo` : `${a.count} ${a.count === 1 ? 'issue' : 'issues'} · ${a.severity}`;
+}
+
+function Tile({ tile, status, attention, weight, active, dimmed, selected, heat, currency, onSelect }) {
   const { component: c, cx, cy } = tile;
   const faces = tileFaces(cx, cy);
   const name = `${c.name}${c.count > 1 ? ` ×${c.count}` : ''}`;
-  const label = `${name}, ${c.service || 'service'}, ${formatRange(c.monthlyCost, currency)} per month, ${STATUS_LABELS[status] ?? STATUS_LABELS.ok}${heat ? `, ${Math.round(heat.share * 100)}% of the total` : ''}`;
+  const label = `${name}, ${c.service || 'service'}, ${formatRange(c.monthlyCost, currency)} per month, ${STATUS_LABELS[status] ?? STATUS_LABELS.ok}${heat ? `, ${Math.round(heat.share * 100)}% of the total` : ''}${attention ? `, ${attention}` : ''}`;
   const onKeyDown = (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -38,6 +45,7 @@ function Tile({ tile, status, active, dimmed, selected, heat, currency, onSelect
       onClick={() => onSelect(c.id)}
       onKeyDown={onKeyDown}
     >
+      {attention && <polygon className="cr-tile-attn" points={faces.top} style={{ strokeWidth: weight }} />}
       <polygon className="cr-tile-left" points={faces.left} />
       <polygon className="cr-tile-right" points={faces.right} />
       <polygon className="cr-tile-top" points={faces.top} />
@@ -52,18 +60,26 @@ function Tile({ tile, status, active, dimmed, selected, heat, currency, onSelect
 }
 
 /** The chips over and under a tile. Not focusable: the tile itself is the button and carries the same words. */
-function TileLabels({ tile, dimmed, currency, onSelect }) {
+function TileLabels({ tile, status, attention, dimmed, currency, onSelect }) {
   const { component: c, cx, cy } = tile;
   const name = shorten(c.name, 22);
   const width = name.length * 6.8 + 22;
   const chipY = cy - ISO.tile * ISO.uy - 34;
   const cost = `${c.count > 1 ? `×${c.count} · ` : ''}${formatRange(c.monthlyCost, currency)}/mo`;
+  const attnWidth = attention.length * 6.2 + 16;
+  const attnY = cy + ISO.tile * ISO.uy + ISO.depth + 24;
   return (
-    <g className={`cr-tile-labels${dimmed ? ' is-dimmed' : ''}`} aria-hidden="true" onClick={() => onSelect(c.id)}>
+    <g className={`cr-tile-labels${dimmed ? ' is-dimmed' : ''}`} data-status={status} aria-hidden="true" onClick={() => onSelect(c.id)}>
       <rect className="cr-chip-shadow" x={cx - width / 2 + 2.5} y={chipY + 2.5} width={width} height={22} rx={11} />
       <rect className="cr-chip" x={cx - width / 2} y={chipY} width={width} height={22} rx={11} />
       <text className="cr-chip-text" x={cx} y={chipY + 15} textAnchor="middle">{name}</text>
       <text className="cr-tile-cost" x={cx} y={cy + ISO.tile * ISO.uy + ISO.depth + 16} textAnchor="middle">{cost}</text>
+      {attention && (
+        <>
+          <rect className="cr-attn-chip" x={cx - attnWidth / 2} y={attnY} width={attnWidth} height={18} rx={9} />
+          <text className="cr-attn-text" x={cx} y={attnY + 12.5} textAnchor="middle">{attention}</text>
+        </>
+      )}
     </g>
   );
 }
@@ -85,6 +101,12 @@ export function CostReviewCanvas({
     return (c) => (total > 0 && max > 0 ? { share: (c.monthlyCost?.high ?? 0) / total, tint: (c.monthlyCost?.high ?? 0) / max } : { share: 0, tint: 0 });
   }, [review.components]);
 
+  const attention = useMemo(() => componentAttention(review.findings), [review.findings]);
+  const maxSaving = useMemo(() => Math.max(0, ...[...attention.values()].map((a) => a.saving?.high ?? 0)), [attention]);
+  const attentionOf = (id, status) => attentionText(status, attention.get(id), currency);
+  // Outline width (drawn half outside the tile): a saving 4–8, bigger savings thicker; other findings 3.
+  const weightOf = (id, status) => (status === 'saving' ? 4 + 4 * ((attention.get(id)?.saving?.high ?? 0) / (maxSaving || 1)) : 3);
+
   // Back to front, so nearer tiles cover the ones behind them.
   const tiles = useMemo(() => [...layout.tiles].sort((a, b) => a.wx + a.wy - (b.wx + b.wy)), [layout.tiles]);
 
@@ -101,13 +123,13 @@ export function CostReviewCanvas({
     else svg.unpauseAnimations();
   }, [paused, reducedMotion, replayKey]);
 
-  // Bring the step's tiles into view when the map is bigger than its box (a phone, or zoomed in), and again when the box
+  // Bring the selected tile, else the step's tiles, into view when the map is bigger than its box (a phone, or zoomed in), and again when the box
   // changes size (fitKey: the page's side column opened or closed).
   useEffect(() => {
     const box = boxRef.current;
     const svg = svgRef.current;
     if (!box || !svg || (box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1)) return;
-    const shown = layout.tiles.filter((t) => activeIds.has(t.id));
+    const shown = layout.tiles.filter((t) => (selectedId ? t.id === selectedId : activeIds.has(t.id)));
     if (!shown.length) return;
     const boxRect = box.getBoundingClientRect();
     const svgRect = svg.getBoundingClientRect();
@@ -117,7 +139,7 @@ export function CostReviewCanvas({
     const midX = ((Math.min(...xs) + Math.max(...xs)) / 2 - layout.viewBox.x) * scale + svgRect.left - boxRect.left + box.scrollLeft;
     const midY = ((Math.min(...ys) + Math.max(...ys)) / 2 - layout.viewBox.y) * scale + svgRect.top - boxRect.top + box.scrollTop;
     box.scrollTo({ left: midX - box.clientWidth / 2, top: midY - box.clientHeight / 2, behavior: reducedMotion ? 'auto' : 'smooth' });
-  }, [activeIds, layout, zoom, reducedMotion, fitKey]);
+  }, [activeIds, layout, zoom, reducedMotion, fitKey, selectedId]);
 
   // Drag the grid paper to pan; tiles keep their clicks.
   const onPointerDown = (event) => {
@@ -180,6 +202,8 @@ export function CostReviewCanvas({
               key={tile.id}
               tile={tile}
               status={status}
+              attention={attentionOf(tile.id, status)}
+              weight={weightOf(tile.id, status)}
               active={activeIds.has(tile.id)}
               dimmed={dimmed}
               selected={selectedId === tile.id}
@@ -194,6 +218,8 @@ export function CostReviewCanvas({
             <TileLabels
               key={tile.id}
               tile={tile}
+              status={statuses[tile.id] ?? 'ok'}
+              attention={attentionOf(tile.id, statuses[tile.id] ?? 'ok')}
               currency={currency}
               dimmed={(findingsOnly && !withFindings.has(tile.id)) || !activeIds.has(tile.id)}
               onSelect={onSelect}

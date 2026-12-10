@@ -12,11 +12,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LAYERS as SERVER_LAYERS, deriveCostReview, validateCostReview, orderFindings as serverOrder } from '../server/cost-review-spec.ts';
 // @ts-expect-error — plain JS module without type declarations
-import { LAYERS, buildSteps, orderFindings, stepRef } from '../web/src/components/costReviewSteps.js';
+import { LAYERS, buildSteps, componentAttention, orderFindings, stepRef } from '../web/src/components/costReviewSteps.js';
 // @ts-expect-error — plain JS module without type declarations
 import { layoutReview, ISO } from '../web/src/components/costReviewLayout.js';
 // @ts-expect-error — plain JS module without type declarations
-import { money, formatRange, costExplorerLabel } from '../web/src/components/costReviewFormat.js';
+import { money, formatRange, costExplorerLabel, fixExcerpt } from '../web/src/components/costReviewFormat.js';
 // @ts-expect-error — plain JS module without type declarations
 import { awsAccountBlocker } from '../web/src/components/costReviewAws.js';
 
@@ -56,6 +56,38 @@ describe('cost review viewer: steps', () => {
     const ours = orderFindings(findings).map((f: { id: string }) => f.id);
     assert.deepEqual(ours, ['d', 'c', 'b', 'e', 'a']);
     assert.deepEqual(ours, serverOrder(findings as never).map((f) => f.id));
+  });
+
+  it('ranks recommendations: saving, then severity, then effort with a missing effort last', () => {
+    const findings = [
+      { id: 'a', severity: 'low', saving: null, effort: 'S' },
+      { id: 'b', severity: 'high', saving: null },
+      { id: 'c', severity: 'high', saving: null, effort: 'L' },
+      { id: 'd', severity: 'high', saving: null, effort: 'S' },
+      { id: 'e', severity: 'medium', saving: { low: 1, high: 50 }, effort: 'L' },
+      { id: 'f', severity: 'low', saving: { low: 1, high: 50 }, effort: 'S' },
+    ];
+    const ours = orderFindings(findings).map((f: { id: string }) => f.id);
+    assert.deepEqual(ours, ['e', 'f', 'd', 'c', 'b', 'a']);
+    assert.deepEqual(ours, serverOrder(findings as never).map((f) => f.id));
+  });
+
+  it('sums a component\'s findings for its map label', () => {
+    const a = componentAttention([
+      { componentIds: ['x'], severity: 'low', saving: { low: 1, high: 10 } },
+      { componentIds: ['x', 'y'], severity: 'high', saving: { low: 2, high: 20 } },
+      { componentIds: ['y'], severity: 'medium', saving: null },
+    ]);
+    assert.deepEqual(a.get('x'), { count: 2, severity: 'high', saving: { low: 3, high: 30 } });
+    assert.deepEqual(a.get('y'), { count: 2, severity: 'high', saving: { low: 2, high: 20 } });
+    assert.equal(a.get('z'), undefined);
+  });
+
+  it('cuts a fix down to its first sentence as plain text', () => {
+    assert.equal(fixExcerpt('Add an **SQS** queue. Then alarm on `depth`.'), 'Add an SQS queue.');
+    assert.equal(fixExcerpt('See [the docs](http://x.test) first'), 'See the docs first');
+    assert.equal(fixExcerpt('a'.repeat(200), 20).length, 20);
+    assert.equal(fixExcerpt(undefined), '');
   });
 
   it('copes with an empty or missing review', () => {

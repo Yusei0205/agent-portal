@@ -1399,6 +1399,29 @@ async function main() {
         await panel.getByRole('button', { name: /Back to step/ }).click();
         await panel.getByText('Saves about').waitFor({ timeout: T.short });
 
+        // Components needing attention are outlined and labelled on the map; the Recommendations list ranks every finding and
+        // a row selects its first component's tile.
+        const attention = Object.values(derived.statuses as Record<string, string>).filter((s) => s !== 'ok').length;
+        if ((await viewer.locator('.cr-tile-attn').count()) !== attention || (await viewer.locator('.cr-attn-text').count()) !== attention) {
+          throw new Error(`Expected ${attention} outlined and labelled tiles`);
+        }
+        if (!(await viewer.locator('.cr-attn-text', { hasText: /^save \$/ }).count())) throw new Error('No tile label names a saving');
+        if (!(await viewer.getByRole('button', { name: /^Textract OCR,.*save \$/ }).count())) throw new Error('The tile label does not name the saving');
+        await viewer.getByRole('button', { name: /^Step 1: Overview/ }).click();
+        const rows = panel.locator('.cr-recs li');
+        await rows.first().waitFor({ timeout: T.short });
+        if ((await rows.count()) !== derived.findings.length) throw new Error('Recommendations should list every finding');
+        const top = steps.find((s) => s.kind === 'finding') as { title: string };
+        if (!(await rows.first().innerText()).includes(top.title)) throw new Error('The top recommendation is not the biggest saving');
+        const topComponent = derived.components.find((c: { id: string }) => c.id === derived.findings.find((f: { title: string }) => f.title === top.title).componentIds[0]);
+        await rows.first().getByRole('button').click();
+        if ((await panelTitle.innerText()).trim() !== topComponent.name) throw new Error('A recommendation row did not open its component');
+        if ((await viewer.locator(`.cr-tile[data-component-id="${topComponent.id}"]`).getAttribute('aria-pressed')) !== 'true') throw new Error('The row did not select its tile');
+        await panel.getByText('Recommended:').waitFor({ timeout: T.short });
+        await panel.getByRole('button', { name: /Back to step/ }).click();
+        await viewer.getByRole('button', { name: new RegExp(`^Step ${target + 1}:`) }).click();
+        await panel.getByText('Saves about').waitFor({ timeout: T.short });
+
         // Cost heat tints every tile; request dots run, and stop when the person asks for reduced motion.
         await viewer.getByRole('button', { name: 'Cost heat' }).click();
         if ((await viewer.locator('.cr-tile-heat').count()) !== 6) throw new Error('Cost heat should tint all 6 tiles');
