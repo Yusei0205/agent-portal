@@ -37,6 +37,8 @@ function toReview(row: Row): ReviewRecord {
     started_at: row.started_at != null ? String(row.started_at) : null,
     merged_at: row.merged_at != null ? String(row.merged_at) : null,
     merged_by: row.merged_by != null ? String(row.merged_by) : null,
+    merge_source: row.merge_source != null ? String(row.merge_source) : null,
+    merge_commit_sha: row.merge_commit_sha != null ? String(row.merge_commit_sha) : null,
     head_commit_sha: row.head_commit_sha != null ? String(row.head_commit_sha) : null,
     scan_id: row.scan_id != null ? String(row.scan_id) : null,
   };
