@@ -65,6 +65,15 @@
   text-transform: none;
 }
 
+/* Pixelify Sans's fi/fl ligature glyph is broken ("first" draws as "Arst"), so every element
+   set in it (titles via --font-display, labels via --pixel-label) spells the letters out.
+   Only common ligatures: body (IBM Plex Sans) and code (JetBrains Mono) keep theirs. */
+[data-template="pixel"] :is(h1, h2, h3, h4, h5, h6, .page-title, .brand, .kpi-value, .stat-value,
+  .panel-title, .card-title, .stat-label, .rail-section-label, .rail-section-toggle, .badge,
+  .tab-btn, .btn, th, .ws-section-header, .ui-level-switch button, .ui-level-mini) {
+  font-variant-ligatures: no-common-ligatures;
+}
+
 /* Small pixel text needs size to stay readable. */
 [data-template="pixel"] .btn,
 [data-template="pixel"] .tab-btn {
