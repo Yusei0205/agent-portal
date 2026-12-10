@@ -6,6 +6,8 @@ import { getBudgetRepository } from './repositories/budget.ts';
 import { selectAssistantModel, generateAssistantAnswer } from './assistant/provider.ts';
 import type { AssistantModel } from './assistant/provider.ts';
 import { resolveCitation } from './evidence.ts';
+import { git } from './git.ts';
+import { repoRefDir } from './repos.ts';
 import type { Citation, ResolveContext } from './evidence.ts';
 
 export type VerificationStatus = 'supported' | 'partly' | 'unsupported' | 'source missing' | 'no citation' | 'signed off' | 'stale' | 'not verified';
@@ -98,6 +100,18 @@ function parseReply(text: string): Record<string, { status: VerificationStatus; 
 export async function checkStale(v: Verification, citations: Citation[], ctx: ResolveContext): Promise<Verification> {
   if (!v.sources.length) return v;
   const res = await Promise.all(citations.map(c => resolveCitation(c, ctx)));
-  const changed = res.length !== v.sources.length || res.some((r, i) => !r.ok || r.hash !== v.sources[i].hash);
+  let changed = res.length !== v.sources.length || res.some((r, i) => !r.ok || r.hash !== v.sources[i].hash);
+  // A cited commit never changes, so a repo citation is also read at the clone's current head: different text or a gone path is stale.
+  for (const [i, c] of citations.entries()) {
+    if (changed || c.kind !== 'repo') continue;
+    const cwd = repoRefDir(ctx.projectSlug, c.repo);
+    let head = '';
+    for (const ref of ['origin/HEAD', 'HEAD']) {
+      try { head = (await git(['rev-parse', '--verify', `${ref}^{commit}`], { cwd })).stdout.trim(); break; } catch { /* try the next */ }
+    }
+    if (!head) continue; // clone unreadable: the citation check above already passed, leave it
+    const now = await resolveCitation({ ...c, commit: head }, ctx);
+    changed = !now.ok || now.hash !== v.sources[i].hash;
+  }
   return changed ? { ...v, status: 'stale' } : v;
 }

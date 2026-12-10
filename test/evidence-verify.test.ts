@@ -132,6 +132,26 @@ describe('checkStale', () => {
     assert.equal((await checkStale(r.c1, [gone], ctx)).status, 'stale');
     assert.equal(calls.length, 1);
   });
+  it('marks a repo citation stale when the clone\'s head changed the cited lines or removed the path, without a model call', async () => {
+    fs.writeFileSync(path.join(work, 'b.txt'), 'p\nq\nr\n');
+    git(work, 'add', 'b.txt');
+    git(work, 'commit', '-m', 'add b');
+    const b: Citation = { ...cite, path: 'b.txt', lines: [1, 2], commit: git(work, 'rev-parse', 'HEAD') };
+    reply = '{"c1":{"status":"supported","reason":"yes"}}';
+    const r = await verifyClaims([claim('c1', [b])], ctx);
+    const before = calls.length;
+    assert.equal((await checkStale(r.c1, [b], ctx)).status, 'supported');
+    fs.appendFileSync(path.join(work, 'b.txt'), 's\n'); // outside the cited lines
+    git(work, 'commit', '-am', 'append');
+    assert.equal((await checkStale(r.c1, [b], ctx)).status, 'supported');
+    fs.writeFileSync(path.join(work, 'b.txt'), 'changed\nq\n');
+    git(work, 'commit', '-am', 'edit cited line');
+    assert.equal((await checkStale(r.c1, [b], ctx)).status, 'stale');
+    git(work, 'rm', '-q', 'b.txt');
+    git(work, 'commit', '-m', 'remove');
+    assert.equal((await checkStale(r.c1, [b], ctx)).status, 'stale');
+    assert.equal(calls.length, before);
+  });
   it('marks stale when a source resolves but its excerpt hash differs, without a model call', async () => {
     reply = '{"c1":{"status":"supported","reason":"yes"}}';
     const r = await verifyClaims([claim('c1')], ctx);

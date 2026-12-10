@@ -22,7 +22,15 @@ export type Citation =
   | { kind: 'run'; command: string }
   | { kind: 'person'; by: string; at: string; statement: string };
 
-export interface ResolveContext { projectId: string; projectSlug: string; runId?: string; attachmentIds?: string[] }
+/** `cache`: one per request, so a citation, a run's events or a converted attachment is read once. */
+export interface ResolveContext { projectId: string; projectSlug: string; runId?: string; attachmentIds?: string[]; cache?: Map<string, Promise<unknown>> }
+
+function memo<T>(ctx: ResolveContext, key: string, fn: () => Promise<T>): Promise<T> {
+  if (!ctx.cache) return fn();
+  let p = ctx.cache.get(key) as Promise<T> | undefined;
+  if (!p) { p = fn(); ctx.cache.set(key, p); }
+  return p;
+}
 export type Resolved = { ok: true; excerpt: string; hash: string; ref: string } | { ok: false; reason: string };
 
 function str(o: Record<string, unknown>, k: string, where: string): string {
@@ -122,7 +130,7 @@ async function resolveAttachment(c: Extract<Citation, { kind: 'attachment' }>, c
     if (!a || a.original_name !== c.name) continue;
     if (!(await restoreFile(a.file_path))) return missing(`attachment ${c.name} is no longer stored`);
     let md: string;
-    try { md = await convertToMarkdown(a.file_path, a.mime_type); } catch { return missing(`attachment ${c.name} cannot be converted to text`); }
+    try { md = await memo(ctx, `att:${a.id}`, () => convertToMarkdown(a.file_path, a.mime_type)); } catch { return missing(`attachment ${c.name} cannot be converted to text`); }
     const got = slice(md, c.lines);
     if (got === null) return missing(`${c.name} has fewer than ${c.lines[0]} lines`);
     return done(got, `attachment:${a.id}:${c.lines[0]}-${c.lines[1]}`);
@@ -132,14 +140,14 @@ async function resolveAttachment(c: Extract<Citation, { kind: 'attachment' }>, c
 
 async function resolveRun(c: Extract<Citation, { kind: 'run' }>, ctx: ResolveContext): Promise<Resolved> {
   if (!ctx.runId) return missing('no run to look in');
-  const evs = await getSessionsRepository().listRunEvents(ctx.runId, 20000);
+  const evs = await memo(ctx, `run:${ctx.runId}`, () => getSessionsRepository().listRunEvents(ctx.runId!, 20000));
   const want = c.command.trim();
   for (let i = 0; i < evs.length; i++) {
     if (evs[i].type !== 'tool-start') continue;
     let p: { toolName?: string; toolInput?: unknown };
     try { p = JSON.parse(evs[i].payload); } catch { continue; }
     const cmd = commandOf(p.toolInput).trim();
-    if (cmd !== want) continue;
+    if (cmd !== want && redactSecrets(cmd) !== redactSecrets(want)) continue;
     for (let j = i + 1; j < evs.length; j++) {
       if (evs[j].type !== 'tool-end') continue;
       let e: { toolName?: string; output?: unknown };
@@ -153,7 +161,11 @@ async function resolveRun(c: Extract<Citation, { kind: 'run' }>, ctx: ResolveCon
   return missing(`the command "${want}" was not run in this run`);
 }
 
-export async function resolveCitation(c: Citation, ctx: ResolveContext): Promise<Resolved> {
+export function resolveCitation(c: Citation, ctx: ResolveContext): Promise<Resolved> {
+  return memo(ctx, `cite:${JSON.stringify(c)}`, () => resolveUncached(c, ctx));
+}
+
+async function resolveUncached(c: Citation, ctx: ResolveContext): Promise<Resolved> {
   switch (c.kind) {
     case 'repo': return resolveRepo(c, ctx);
     case 'doc': return resolveDoc(c, ctx);

@@ -212,11 +212,30 @@ function range(v: unknown, where: string): Range {
   return { low, high };
 }
 
+/**
+ * A citation, with its text fields cleaned like any one-line field. One the portal cannot use (malformed, or a `person`
+ * citation, which only the portal UI makes) must not cost the whole review: it becomes a legacy text source whose
+ * ref says why it was ignored, and the finding then counts as "no citation" (see verifyVersion in cost-reviews.ts).
+ */
+export const IGNORED_CITATION = 'ignored citation: ';
+function citation(o: Record<string, unknown>, where: string): CostReviewSource {
+  try {
+    const c = parseCitation(o, where) as Record<string, unknown>;
+    for (const k of ['repo', 'path', 'doc', 'section', 'name', 'command']) {
+      if (typeof c[k] === 'string') c[k] = line(c[k], `${where} ${k}`, COST_REVIEW_LIMITS.shortChars, true);
+    }
+    return c as Citation;
+  } catch (e) {
+    const why = o.kind === 'person' ? 'person citations are made in the portal' : String((e as Error).message);
+    return { kind: 'file', ref: `${IGNORED_CITATION}${why}`.replace(/\s*\n\s*/g, ' ').slice(0, 250) };
+  }
+}
+
 function sources(v: unknown, where: string): CostReviewSource[] {
   return list(v, `${where} sources`, COST_REVIEW_LIMITS.sources).map((s, i) => {
     const o = obj(s, `${where} source ${i + 1}`);
     if (typeof o.ref !== 'string' && ['repo', 'doc', 'attachment', 'run', 'person'].includes(String(o.kind))) {
-      try { return parseCitation(o, `${where} source ${i + 1}`); } catch (e) { throw new CostReviewError((e as Error).message); }
+      return citation(o, `${where} source ${i + 1}`);
     }
     return {
       kind: oneOf(o.kind, `${where} source ${i + 1} kind`, SOURCE_KINDS),

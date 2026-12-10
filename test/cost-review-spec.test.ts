@@ -515,9 +515,26 @@ describe('citations in sources', () => {
     assert.deepEqual(v.findings[0].sources[4], { kind: 'file', ref: 'infra/lambda.ts:41' });
   });
 
-  it('rejects a person citation and a malformed one', () => {
-    rejects((r) => { r.findings[0].sources = [{ kind: 'person', by: 'me', at: '2026-12-10', statement: 'ok' }]; }, /Finding 1 source 1.*person citation/);
-    rejects((r) => { r.findings[0].sources = [{ kind: 'repo', repo: 'shop', path: 'a', lines: [5, 1], commit: 'abc1234' }]; }, /Finding 1 source 1.*lines/);
+  it('drops a person citation and a malformed one with a note instead of failing the review', () => {
+    const r = fullReview();
+    r.findings[0].sources = [
+      { kind: 'person', by: 'me', at: '2026-12-10', statement: 'ok' },
+      { kind: 'repo', repo: 'shop', path: 'a', lines: [5, 1], commit: 'abc1234' },
+      cites[3],
+    ];
+    const s = validateCostReview(r).findings[0].sources;
+    assert.equal(s.length, 3);
+    assert.match((s[0] as { ref: string }).ref, /^ignored citation: person citations are made in the portal/);
+    assert.match((s[1] as { ref: string }).ref, /^ignored citation: .*lines/);
+    assert.deepEqual(s[2], cites[3]);
+  });
+
+  it('scrubs secrets and flattens line breaks in citation fields', () => {
+    const r = fullReview();
+    r.findings[0].sources = [{ kind: 'run', command: 'curl -H "x: AKIAABCDEFGHIJKLMNOP"\n  --fail' }];
+    const c = validateCostReview(r).findings[0].sources[0] as { command: string };
+    assert.doesNotMatch(c.command, /AKIAABCDEFGHIJKLMNOP/);
+    assert.doesNotMatch(c.command, /\n/);
   });
 
   it('the prompt asks for commits and shows the citation shapes', () => {

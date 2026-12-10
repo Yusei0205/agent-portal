@@ -15,6 +15,7 @@ import { getCostReviewRepository } from '../server/repositories/cost-reviews-dat
 import type { CostReviewRepository, CostReviewVersionRecord } from '../server/repositories/cost-reviews-data.ts';
 import { DynamoDbCostReviewRepository } from '../server/repositories/cost-reviews-data-dynamodb.ts';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from '../server/config.ts';
@@ -852,6 +853,49 @@ describe('cost review routes', () => {
       assert.equal(version.verification.f1.reason, 'The section does not say that');
       assert.equal(version.verification.f1.sources.length, 1);
       assert.deepEqual(asked, [(await getCostReviewRepository().getByProjectAndId(projectId, id))!.created_by]);
+    });
+
+    it('a repository change to the cited lines makes the finding stale with no model call', async () => {
+      const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: clone, encoding: 'utf8', env }).trim();
+      const clone = path.join(config.dataDir, 'projects', projectSlug, 'repos', 'app');
+      fs.mkdirSync(clone, { recursive: true });
+      git('init', '-b', 'main');
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: true\nother\n');
+      git('add', '-A');
+      git('commit', '-m', 'init');
+      const spec = review({ findings: [{ ...(review().findings as J[])[0], sources: [{ kind: 'repo', repo: 'app', path: 'vpc.ts', lines: [1, 1], commit: git('rev-parse', 'HEAD') }] }] });
+      const { id, workflowId } = await pendingReview();
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput(workflowId, '', dir);
+      assert.equal(((await api(`/${id}/versions/1`)).body as J).verification.f1.status, 'unsupported');
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: false\nother\n');
+      git('commit', '-am', 'remove nat');
+      const asking = asked.length;
+      assert.equal(((await api(`/${id}/versions/1`)).body as J).verification.f1.status, 'stale');
+      assert.equal(asked.length, asking);
+    });
+
+    it('a re-run is verified on the subscription of the person who started it; an ignored citation is noted', async () => {
+      asked.length = 0;
+      const f = (review().findings as J[])[0];
+      const docId = await knowledgeDoc('ready');
+      const spec = review({ findings: [
+        { ...f, sources: [{ kind: 'person', by: 'me', at: 'x', statement: 'y' }] },
+        { ...f, id: 'f2', title: 'Second', sources: [{ kind: 'doc', doc: docId, section: 'Solution design' }] },
+      ] });
+      const { id } = await pendingReview();
+      await settle(id);
+      const re = await api(`/${id}/refresh`, { method: 'POST', body: {}, cookie: editor });
+      assert.equal(re.status, 202, JSON.stringify(re.body));
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput((re.body as J).workflowId, '', dir);
+      const v = ((await api(`/${id}/versions/1`)).body as J).verification.f1;
+      assert.equal(v.status, 'no citation');
+      assert.deepEqual(asked, [editorId]);
+      assert.match(v.reason, /1 citation ignored: person citations are made in the portal/);
     });
 
     it('a viewer cannot verify, an editor can, and a running review answers 409', async () => {

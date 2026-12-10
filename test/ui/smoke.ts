@@ -1354,6 +1354,11 @@ async function main() {
           const body = await res.json();
           await route.fulfill({ response: res, json: { ...body, verification: { [costFinding.id]: { status: 'unsupported', reason: 'The cited lines do not mention a second pass', checkedAt: '', key: '', sources: [] } } } });
         });
+        let rechecked = false;
+        await p.route(`**/cost-reviews/${reviewId}/versions/1/verify`, async (route) => {
+          rechecked = true;
+          await route.fulfill({ json: { verification: { [costFinding.id]: { status: 'supported', reason: 'Re-checked in the smoke test', checkedAt: '', key: '', sources: [] } } } });
+        });
         await goto(p, `/p/${projectId}/create`);
         await p.getByRole('tab', { name: 'Cost review' }).click();
         // The side column (reviews, inputs, assumptions) is folded while a review is open; the toggle opens and closes it.
@@ -1394,6 +1399,10 @@ async function main() {
         await panel.getByText('Saves about').waitFor({ timeout: T.short });
         await panel.getByText('Unsupported', { exact: true }).waitFor({ timeout: T.short });
         await panel.getByText('The cited lines do not mention a second pass').waitFor({ timeout: T.short });
+        // Other findings are not verified, so Re-check shows; it posts to the verify route and shows the new verdict.
+        await p.getByRole('button', { name: 'Re-check' }).click();
+        await panel.getByText('Re-checked in the smoke test').waitFor({ timeout: T.short });
+        if (!rechecked) throw new Error('Re-check did not call the verify route');
         await panel.locator('code', { hasText: 'DetectDocumentText' }).waitFor({ timeout: T.medium });
         if (!(await viewer.locator('[aria-current="step"]').innerText()).includes(String(target + 1))) throw new Error('The timeline does not mark the current step');
         await p.keyboard.press('ArrowLeft');

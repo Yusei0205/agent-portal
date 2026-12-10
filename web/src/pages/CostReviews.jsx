@@ -296,6 +296,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
   const [selected, setSelected] = useState(null); // version number; null = the latest
   const [loaded, setLoaded] = useState(null);     // { spec, inputs, version }
   const [error, setError] = useState(null);
+  const [checking, setChecking] = useState(false);
 
   // A different review, or a new version of this one (a re-run finished), starts at its latest version.
   useEffect(() => { setSelected(null); }, [review.id, review.version]);
@@ -326,6 +327,20 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
   const correct = () => onCorrect(review, inputs, assumptions);
   const base = `/api/projects/${projectId}/cost-reviews/${review.id}/versions/${shown}/download`;
   const canRerun = review.repo_ids?.length > 0 || review.doc_ids?.length > 0 || review.attachments?.length > 0 || Boolean(review.inputs?.workload?.text);
+
+  const needsCheck = Boolean(spec) && (spec.findings || []).some((f) => ['stale', 'not verified'].includes(spec.verification?.[f.id]?.status ?? 'not verified'));
+  const recheck = async () => {
+    setChecking(true);
+    setError(null);
+    try {
+      const r = await api.post(`/api/projects/${projectId}/cost-reviews/${review.id}/versions/${shown}/verify`, {});
+      setLoaded((l) => (l ? { ...l, spec: { ...l.spec, verification: r.verification } } : l));
+    } catch (err) {
+      setError(err.message || 'Could not re-check this version');
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const sideId = 'cr-side';
   return (
@@ -385,6 +400,11 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
               <Icon name="download" size={13} /> {label}
             </a>
           ))}
+          {needsCheck && (
+            <button type="button" className="btn btn-sm" onClick={recheck} disabled={checking || review.generating}>
+              <Icon name="refresh" size={13} /> {checking ? 'Checking…' : 'Re-check'}
+            </button>
+          )}
           {canRerun && (
             <button type="button" className="btn btn-sm" onClick={() => onRerun(review, inputs)} disabled={review.generating}>
               <Icon name="refresh" size={13} /> Re-run

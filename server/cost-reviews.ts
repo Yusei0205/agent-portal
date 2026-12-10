@@ -60,6 +60,7 @@ import {
   costReviewFromReply,
   costReviewMarkdown,
   deriveCostReview,
+  IGNORED_CITATION,
   validateCostReview,
   type CostReview,
   type DerivedCostReview,
@@ -327,6 +328,7 @@ async function evidenceContext(r: CostReviewRecord, v: CostReviewVersionRecord):
   return {
     projectId: r.project_id,
     projectSlug: String(project?.slug ?? ''),
+    cache: new Map<string, Promise<unknown>>(),
     runId: v.run_id ?? undefined,
     attachmentIds: kept.map((a) => String(a.id)),
     spec: parseJson<DerivedCostReview | null>(v.spec, null),
@@ -338,6 +340,11 @@ async function verifyVersion(r: CostReviewRecord, v: CostReviewVersionRecord, us
   const { spec, ...ctx } = await evidenceContext(r, v);
   const claims = (spec?.findings ?? []).map((f) => ({ id: f.id, text: `${f.title}. ${f.why}`, citations: citationsOf(f) }));
   const result = await verifyClaims(claims, { ...ctx, userId, previous: parseJson<Record<string, Verification> | undefined>(v.verification, undefined) });
+  for (const f of spec?.findings ?? []) {
+    const ignored = f.sources.filter((s): s is Extract<typeof s, { ref: string }> => 'ref' in s && s.ref.startsWith(IGNORED_CITATION));
+    const note = ignored.length ? `${ignored.length} citation${ignored.length > 1 ? 's' : ''} ignored: ${ignored.map((s) => s.ref.slice(IGNORED_CITATION.length)).join('; ')}` : '';
+    if (note && result[f.id] && !result[f.id].reason.includes(note)) result[f.id] = { ...result[f.id], reason: `${result[f.id].reason} (${note})` };
+  }
   await getCostReviewRepository().setVersionVerification(r.id, v.version, result);
   return result;
 }
@@ -614,7 +621,8 @@ export async function processCostReviewOutput(workflowId: string, runId: string,
     // The person who clicked generate pays for the check; a failure here must not undo the stored review.
     try {
       const stored = await getCostReviewRepository().getVersionByNumber(r.id, version);
-      if (stored && r.created_by) await verifyVersion(r, stored, r.created_by);
+      const clicked = String(wf.created_by ?? r.created_by ?? '');
+      if (stored && clicked) await verifyVersion(r, stored, clicked);
     } catch (e) { console.warn('[cost-reviews] verification failed:', e); }
   } catch (e) {
     const msg = e instanceof CostReviewError ? e.message : String((e as Error)?.message ?? e);
