@@ -109,7 +109,9 @@ async function resolveDoc(c: Extract<Citation, { kind: 'doc' }>, ctx: ResolveCon
   const file = path.join(config.dataDir, 'projects', ctx.projectSlug, 'docs', 'md', `${doc.id}.md`);
   if (!(await restoreFile(file))) return missing(`the text of ${c.doc} is not available`);
   const want = c.section.trim().toLowerCase();
-  const hit = splitPassages(doc.id, doc.name, fs.readFileSync(file, 'utf8')).filter((p) => p.heading.toLowerCase() === want);
+  let md: string;
+  try { md = fs.readFileSync(file, 'utf8'); } catch { return missing(`the text of ${c.doc} cannot be read`); }
+  const hit = splitPassages(doc.id, doc.name, md).filter((p) => p.heading.toLowerCase() === want);
   if (!hit.length) return missing(`${c.doc} has no section "${c.section}"`);
   return done(hit.map((p) => p.text).join('\n\n'), `doc:${doc.id}#${c.section}`);
 }
@@ -119,7 +121,9 @@ async function resolveAttachment(c: Extract<Citation, { kind: 'attachment' }>, c
     const a = await getAiAttachmentRepository().getByIdForProject(id, ctx.projectId);
     if (!a || a.original_name !== c.name) continue;
     if (!(await restoreFile(a.file_path))) return missing(`attachment ${c.name} is no longer stored`);
-    const got = slice(await convertToMarkdown(a.file_path, a.mime_type), c.lines);
+    let md: string;
+    try { md = await convertToMarkdown(a.file_path, a.mime_type); } catch { return missing(`attachment ${c.name} cannot be converted to text`); }
+    const got = slice(md, c.lines);
     if (got === null) return missing(`${c.name} has fewer than ${c.lines[0]} lines`);
     return done(got, `attachment:${a.id}:${c.lines[0]}-${c.lines[1]}`);
   }
@@ -135,7 +139,7 @@ async function resolveRun(c: Extract<Citation, { kind: 'run' }>, ctx: ResolveCon
     let p: { toolName?: string; toolInput?: unknown };
     try { p = JSON.parse(evs[i].payload); } catch { continue; }
     const cmd = commandOf(p.toolInput).trim();
-    if (!cmd || !cmd.includes(want)) continue;
+    if (cmd !== want) continue;
     for (let j = i + 1; j < evs.length; j++) {
       if (evs[j].type !== 'tool-end') continue;
       let e: { toolName?: string; output?: unknown };

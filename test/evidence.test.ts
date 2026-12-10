@@ -84,6 +84,12 @@ describe('evidence', () => {
     assert.ok(r.ok);
     assert.match(r.excerpt, /NAT is 40%/);
     assert.equal(r.ref, `doc:${id}#costs`);
+    const dirId = generateId();
+    await getKnowledgeRepository().createDoc({ id: dirId, project_id: projectId, name: 'bad.md', original_name: 'bad.md', mime_type: 'text/markdown', size_bytes: 1, status: 'ready', uploaded_by: null, created_at: now() });
+    fs.mkdirSync(path.join(dir, `${dirId}.md`)); // exists but cannot be read as a file
+    const unread = await resolveCitation({ kind: 'doc', doc: `bad-${dirId.slice(0, 6)}.md`, section: 'x' }, ctx);
+    assert.ok(!unread.ok);
+    assert.match(unread.reason, /source missing/);
     const none = await resolveCitation({ kind: 'doc', doc: `design-${id.slice(0, 6)}.md`, section: 'Nope' }, ctx);
     assert.ok(!none.ok);
     assert.match(none.reason, /source missing/);
@@ -97,6 +103,13 @@ describe('evidence', () => {
     const r = await resolveCitation({ kind: 'attachment', name: 'notes.md', lines: [2, 3] }, { ...ctx, attachmentIds: [id] });
     assert.ok(r.ok);
     assert.equal(r.excerpt, 'l2\nl3');
+    const badFile = path.join(dataDir, 'broken.pdf');
+    fs.writeFileSync(badFile, 'not a pdf');
+    const bid = generateId();
+    await getAiAttachmentRepository().create({ id: bid, project_id: projectId, filename: 'broken.pdf', original_name: 'broken.pdf', mime_type: 'application/pdf', size: 9, kind: 'document', file_path: badFile, parent_kind: null, parent_id: null, uploaded_by: null, created_at: now() });
+    const broken = await resolveCitation({ kind: 'attachment', name: 'broken.pdf', lines: [1, 1] }, { ...ctx, attachmentIds: [bid] });
+    assert.ok(!broken.ok);
+    assert.match(broken.reason, /source missing/);
     const no = await resolveCitation({ kind: 'attachment', name: 'other.md', lines: [1, 1] }, { ...ctx, attachmentIds: [id] });
     assert.ok(!no.ok);
   });
@@ -118,6 +131,9 @@ describe('evidence', () => {
     assert.match(r.excerpt, /bucket-a/);
     assert.doesNotMatch(r.excerpt, /wrong/);
     assert.equal(r.ref, `run:${runId}#${end.id}`);
+    const partial = await resolveCitation({ kind: 'run', command: 'aws s3' }, { ...ctx, runId });
+    assert.ok(!partial.ok);
+    assert.match(partial.reason, /source missing/);
     const none = await resolveCitation({ kind: 'run', command: 'aws ec2 describe-vpcs' }, { ...ctx, runId });
     assert.ok(!none.ok);
     assert.match(none.reason, /source missing/);
