@@ -20,6 +20,7 @@ import { now } from './util.ts';
 import { addRunLifecycleHook } from './agent/runner.ts';
 import { processReviewReport, triggerAutoPost, getPrCommentMode } from './review.ts';
 import { config } from './config.ts';
+import { turnsInProcessing } from './checklist-turns.ts';
 
 import { getLatestRunRow, getProjectRow, getWorkflowRow } from './project-access.ts';
 // ── Run-log entry ─────────────────────────────────────────────────────────────
@@ -288,8 +289,15 @@ const NO_REPORT_NOTE = "The reviewer's reply did not contain a readable findings
 
 // Register hook when this module is imported
 addRunLifecycleHook(async (workflowId, runId, event) => {
-  await handleReviewLifecycle(workflowId, runId, event);
-  await handleArtifactLifecycle(workflowId, event);
+  // Before any await: a lifecycle checklist turn counts as being processed from the moment it ends (settleGeneration).
+  if (event === 'done') turnsInProcessing.add(workflowId);
+  let handedOver = false;
+  try {
+    await handleReviewLifecycle(workflowId, runId, event);
+    handedOver = await handleArtifactLifecycle(workflowId, event);
+  } finally {
+    if (!handedOver) turnsInProcessing.delete(workflowId);
+  }
 });
 
 // ── Artifact lifecycle (diagrams / generated-docs / presentations) ────────────
@@ -315,8 +323,8 @@ async function failureReason(workflowId: string): Promise<string> {
 async function handleArtifactLifecycle(
   workflowId: string,
   event: 'start' | 'done' | 'failed' | 'cancelled',
-): Promise<void> {
-  if (event === 'start') return;
+): Promise<boolean> {
+  if (event === 'start') return false;
 
   const wf = await getWorkflowRow(workflowId);
   const workDir = wf ? String(wf.work_dir ?? '') : '';
@@ -326,7 +334,7 @@ async function handleArtifactLifecycle(
     const { isCaseRunWorkflow, finishCaseRun } = await import('./testing/case-runs.ts');
     if (await isCaseRunWorkflow(workflowId)) {
       await finishCaseRun(workflowId, workDir, event);
-      return;
+      return false;
     }
   } catch (e) { console.warn('[case-runs] could not close the run:', e instanceof Error ? e.message : e); }
 
@@ -372,7 +380,7 @@ async function handleArtifactLifecycle(
     if (checklistGen) {
       import('./checklist-generation.ts').then(async ({ processChecklistGeneration }) => {
         await processChecklistGeneration(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
-      }).catch(() => { /* best effort */ });
+      }).catch(() => { turnsInProcessing.delete(workflowId); });
     }
     if (pres) {
       import('./presentations.ts').then(async ({ processPresentationOutput }) => {
@@ -406,4 +414,6 @@ async function handleArtifactLifecycle(
       }
     } catch { /* best effort */ }
   }
+  /** Handed to processChecklistGeneration, which clears turnsInProcessing itself. */
+  return event === 'done' && checklistGen;
 }

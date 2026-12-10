@@ -14,9 +14,11 @@ import { getKnowledgeRepository } from '../server/repositories/knowledge.ts';
 import { getSessionsRepository } from '../server/repositories/sessions.ts';
 import { getInboxRepository } from '../server/repositories/inbox.ts';
 import { queuedDeps } from '../server/workflows/driver.ts';
+import { fireRunLifecycleHook } from '../server/agent/runner.ts';
+import { turnsInProcessing } from '../server/checklist-turns.ts';
 import { setAssistantGenerationForTest } from '../server/assistant/provider.ts';
 import { setVerifierModelForTest } from '../server/evidence-verify.ts';
-import { processChecklistGeneration, failChecklistGeneration, setChecklistRunStarterForTests } from '../server/checklist-generation.ts';
+import { processChecklistGeneration, failChecklistGeneration, readGeneration, setChecklistRunStarterForTests } from '../server/checklist-generation.ts';
 
 type J = Record<string, any>;
 
@@ -218,5 +220,27 @@ describe('agent-generated lifecycle checklist', () => {
     const saved = await fetchJson(baseUrl, url(), { cookie: admin, method: 'PUT', body: { ...doc, items: doc.items.map((i: J) => i.id === item.id ? { ...i, origin: { runId: 'forged', attachmentIds: [] } } : i) } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal((saved.body as J).checklist.items.find((i: J) => i.id === item.id).origin.runId, runId);
+  });
+
+  it('a GET after a run longer than 5 minutes ended, before its processing starts, does not close the generation', async () => {
+    const g = await start();
+    await turn(g, [row('Unproven WAF rules', { kind: 'security', owner: 'team' })]);
+    const repo = getSessionsRepository();
+    const old = new Date(Date.now() - 10 * 60_000).toISOString();
+    const runId = generateId();
+    await repo.createRun({ id: runId, workflow_id: g.workflowId, status: 'done', started_at: old, finished_at: now(), cost_usd: 0, input_tokens: 0, output_tokens: 0, created_at: now() });
+    await repo.updateWorkflow(g.workflowId, { status: 'done', last_turn_at: old, updated_at: old });
+    assert.equal((await checklist()).generation.finishedAt, undefined, 'idle is measured from the run end');
+    // The turn counts as being processed from the moment its done event fires, before any await.
+    fs.writeFileSync(path.join(g.workDir, 'checklist-rows.json'), JSON.stringify({ rows: [row('Unproven WAF rules', { kind: 'security', owner: 'team' })] }));
+    await repo.updateRun(runId, { finished_at: old });
+    fireRunLifecycleHook(g.workflowId, runId, 'done');
+    assert.ok(turnsInProcessing.has(g.workflowId));
+    for (let i = 0; i < 100 && turnsInProcessing.has(g.workflowId); i++) await new Promise((r) => setTimeout(r, 20));
+    // Read the stored state: a GET now would rightly close it out, since the stubbed next turn never runs.
+    const gen = readGeneration(projectId)!;
+    assert.equal(gen.error, undefined, 'not closed out as stopped');
+    assert.equal(gen.round, 2, 'the turn was processed: sent back again');
+    await failChecklistGeneration(g.workflowId, 'test done');
   });
 });

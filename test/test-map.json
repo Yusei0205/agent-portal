@@ -237,6 +237,7 @@
         "server/project-checklists.ts",
         "server/project-checklist-analysis.ts",
         "server/checklist-generation.ts",
+        "server/checklist-turns.ts",
         "server/repositories/project-checklists.ts",
         "server/repositories/project-checklists-dynamodb.ts",
         "web/src/pages/hub/ProjectChecklists.jsx",

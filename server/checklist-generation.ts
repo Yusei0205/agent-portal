@@ -21,6 +21,7 @@ import { validateAttachmentIds, stageAttachmentsToWorkDir, buildAttachmentPrompt
 import { createWorkDir } from './workflows/working-copies.ts';
 import { getSessionsRepository } from './repositories/sessions.ts';
 import { getProjectRow } from './project-access.ts';
+import { turnsInProcessing } from './checklist-turns.ts';
 import { createInboxItem } from './inbox.ts';
 import { parseCitation } from './evidence.ts';
 import type { Citation } from './evidence.ts';
@@ -38,8 +39,6 @@ const SEND_BACK_ROUNDS = 2;
 const SEND_BACK = new Set(['unsupported', 'partly', 'source missing', 'no citation']);
 /** A session that ended this long ago without closing its generation was cut off (for example by a restart). */
 const STALL_MS = 5 * 60_000;
-/** Generations whose turn this process is verifying right now. */
-const processing = new Set<string>();
 
 interface Generation {
   workflowId: string; round: number; attachmentIds: string[];
@@ -155,11 +154,14 @@ export async function startChecklistGeneration(project: { id: string; slug: stri
  */
 export async function settleGeneration(projectId: string): Promise<Generation | null> {
   const gen = readGeneration(projectId);
-  if (!gen || gen.finishedAt || processing.has(gen.workflowId)) return gen;
+  if (!gen || gen.finishedAt || turnsInProcessing.has(gen.workflowId)) return gen;
   const sessions = getSessionsRepository();
   const wf = await sessions.getWorkflowById(gen.workflowId);
   if (wf && (wf.status === 'pending' || wf.status === 'running' || await sessions.getActiveRun(gen.workflowId))) return gen;
-  if (wf && Date.now() - Date.parse(String(wf.last_turn_at || wf.updated_at)) < STALL_MS) return gen;
+  // Idle since the latest of the run's end and the session's last change (last_turn_at alone can be a turn's start).
+  const run = (await sessions.listRunsByWorkflow(gen.workflowId, 1))[0];
+  const last = Math.max(0, ...[wf?.updated_at, wf?.last_turn_at, run?.finished_at].map((t) => Date.parse(String(t ?? ''))).filter((t) => !Number.isNaN(t)));
+  if (wf && Date.now() - last < STALL_MS) return gen;
   await finish(projectId, gen, gen.held ?? [], 'The generation stopped before it finished. Generate again if rows are missing.');
   return readGeneration(projectId);
 }
@@ -238,14 +240,15 @@ async function finish(projectId: string, gen: Generation, rows: ChecklistItem[],
 
 /** A turn of the generation ended (review-lifecycle.ts): verify its rows, merge, send back or finish. */
 export async function processChecklistGeneration(workflowId: string, runId: string, workDir: string): Promise<void> {
-  const sessions = getSessionsRepository();
-  const wf = await sessions.getWorkflowById(workflowId);
-  if (!wf?.project_id) return;
-  const projectId = String(wf.project_id);
-  const gen = readGeneration(projectId);
-  if (!gen || gen.workflowId !== workflowId || gen.finishedAt) return;
-  processing.add(workflowId);
-  try { await processTurn(projectId, wf, gen, runId, workDir); } finally { processing.delete(workflowId); }
+  turnsInProcessing.add(workflowId);
+  try {
+    const wf = await getSessionsRepository().getWorkflowById(workflowId);
+    if (!wf?.project_id) return;
+    const projectId = String(wf.project_id);
+    const gen = readGeneration(projectId);
+    if (!gen || gen.workflowId !== workflowId || gen.finishedAt) return;
+    await processTurn(projectId, wf, gen, runId, workDir);
+  } finally { turnsInProcessing.delete(workflowId); }
 }
 
 async function processTurn(projectId: string, wf: { created_by?: unknown }, gen: Generation, runId: string, workDir: string): Promise<void> {
