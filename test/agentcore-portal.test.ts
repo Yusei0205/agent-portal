@@ -174,6 +174,24 @@ describe('Claude on AgentCore — harness parity', () => {
     assert.equal(spend.n, 1, 'spend is recorded in the budget');
   });
 
+  it('a session without AWS access asks the runner to remove its own AWS role (machine-role Bedrock); a project session does not', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    _setAgentCoreInvokerOverride(async function* (_arn, _sid, payload) {
+      sent.push(payload);
+      if (payload.noRunnerRole) yield { type: 'aws-role-removed' } as never;
+      yield { type: 'assistant-text', text: 'Done.' } as never;
+      yield { type: 'result', runId: payload.runId, stop_reason: 'end_turn', subtype: 'success', costUsd: 0, metrics: {} } as never;
+    });
+    const none = makeCtx(makeRun('claude-code'), { engine: 'claude-code', trusted: true });
+    none.ctx.run.runnerNoAwsRole = true;
+    assert.match(await runClaudeViaAgentCore(none.ctx, ARN), /Done/);
+    const project = makeCtx(makeRun('claude-code'), { engine: 'claude-code', trusted: true });
+    assert.match(await runClaudeViaAgentCore(project.ctx, ARN), /Done/);
+    assert.equal(sent[0].noRunnerRole, true);
+    assert.ok(!('noRunnerRole' in sent[1]), "a 'project' session's payload has no new field");
+    assert.ok(!none.events.some((e) => JSON.stringify(e.payload).includes('aws-role-removed')), 'the confirmation is not a run event');
+  });
+
   it('declines without asking when the request does not match its call, or the portal\'s guard refuses it', async () => {
     for (const request of [
       { toolName: 'Bash', input: { command: 'ls' }, inputHash: 'f'.repeat(64) },

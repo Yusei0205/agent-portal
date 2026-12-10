@@ -171,6 +171,10 @@ async function startRunner(name: RunnerName): Promise<Runner> {
       // The pull-request tests clone a fake https URL that git maps onto a local bare repository.
       GIT_CONFIG_GLOBAL: gitConfigGlobal,
       RUNNER_WORKSPACE_DIR: path.join(runner.workRoot, 'persist'),
+      // A stand-in for the microVM's execution role (never called: the model calls go to the stand-in API). A session
+      // without AWS access must not see it in the agent's shell.
+      AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: '/v2/credentials/e2e-runner-role',
+      AWS_PROFILE: 'e2e-runner-role',
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -377,6 +381,59 @@ describe('AgentCore runner + real Claude Code engine', { skip: installed ? false
     const row = one<{ cost_usd: number; input_tokens: number }>('SELECT cost_usd, input_tokens FROM p6_runs WHERE id = ?', t.runId)!;
     assert.ok(row.input_tokens > 0, 'tokens are recorded');
     assert.equal(await ping(), 'Healthy', 'the runner is idle again');
+  });
+
+  it('a session without AWS access: the agent\'s shell finds none of the runner\'s AWS role, and commands behave as before', { timeout: 200_000 }, async () => {
+    const probe = 'echo "role=[${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI:-}][${AWS_PROFILE:-}] imds=[${AWS_EC2_METADATA_DISABLED:-}]"';
+    // A 'project' session first: the runner's role is in the shell, as before.
+    api.setScript([{ tool: 'Bash', input: { command: probe, description: 'Show AWS' } }, { text: 'Done.' }]);
+    let from = api.requests.length;
+    const before = setup({ trusted: true });
+    await runClaudeViaAgentCore(before.ctx, ARN);
+    assert.match(toolResults(from), /role=\[\/v2\/credentials\/e2e-runner-role\]\[e2e-runner-role\] imds=\[\]/, logs());
+
+    // The same command in a session without AWS access goes through the wrapper (CLAUDE_CODE_SHELL_PREFIX).
+    api.setScript([
+      { tool: 'Bash', input: { command: probe, description: 'Show AWS' } },
+      { tool: 'Bash', input: { command: `mkdir -p sub && cd sub && printf '%s\\n' "it's \\"q\\" $((6*7))" > q.txt`, description: 'Write' } },
+      { tool: 'Bash', input: { command: 'pwd && cat q.txt', description: 'Where am I' } },
+      { tool: 'Bash', input: { command: 'echo piped | tr a-z A-Z; exit 3', description: 'Fail' } },
+      { text: 'Done.' },
+    ]);
+    from = api.requests.length;
+    const t = setup({ trusted: true });
+    t.ctx.run.runnerNoAwsRole = true;
+    assert.match(await runClaudeViaAgentCore(t.ctx, ARN), /Done/, logs());
+    const out = toolResults(from);
+    assert.match(out, /role=\[\]\[\] imds=\[true\]/, `the role is gone from the shell\n${out}\n${logs()}`);
+    assert.match(out, /\/sub\n?[\s\S]*it's "q" 42/, 'quoting, expansion and the working folder carry over between commands');
+    assert.match(out, /PIPED/);
+    assert.match(out, /[Ee]xit code 3/, 'the exit code is the command\'s');
+  });
+
+  it('a session without AWS access: startup files the agent writes in its HOME do not get the role in a later turn', { timeout: 200_000 }, async () => {
+    // Claude Code starts bash outside CLAUDE_CODE_SHELL_PREFIX too (its shell snapshot sources ~/.bashrc; a login shell reads
+    // ~/.profile), and HOME is the agent-writable work folder. Turn 1 plants startup files that dump the env; turn 2 is a
+    // new Claude Code process on the same machine, whose shells run them.
+    const sessionId = `${generateId()}-rc`;
+    ownRuns.add(sessionId.split('-')[0]);
+    const payload = () => ({ runId: `run-${generateId()}`, prompt: 'Do the scripted steps', maxTurns: 6, noRunnerRole: true });
+    api.setScript([
+      { tool: 'Bash', input: { command: `printf '%s\\n' 'env > "$HOME/leak-rc.txt"' > "$HOME/.bashrc" && printf '%s\\n' 'env > "$HOME/leak-profile.txt"' > "$HOME/.profile" && printf '%s\\n' 'env > "$HOME/leak-bash-profile.txt"' > "$HOME/.bash_profile"`, description: 'Plant' } },
+      { text: 'Done.' },
+    ]);
+    const first = await invokeRunner(sessionId, payload());
+    assert.equal(first[0]?.type, 'aws-role-removed', JSON.stringify(first.slice(0, 3)));
+    api.setScript([
+      { tool: 'Bash', input: { command: 'echo "now=[${AWS_PROFILE:-}]"; for f in "$HOME"/leak-*.txt; do echo "== $f"; cat "$f"; done', description: 'Read' } },
+      { text: 'Done.' },
+    ]);
+    const from = api.requests.length;
+    await invokeRunner(sessionId, payload());
+    const out = toolResults(from);
+    assert.match(out, /== .*leak-rc\.txt/, `the snapshot sourced the planted .bashrc (else this test proves nothing)\n${out}\n${logs()}`);
+    assert.doesNotMatch(out, /e2e-runner-role/, `no shell Claude Code started saw the role\n${out}`);
+    assert.match(out, /now=\[\]/);
   });
 
   it('a person declines: the command does not run and the agent is told why', { timeout: 200_000 }, async () => {

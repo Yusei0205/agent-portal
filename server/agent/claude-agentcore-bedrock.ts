@@ -230,6 +230,8 @@ export async function runClaudeViaAgentCore(ctx: RunContext, runtimeArn: string,
     ...(model ? { model } : {}),
     // The person's own AWS access for the model calls (never logged or echoed).
     ...(Object.keys(bedrockEnv).length ? { bedrockEnv } : {}),
+    // A session without AWS access: the runner keeps its role for Claude Code's model calls only (sent only then).
+    ...(run.runnerNoAwsRole ? { noRunnerRole: true } : {}),
     ...(budget != null && budget > 0 ? { maxBudgetUsd: Math.min(budget, 100) } : {}),
     ...(limit.minutes != null && limit.minutes > 0 ? { maxMinutes: Math.min(limit.minutes, 480) } : {}),
     policy: { trusted: run.trusted, rules: toPolicyRules(run.permissions.rules) },

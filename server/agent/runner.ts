@@ -47,7 +47,7 @@ import { runKiro } from './kiro.ts';
 import { runCodex } from './codex.ts';
 import { runCursor } from './cursor.ts';
 import { materialiseForRun, cleanupRunHome } from '../user-config.ts';
-import { projectAwsEnv } from '../project-aws.ts';
+import { runsOnAgentCore, awsEnvForWorkflow, forwardsProjectAwsKeys, dropsRunnerRole } from './cloud-engine.ts';
 import { collectInputFilesWithUrls } from './input-file-urls.ts';
 import { unpackInputZips } from './runner-files.ts';
 import { ensureAtlassianMcp, isAtlassianMcpUrl } from '../atlassian-mcp.ts';
@@ -578,14 +578,10 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     // or have errors emit a visible status event; the run continues without them.
     // Cloud runs (Kiro / Claude on AgentCore) execute in a separate runner that has no copy of the portal's
     // clones, so the runner clones the repositories itself, with short-lived access built here.
-    const runsOnAgentCore =
-      (agentRun.engine === 'kiro' && Boolean(process.env.PORTAL_KIRO_AGENTCORE_RUNTIME_ARN))
-      || (agentRun.engine === 'claude-code' && Boolean(process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN))
-      || (agentRun.engine === 'codex' && Boolean(process.env.PORTAL_CODEX_AGENTCORE_RUNTIME_ARN))
-      || (agentRun.engine === 'cursor' && Boolean(process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN));
+    const onAgentCore = runsOnAgentCore(agentRun.engine);
     let availableRepoNames: string[] = [];
     let jiraUnavailable = false;
-    if (runsOnAgentCore) {
+    if (onAgentCore) {
       const specs = await buildRunnerRepos(
         agentRun.repoIds,
         agentRun.projectId,
@@ -632,7 +628,12 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
         }
         if (guide?.missing.length) emitRunEvent(runId, agentRun.projectId, workflowId, 'status', { text: `Test account${guide.missing.length === 1 ? '' : 's'} not found in the project (removed since the guide was set up): ${guide.missing.join(', ')}` });
       }
-      agentRun.runnerAwsEnv = (await projectAwsEnv(agentRun.projectId).catch((e) => { console.warn('[runner] AWS account skipped:', e); return null; })) ?? undefined;
+      // Only the runners that pass the keys to the agent get them, so the briefing never promises an account the agent cannot use.
+      agentRun.runnerAwsEnv = forwardsProjectAwsKeys(agentRun.engine)
+        ? (await awsEnvForWorkflow(workflow).catch((e) => { console.warn('[runner] AWS account skipped:', e); return null; })) ?? undefined
+        : undefined;
+      // A session without AWS access must not act as the runner's own AWS role either (the runner removes it).
+      agentRun.runnerNoAwsRole = dropsRunnerRole(agentRun.engine, workflow) || undefined;
       if (specs.length > 0) {
         agentRun.runnerRepos = specs;
         availableRepoNames = specs.map((s) => s.name);
@@ -683,7 +684,7 @@ ${portalToolsBriefing({
       project: Boolean(agentRun.projectId),
       integrations: [...(agentRun.runnerMcpServers ?? []), ...(agentRun.localPortalData ? [agentRun.localPortalData] : [])]
         .map((s) => ({ name: s.name, url: s.url })),
-      browser: runsOnAgentCore && process.env.PORTAL_AGENTCORE_BROWSER === '1',
+      browser: onAgentCore && process.env.PORTAL_AGENTCORE_BROWSER === '1',
       jiraUnavailable,
       awsAccount: Boolean(agentRun.runnerAwsEnv && Object.keys(agentRun.runnerAwsEnv).length),
     })}`;
@@ -729,7 +730,7 @@ ${portalToolsBriefing({
         // Unknown engine: fail with a clear error (requirement D-12 — no silent fallback)
         throw new Error(`Unknown engine "${agentRun.engine}". Set the workflow engine to claude-code, kiro, codex, cursor, or demo.`);
       }
-      if (!runsOnAgentCore && agentRun.runnerChecks?.length) {
+      if (!onAgentCore && agentRun.runnerChecks?.length) {
         const check = await runCheckSteps(agentRun.runnerChecks, workDir, ctrl.signal);
         runContext.emit('check-result', check);
         if (ctrl.signal.aborted) throw new DOMException('Run cancelled', 'AbortError');

@@ -288,6 +288,7 @@
         "server/repositories/vault-files-dynamodb.ts",
         "web/src/lib/session-title.js",
         "server/agent/host-limit.ts",
+        "server/agent/cloud-engine.ts",
         "web/src/pages/sessions/SessionList.jsx",
         "web/src/pages/sessions/SessionLive.jsx",
         "web/src/pages/sessions/SessionsShell.jsx",
@@ -345,6 +346,7 @@
         "test/web-chat-attach-drop-paste.test.ts",
         "test/web-pull-request-card.test.ts",
         "test/sessions-repo.test.ts",
+        "test/session-aws-access.test.ts",
         "test/engine-switch.test.ts",
         "test/approval-state.test.ts",
         "test/session-composer-layout.test.ts",
@@ -657,6 +659,35 @@
         "create"
       ],
       "note": "Section 5 (Create) imports a blueprint and walks the viewer's tabs."
+    },
+    "cost-reviews": {
+      "description": "Cost & architecture reviews: an agent reviews a solution's AWS architecture and running cost as a structured spec (components with cost ranges, connections, assumptions, findings); the server validates it and derives totals and statuses",
+      "sources": [
+        "server/cost-review-spec.ts",
+        "server/cost-reviews.ts",
+        "server/repositories/cost-reviews-data.ts",
+        "server/repositories/cost-reviews-data-sqlite.ts",
+        "server/repositories/cost-reviews-data-dynamodb.ts",
+        "web/src/pages/CostReviews.jsx",
+        "web/src/components/CostReviewViewer.jsx",
+        "web/src/components/CostReviewCanvas.jsx",
+        "web/src/components/CostReviewPanel.jsx",
+        "web/src/components/costReviewSteps.js",
+        "web/src/components/costReviewLayout.js",
+        "web/src/components/costReviewFormat.js",
+        "web/src/components/costReviewAws.js",
+        "web/src/styles/cost-review.css",
+        "test/fixtures/cost-review-sample.json"
+      ],
+      "tests": [
+        "test/cost-review-spec.test.ts",
+        "test/cost-reviews.test.ts",
+        "test/cost-review-viewer.test.ts"
+      ],
+      "smokeIds": [
+        "create"
+      ],
+      "note": "Section 5 (Create) imports test/fixtures/cost-review-sample.json, steps to the cost finding and opens a tile."
     },
     "code-map": {
       "description": "Code map — graphify code graph of each repository: runner build and upload, search, neighbourhood view",
@@ -1571,6 +1602,26 @@
         "test/aws-env.test.ts"
       ],
       "smokeIds": []
+    },
+    "runner-aws-role": {
+      "description": "A session without AWS access cannot act as the cloud runner's own AWS role: the noRunnerRole field, the runners' env, agent-runner's shell wrapper and the portal's check of the runner's confirmation",
+      "sources": [
+        "server/agent/env-scrub.ts",
+        "server/agent/cloud-engine.ts",
+        "server/agent/kiro-agentcore.ts",
+        "server/agent/claude-agentcore.ts",
+        "agent-runner/src/no-aws-role-shell.sh",
+        "agent-runner/src/no-aws-role/bash",
+        "agent-runner/src/run.ts",
+        "agent-runner/src/validate.ts",
+        "kiro-runner/src/run.ts",
+        "kiro-runner/src/validate.ts"
+      ],
+      "tests": [
+        "test/runner-aws-role.test.ts"
+      ],
+      "smokeIds": [],
+      "note": "test/engine/agentcore-runner-engine.test.ts (npm run test:engine) runs the wrapper under the real Claude Code engine."
     },
     "background-jobs": {
       "description": "Background jobs: local setImmediate, Lambda self-invoke, inline fallback, and dispatch from /internal/events.",

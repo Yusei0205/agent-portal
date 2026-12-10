@@ -56,6 +56,7 @@ function toWorkflow(row: Row): WorkflowRecord {
     last_turn_at: row.last_turn_at != null ? String(row.last_turn_at) : null,
     credential_id: row.credential_id != null ? String(row.credential_id) : null,
     model: String(row.model ?? ''),
+    aws_access: row.aws_access === 'none' ? 'none' : 'project',
     engine_session_id: row.engine_session_id != null ? String(row.engine_session_id) : null,
     engine_session_engine: row.engine_session_engine != null ? String(row.engine_session_engine) : null,
     created_by: row.created_by != null ? String(row.created_by) : null,
@@ -263,6 +264,7 @@ export class SqliteSessionsRepository implements SessionsRepository {
       max_iterations: input.max_iterations,
       credential_id: input.credential_id,
       model: input.model,
+      aws_access: input.aws_access ?? 'project',
       jira_key: input.jira_key ?? '',
       jira_summary: input.jira_summary ?? '',
       jira_url: input.jira_url ?? '',
@@ -797,6 +799,9 @@ export class SqliteSessionsRepository implements SessionsRepository {
   ): Promise<WorkflowRecord> {
     const { parentId, userId, maxRunningPerParent, maxRunningPerUser } = opts;
     tx(() => {
+      // A child never has more AWS access than its parent: it takes the parent's setting.
+      const parentAws = one<{ aws_access: string | null }>('SELECT aws_access FROM p6_workflows WHERE id = ?', parentId);
+      const awsAccess = parentAws ? (parentAws.aws_access === 'none' ? 'none' : 'project') : (input.aws_access ?? 'project');
       if (maxRunningPerParent > 0) {
         const pc = one<{ n: number }>(
           "SELECT COUNT(*) AS n FROM p6_workflows WHERE parent_id = ? AND status IN ('running','pending')",
@@ -840,6 +845,7 @@ export class SqliteSessionsRepository implements SessionsRepository {
         max_iterations: input.max_iterations,
         credential_id: input.credential_id,
         model: input.model,
+        aws_access: awsAccess,
         jira_key: input.jira_key ?? '',
         jira_summary: input.jira_summary ?? '',
         jira_url: input.jira_url ?? '',

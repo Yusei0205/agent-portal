@@ -99,6 +99,11 @@ export interface InvocationPayload {
   awsEnv?: Record<string, string>;
   /** AWS_* variables for the Bedrock model calls: the person's own AWS access instead of the runtime's role. NEVER log. */
   bedrockEnv?: Record<string, string>;
+  /**
+   * true = the session runs without AWS access (aws_access 'none'): the agent's shells start without this runner's own
+   * AWS role variables (see claudeRunnerAwsEnv in shared/agent/env-scrub.ts). An image from before this field rejects it.
+   */
+  noRunnerRole?: boolean;
   /** Staged files to write into the work folder first (checked again by shared/runner-files.ts). */
   inputFiles?: unknown[];
   /** Presigned S3 URLs for saving / restoring the workspace (checked by shared/runner-snapshot.ts). */
@@ -155,7 +160,7 @@ const MAX_SKILL_LIBRARY_CHARS = 600_000;
 const MAX_REPO_URL_LENGTH = 1_024;
 const MAX_RUN_ID_LENGTH = 256;
 const KNOWN_FIELDS = new Set([
-  'mode', 'runId', 'prompt', 'model', 'maxTurns', 'maxBudgetUsd', 'effort', 'maxMinutes', 'repo', 'repos', 'mcpServers', 'awsEnv', 'bedrockEnv', 'inputFiles', 'checks', 'snapshot', 'prepareOnly', 'finalizeCheck', 'checkedReport', 'portal', 'auth', 'trustTools', 'browser', 'browserAccounts', 'browserHosts', 'browserManualSignIn', 'browserKeepOpen', 'browserResumeSession', 'policy', 'approvals',
+  'mode', 'runId', 'prompt', 'model', 'maxTurns', 'maxBudgetUsd', 'effort', 'maxMinutes', 'repo', 'repos', 'mcpServers', 'awsEnv', 'bedrockEnv', 'noRunnerRole', 'inputFiles', 'checks', 'snapshot', 'prepareOnly', 'finalizeCheck', 'checkedReport', 'portal', 'auth', 'trustTools', 'browser', 'browserAccounts', 'browserHosts', 'browserManualSignIn', 'browserKeepOpen', 'browserResumeSession', 'policy', 'approvals',
   'agents', 'agent', 'delegation', 'skillLibrary',
 ]);
 const AWS_ENV_KEYS = new Set(['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_REGION', 'AWS_DEFAULT_REGION']);
@@ -232,6 +237,9 @@ export function validatePayload(raw: unknown): ValidationResult {
   }
   if (obj.checkedReport !== undefined && typeof obj.checkedReport !== 'boolean') {
     return err('"checkedReport" must be a boolean');
+  }
+  if (obj.noRunnerRole !== undefined && typeof obj.noRunnerRole !== 'boolean') {
+    return err('"noRunnerRole" must be a boolean');
   }
   if (obj.prepareOnly === true && obj.prompt === undefined) {
     obj.prompt = 'prepare';
@@ -438,6 +446,7 @@ export function validatePayload(raw: unknown): ValidationResult {
       ...(Array.isArray(obj.mcpServers) ? { mcpServers: obj.mcpServers as unknown[] } : {}),
       ...(cleanAwsEnv(obj.awsEnv) ? { awsEnv: cleanAwsEnv(obj.awsEnv) } : {}),
       ...(cleanAwsEnv(obj.bedrockEnv) ? { bedrockEnv: cleanAwsEnv(obj.bedrockEnv) } : {}),
+      ...(obj.noRunnerRole === true ? { noRunnerRole: true } : {}),
       ...(Array.isArray(obj.inputFiles) && obj.inputFiles.length <= 30 ? { inputFiles: obj.inputFiles as unknown[] } : {}),
       ...(obj.snapshot ? { snapshot: obj.snapshot } : {}),
       ...(obj.prepareOnly === true ? { prepareOnly: true } : {}),

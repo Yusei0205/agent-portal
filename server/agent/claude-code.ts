@@ -187,6 +187,7 @@ ${REVIEW_SYSTEM_APPEND}`;
     repos: run.runnerRepos,
     mcpServers: run.runnerMcpServers,
     awsEnv: run.runnerAwsEnv,
+    noRunnerRole: run.runnerNoAwsRole,
     inputFiles: run.runnerInputFiles,
     browserAccounts: run.runnerBrowserAccounts,
     browserHosts: run.runnerBrowserHosts,

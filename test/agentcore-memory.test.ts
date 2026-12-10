@@ -18,6 +18,55 @@ describe('redactSecrets', () => {
     assert.ok(!/AKIA|ghp_|hunter2|abcdefghijklmnopqrstuvwx/.test(out), out);
     assert.match(out, /run npm test/);
   });
+  test('masks secret names that carry a prefix, in plain and JSON form', () => {
+    const out = redactSecrets([
+      'aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+      'db_password: hunter3',
+      'x_api_key=abc123xyz',
+      'AWS_SESSION_TOKEN=FwoGZXIvYXdzEXAMPLE',
+      'client-secret: s3cr3t',
+      '{"aws_secret_access_key": "jsonsecret"}',
+    ].join('\n'));
+    assert.ok(!/wJalrXUtnFEMI|hunter3|abc123xyz|FwoGZXIvYXdzEXAMPLE|s3cr3t|jsonsecret/.test(out), out);
+    assert.match(out, /aws_secret_access_key = \[removed\]/);
+    assert.match(out, /db_password: \[removed\]/);
+  });
+  test('masks the AWS CLI\'s own credential output (camel-case names) and secret_key / private_key names', () => {
+    const sts = JSON.stringify({ Credentials: {
+      AccessKeyId: 'ASIAIOSFODNN7EXAMPLE',
+      SecretAccessKey: 'wJalrXUtnFEMIK7MDENGbPxRfiCYzEXAMPLEKEY1',
+      SessionToken: 'IQoJb3JpZ2luX2VjEXAMPLEsessiontokenvalue',
+      Expiration: '2026-12-09T12:00:00Z',
+    } }, null, 2);
+    const out = redactSecrets([
+      sts,
+      '"SecretKey": "camelsecretkey1"',
+      '"PrivateKey": "camelprivatekey1"',
+      'aws_secret_key=plainsecretkey1',
+      'SECRET_KEY=upperSecretKey1',
+      'private_key: plainprivatekey1',
+    ].join('\n'));
+    assert.ok(!/ASIAIOSFODNN7EXAMPLE|wJalrXUtnFEMI|IQoJb3JpZ2luX2Vj|camelsecretkey1|camelprivatekey1|plainsecretkey1|upperSecretKey1|plainprivatekey1/.test(out), out);
+    assert.match(out, /"SecretAccessKey": \[removed\]/);
+    assert.match(out, /"SessionToken": \[removed\]/);
+    assert.match(out, /aws_secret_key=\[removed\]/);
+    assert.match(out, /SECRET_KEY=\[removed\]/);
+    assert.match(out, /private_key: \[removed\]/);
+    assert.match(out, /"Expiration": "2026-12-09T12:00:00Z"/, 'other fields stay');
+  });
+  test('stays fast on long text that keeps almost matching a secret name', () => {
+    for (const unit of ['a_', 'a-', 'aB', 'secret', 'Secret_', 'x-token-']) {
+      const text = unit.repeat(Math.ceil(200_000 / unit.length));
+      const t0 = performance.now();
+      redactSecrets(text);
+      const ms = performance.now() - t0;
+      assert.ok(ms < 1000, `${JSON.stringify(unit)} repeated took ${Math.round(ms)} ms`);
+    }
+  });
+  test('leaves words that only look like secret names', () => {
+    const text = 'max_tokens: 4096, tokens: 120, token_count: 7, secretary: Ann, passwords_reset: 3, "maxTokens": 4096, "inputTokens": 12, "secretKeys": 2';
+    assert.equal(redactSecrets(text), text);
+  });
   test('masks a private key block', () => {
     assert.ok(!/MIIE/.test(redactSecrets('-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----')));
   });

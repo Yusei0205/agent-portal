@@ -59,7 +59,11 @@ export function redactSecrets(text: string): string {
     .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, '[token removed]')
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[jwt removed]')
     .replace(/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{16,}/gi, '$1 [token removed]')
-    .replace(/\b((?:password|passwd|secret|token|api[_-]?key|access[_-]?key)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1[removed]');
+    // The name may carry a prefix joined by "_" or "-" (aws_secret_access_key, db_password, x_api_key) or run into it
+    // (the AWS CLI's SecretAccessKey and SessionToken), but must end in the secret word, so max_tokens, maxTokens or
+    // token_count stay. The prefixes are bounded so long text stays fast. An optional quote after the name covers JSON
+    // ("password": "…"). An AccessKeyId value is an AKIA/ASIA key, masked above.
+    .replace(/\b((?:[A-Za-z0-9]{1,40}[_-]){0,6}[A-Za-z0-9]{0,40}?(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|(?:secret|private)[_-]?key)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1[removed]');
 }
 
 // ── AgentCore client ──────────────────────────────────────────────────────────

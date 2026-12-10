@@ -490,7 +490,27 @@ async function* invokeAgentCoreReal(
 }
 
 /**
+ * A session without AWS access (payload `noRunnerRole`) was sent to a runner image that does not apply the removal of
+ * its own AWS role variables from the agent's environment: an image from before the field. agent-runner rejects the
+ * unknown field; kiro-runner ignores unknown fields, so the portal stops the run when the runner's first event is not
+ * `aws-role-removed`. That event is a compatibility signal (the image knows the field), not proof that the role is
+ * unreachable from the agent (FR-COST-2 lists what still is).
+ */
+export class RunnerRoleNotRemovedError extends Error {
+  constructor(runner: 'Claude' | 'Kiro') {
+    super(`This session runs without AWS access, but the cloud ${runner} runner did not confirm that it removes its own AWS role `
+      + `from the agent's environment (its image is older than the portal). The run was stopped. Rebuild and deploy the ${runner} `
+      + 'runner image, or start the session with the project\'s AWS access.');
+    this.name = 'RunnerRoleNotRemovedError';
+  }
+}
+
+/**
  * Entry point for AgentCore invocations — uses the real HTTP path or a test override.
+ *
+ * With `noRunnerRole: true` in the payload the runner's first event must be `aws-role-removed` (swallowed here): any
+ * other first event (an `error` is passed on as it is) stops the invocation with RunnerRoleNotRemovedError, and so does
+ * an agent-runner that rejects the field. That request is never retried without the field: it fails closed.
  */
 export async function* invokeAgentCore(
   runtimeArn: string,
@@ -499,12 +519,26 @@ export async function* invokeAgentCore(
   signal?: AbortSignal,
 ): AsyncGenerator<AgentCoreSSEEvent | AgentCoreLoginResultEvent> {
   const invoker = _invokerOverride ?? invokeAgentCoreReal;
+  const dropsRole = payload.noRunnerRole === true;
+  const runner = payload.mode === 'kiro-run' ? 'Kiro' : 'Claude';
   // The runner answers 409 while the session's machine is still busy (a repository preparation or a workspace save from
   // the previous message). That is momentary: wait and ask again, as long as nothing has been delivered yet.
   for (let attempt = 0; ; attempt++) {
     let delivered = false;
+    // Hangs up on a runner image that did not confirm it applies the removal (the runner stops a run whose caller hung up).
+    const hangUp = dropsRole ? new AbortController() : null;
+    const callSignal = hangUp ? (signal ? AbortSignal.any([signal, hangUp.signal]) : hangUp.signal) : signal;
     try {
-      for await (const ev of invoker(runtimeArn, sessionId, payload, signal)) {
+      for await (const ev of invoker(runtimeArn, sessionId, payload, callSignal)) {
+        if (dropsRole && !delivered) {
+          delivered = true;
+          const type = (ev as { type?: string }).type;
+          if (type === 'aws-role-removed') continue;
+          if (type !== 'error') {
+            hangUp!.abort();
+            throw new RunnerRoleNotRemovedError(runner);
+          }
+        }
         delivered = true;
         // A repository's code graph goes to the portal's Code map, not to whoever is reading the run.
         if ((ev as { type?: string }).type === 'code-graph') { await (await import('../code-map.ts')).takeRunnerEvent(payload, ev); continue; }
@@ -512,7 +546,9 @@ export async function* invokeAgentCore(
       }
       return;
     } catch (e) {
+      if (e instanceof RunnerRoleNotRemovedError) throw e;
       const msg = e instanceof Error ? e.message : String(e);
+      if (!delivered && dropsRole && /Unknown field: \\?"noRunnerRole\\?"/.test(msg)) throw new RunnerRoleNotRemovedError(runner);
       // A runner image from before a newer, optional field (e.g. the lead agent) rejects it: ask again without it,
       // so the run still works (without that feature) until the image is rebuilt.
       const unknown = /Unknown field: \\?"(agent)\\?"/.exec(msg)?.[1];
@@ -683,6 +719,8 @@ export interface AgentCoreRunOpts {
   mcpServers?: import('./runner-mcp.ts').McpServerSpec[];
   /** The project's AWS account as AWS_* variables for the agent's shell. */
   awsEnv?: Record<string, string>;
+  /** The session has no AWS access: the runner takes its own AWS role away from kiro-cli (sent only then). */
+  noRunnerRole?: boolean;
   /** Staged files (attachments, project documents) the runner writes into the work folder first. */
   inputFiles?: import('./runner-files.ts').InputFile[];
   /** A user guide run's test accounts for the browser's sign_in tool (the runner types them; the model never sees them) and the hosts they may be typed on. */
@@ -790,6 +828,7 @@ export async function runKiroViaAgentCore(
       ...(opts.repos?.length ? { repos: opts.repos } : {}),
       ...(opts.mcpServers?.length ? { mcpServers: opts.mcpServers } : {}),
       ...(opts.awsEnv && Object.keys(opts.awsEnv).length ? { awsEnv: opts.awsEnv } : {}),
+      ...(opts.noRunnerRole ? { noRunnerRole: true } : {}),
       ...(opts.inputFiles?.length ? { inputFiles: opts.inputFiles } : {}),
       ...(opts.checks?.length ? { checks: opts.checks } : {}),
       ...(opts.model ? { model: opts.model } : {}),

@@ -237,8 +237,22 @@ The same metrics are written as a structured JSON line to stdout (CloudWatch).
 - **scrubEnvForShell** removes `*_KEY`, `*_TOKEN`, `*_SECRET` vars from the SDK env.
   In AgentCore production the execution role uses `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`
   (not in the denylist), so the credential chain works.  In local testing, explicit
-  `AWS_*` creds are re-injected for Bedrock auth; true shell-level isolation without
-  them requires a shell wrapper — open question for part 2.
+  `AWS_*` creds are re-injected for Bedrock auth.
+- **Sessions without AWS access** (`noRunnerRole` in the payload, the session's
+  `aws_access` `none`): the runner's own role is removed from the agent's environment.
+  With an Anthropic credential or the person's own Bedrock access (`bedrockEnv`) the
+  role's variables are taken out of the SDK env. On the machine-role Bedrock path Claude
+  Code keeps the role for its model calls. In every case every shell Claude Code starts
+  (snapshot, env probe, Bash) is `dist/no-aws-role/bash` (`CLAUDE_CODE_SHELL`: it unsets
+  every AWS credential variable, sets `AWS_EC2_METADATA_DISABLED=true` and `exec`s
+  `/bin/bash "$@"`), and each Bash command and stdio MCP server also goes through
+  `dist/no-aws-role-shell.sh` (`CLAUDE_CODE_SHELL_PREFIX`: one argument, the command
+  string, run with `/bin/bash -c`). Both are root-owned in the image. The runner's first
+  event is then `aws-role-removed`, which only says this image applies the removal;
+  without the wrappers the run does not start. The in-process browser tools keep the role.
+  **Not a security boundary** (accepted by the owner, see FR-COST-2): the role is still in
+  the runner's and Claude Code's environment, readable with one command from
+  `/proc/$PPID/environ`, and the metadata fallback can be turned back on by the agent.
 
 ---
 

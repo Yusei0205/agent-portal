@@ -59,6 +59,8 @@ export interface WorkflowRecord {
   last_turn_at: string | null;
   credential_id: string | null;
   model: string;
+  /** Whether the session's cloud runs get the project's AWS keys. Missing reads as 'project'. */
+  aws_access?: 'project' | 'none';
   engine_session_id: string | null;
   engine_session_engine: string | null;
   created_by: string | null;
@@ -167,6 +169,7 @@ export interface CreateWorkflowInput {
   max_iterations: number;
   credential_id: string | null;
   model: string;
+  aws_access?: 'project' | 'none';
   jira_key?: string;
   jira_summary?: string;
   jira_url?: string;

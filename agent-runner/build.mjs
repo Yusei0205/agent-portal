@@ -94,4 +94,12 @@ await esbuild.build({
   logLevel: 'info',
 });
 
+// The shell wrapper for a session without AWS access (CLAUDE_CODE_SHELL_PREFIX, see run.ts NO_AWS_ROLE_SHELL).
+fs.copyFileSync(path.join(root, 'src', 'no-aws-role-shell.sh'), path.join(distDir, 'no-aws-role-shell.sh'));
+fs.chmodSync(path.join(distDir, 'no-aws-role-shell.sh'), 0o755);
+// Claude Code's shell for such a session (CLAUDE_CODE_SHELL: its path must contain "bash").
+fs.mkdirSync(path.join(distDir, 'no-aws-role'));
+fs.copyFileSync(path.join(root, 'src', 'no-aws-role', 'bash'), path.join(distDir, 'no-aws-role', 'bash'));
+fs.chmodSync(path.join(distDir, 'no-aws-role', 'bash'), 0o755);
+
 console.log('agent-runner build complete → dist/index.mjs, dist/mcp-proxy.mjs');

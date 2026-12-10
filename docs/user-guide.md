@@ -780,6 +780,7 @@ The page lists all available MCP tools grouped by the scope required to call the
 | **Documents** | Generate written documents using AI. |
 | **Decks** | Generate presentation slide decks. |
 | **Blueprints** | Have an agent explain a system, or design one, with diagrams, flows, before/after and tasks. |
+| **Cost review** | Have an agent price a solution's AWS architecture and find savings and improvements. |
 
 #### Blueprints
 
@@ -797,6 +798,30 @@ flows step by step, before/after comparisons, a task breakdown, decisions and op
    engineers' detail and the files each part comes from.
 4. **↻** writes a new version from the same repositories and brief; every version is kept, and the download button saves it as
    `blueprint.json`. **Import** adds a `blueprint.json` an agent wrote in any session.
+
+#### Cost & architecture review
+
+A cost review lists a solution's AWS components with an estimated monthly cost range each, the assumptions behind the numbers, and
+findings that cut cost or improve reliability, security, performance and operations. The numbers are estimates, not a quote.
+
+1. In **Create** › **Cost review** press **New cost review**. Tick the repositories and Knowledge documents to read, attach files if
+   you like, and describe the expected workload (free text and optional numbers such as users and requests per day). At least one
+   source is needed; workload text counts as one. Numbers you leave blank are assumed by the agent and marked as assumed.
+2. Choose the AWS region. **Use the project's AWS account (read-only)** lets the agent list what is deployed; it needs a default AWS
+   account on the project and a Claude or Kiro sign-in that runs in the cloud (the box follows the sign-in you pick at the bottom of
+   the form; Codex and Cursor do not get the account's keys), and it can never change anything. **Try Cost Explorer** (about USD
+   0.01 per call, billed to that account) adds real spend for the last three months.
+3. Press **Create review**. A link to the session shows while the agent writes; the review appears when it is ready.
+4. The review opens on its map. The strip at the top gives the monthly total, the findings, the possible saving, the assumed
+   values and the data sources. Step through it with the step list or the keyboard: **→** and **←** move a step (overview, each
+   layer, each finding from the biggest saving, a recap), **R** replays the animation and **Space** pauses it. Click a tile to see
+   that component's configuration, cost and sources. **Cost heat** tints every tile by its cost; **Findings only** dims the tiles no
+   finding names. If your system asks for reduced motion, the map does not animate.
+5. Pick a version in the dropdown in the header, download it as **JSON**, **Markdown** or **Word**, press **Re-run** to write a new
+   version from the same sources (attached files that are no longer kept are skipped, and the form says so), or press **Correct
+   and re-run**: the form opens with the inputs filled in and the assumed values added to the workload text as `label: value` lines
+   for you to correct. The list of reviews, the inputs and the assumptions are folded behind **Reviews & inputs** so the map gets
+   the full width. **Import** adds a `cost-review.json` an agent wrote in any session.
 
 ### Generating documentation or knowledge from your repositories
 

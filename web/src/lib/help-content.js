@@ -512,7 +512,7 @@ export const HELP_TOPICS = [
     title: 'Create',
     icon: 'sparkles',
     page: { tab: 'create', project: true },
-    summary: 'Generate architecture diagrams, Word documents and slide decks from your repositories and knowledge.',
+    summary: 'Generate architecture diagrams, Word documents and slide decks from your repositories and knowledge, and review a solution\'s AWS cost.',
     sections: [
       {
         heading: 'Tabs',
@@ -520,6 +520,7 @@ export const HELP_TOPICS = [
           ['Diagrams', 'Architecture diagrams drawn by an agent from your repositories. View, edit, redraw and download.'],
           ['Documents', 'AI-generated Word documents from your repositories and knowledge.'],
           ['Decks', 'AI-generated PowerPoint decks from your project content.'],
+          ['Cost review', 'An agent prices a solution\'s AWS architecture as monthly ranges, lists its assumptions and finds savings and design improvements. Estimates, not a quote. Download as JSON, Markdown or Word.'],
         ],
       },
       {

@@ -549,6 +549,8 @@ export function registerWorkflowRoutes(): void {
       jira_key: (w as unknown as Row).jira_key ? String((w as unknown as Row).jira_key) : '',
       jira_summary: (w as unknown as Row).jira_summary ? String((w as unknown as Row).jira_summary) : '',
       jira_url: (w as unknown as Row).jira_url ? String((w as unknown as Row).jira_url) : '',
+      // A session started without the project's AWS keys stays without them when copied.
+      aws_access: w.aws_access === 'none' ? 'none' : 'project',
       created_by: req.user!.id,
       created_at: ts,
       updated_at: ts,

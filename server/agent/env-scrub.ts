@@ -105,3 +105,144 @@ export function shouldScrubSdkEnv(): boolean {
   if (v === '0') return false;
   return process.platform === 'win32';
 }
+
+// ── The cloud runner's own AWS role ───────────────────────────────────────────
+
+/**
+ * Every variable through which an AWS SDK or the AWS CLI finds an identity: keys, the runner's own role (its container
+ * credentials endpoint), a web identity, a profile or a credentials file. A session started without AWS access
+ * (aws_access 'none') must not act as the cloud runner's execution role, so the runners take these out of the agent's
+ * environment (removeRunnerRole) and agent-runner's shell wrappers (agent-runner/src/no-aws-role-shell.sh and
+ * agent-runner/src/no-aws-role/bash) unset the same list; a test keeps them equal.
+ */
+export const RUNNER_ROLE_VARS: readonly string[] = [
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'AWS_SECURITY_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+  'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+  'AWS_CONTAINER_AUTHORIZATION_TOKEN',
+  'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
+  'AWS_WEB_IDENTITY_TOKEN_FILE',
+  'AWS_ROLE_ARN',
+  'AWS_ROLE_SESSION_NAME',
+  'AWS_PROFILE',
+  'AWS_DEFAULT_PROFILE',
+  'AWS_CONFIG_FILE',
+  'AWS_SHARED_CREDENTIALS_FILE',
+];
+
+/**
+ * Takes every RUNNER_ROLE_VARS variable out of `env` (in place) and turns off the instance metadata fallback
+ * (AWS_EC2_METADATA_DISABLED=true), so an AWS SDK or CLI started with it finds no credentials. Returns `env`.
+ */
+export function removeRunnerRole(env: Record<string, string>): Record<string, string> {
+  for (const k of RUNNER_ROLE_VARS) delete env[k];
+  env.AWS_EC2_METADATA_DISABLED = 'true';
+  return env;
+}
+
+/** What the AWS part of the Claude Code env in agent-runner depends on (fields of the run's payload). */
+export interface ClaudeRunnerAwsInputs {
+  /** The person's Anthropic credential: Claude Code then needs no AWS identity of its own. */
+  auth?: unknown;
+  /** The person's own AWS access for Bedrock (used instead of the runner's role). */
+  bedrockEnv?: Record<string, string>;
+  /** The project's AWS account for the agent's shell (sent with an Anthropic credential only). */
+  awsEnv?: Record<string, string>;
+  /** The session runs without AWS access: the agent must not act as the runner's role. */
+  noRunnerRole?: boolean;
+}
+
+/**
+ * The AWS variables of the env agent-runner gives Claude Code (and so, unless a shell wrapper says otherwise, every
+ * shell the agent runs). `sdkEnv` is the scrubbed env (credential-looking variables already removed); `processEnv` is
+ * the runner's own environment. Returns a new object.
+ *
+ * - Claude Code on Bedrock through the runner's role: the role's variables are put back so the model calls work.
+ * - The person's own Bedrock access (bedrockEnv): the role is taken out and their keys are used.
+ * - An Anthropic credential with the project's AWS account (awsEnv): the role is taken out, the project's keys are
+ *   given to the agent.
+ * - noRunnerRole (the session has no AWS access): with an Anthropic credential or bedrockEnv Claude Code does not
+ *   need the role, so it is taken out and the metadata fallback is turned off. On the machine-role Bedrock path Claude
+ *   Code needs the role for its model calls, so it stays in Claude Code's own env. In every case every shell Claude
+ *   Code starts (the shell snapshot, which sources ~/.bashrc in the agent-writable HOME, its env probe, each Bash
+ *   command's outer shell) is `wrappers.shell` (CLAUDE_CODE_SHELL), and each Bash command and stdio MCP server also
+ *   goes through `wrappers.prefix` (CLAUDE_CODE_SHELL_PREFIX): both start bash without any of these variables (the
+ *   person's Bedrock keys included) and with the metadata fallback off. Claude Code's own process still holds what it
+ *   needs, readable from a child through /proc (see FR-COST-2).
+ */
+export function claudeRunnerAwsEnv(
+  sdkEnv: Record<string, string>,
+  processEnv: Record<string, string | undefined>,
+  p: ClaudeRunnerAwsInputs,
+  wrappers: { prefix: string; shell: string },
+): Record<string, string> {
+  const env = { ...sdkEnv };
+  // The runner's own credential chain, needed by Claude Code itself on the Bedrock path. (Harmless with an Anthropic
+  // credential: the SDK ignores them.) In AgentCore production these are typically the container credentials
+  // variables; in local testing explicit keys set via --env-file.
+  const credVarsToRestore = ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK'];
+  const credChainVars = [
+    'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+    'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+    'AWS_WEB_IDENTITY_TOKEN_FILE',
+    'AWS_ROLE_ARN',
+    'AWS_ROLE_SESSION_NAME',
+    'AWS_PROFILE',
+    'AWS_CONFIG_FILE',
+    'AWS_SHARED_CREDENTIALS_FILE',
+  ];
+  for (const k of [...credVarsToRestore, ...credChainVars]) {
+    const v = processEnv[k];
+    if (v !== undefined) env[k] = v;
+  }
+
+  // The person's own AWS access for Bedrock (pasted keys or an assumed role): the machine's role is taken out so the
+  // model calls are made, and billed, as that account.
+  if (p.bedrockEnv && !p.auth) {
+    for (const k of [...credVarsToRestore, ...credChainVars]) delete env[k];
+    Object.assign(env, p.bedrockEnv);
+  }
+
+  // The project's AWS account for the agent's shell. With an Anthropic credential the machine's own role is not
+  // needed (it only serves Bedrock), so it is taken out and the agent can only act as the account it was given.
+  if (p.awsEnv && p.auth) {
+    for (const k of [...credVarsToRestore, ...credChainVars]) delete env[k];
+    Object.assign(env, p.awsEnv);
+  }
+
+  if (p.noRunnerRole) {
+    if (p.auth) removeRunnerRole(env);
+    else if (p.bedrockEnv) {
+      // The role is already out (above); the person's keys stay for Claude Code's model calls.
+      for (const k of RUNNER_ROLE_VARS) if (!(k in p.bedrockEnv)) delete env[k];
+      env.AWS_EC2_METADATA_DISABLED = 'true';
+    }
+    env.CLAUDE_CODE_SHELL = wrappers.shell;
+    env.CLAUDE_CODE_SHELL_PREFIX = wrappers.prefix;
+  }
+  return env;
+}
+
+/**
+ * The AWS variables of kiro-cli's environment in kiro-runner (in place; `childEnv` is the scrubbed env). Returns it.
+ *
+ * - The project's AWS account (awsEnv): the machine's own role credentials are taken out so the agent can only act
+ *   as the account it was given.
+ * - noRunnerRole (the session has no AWS access): every RUNNER_ROLE_VARS variable is taken out and the instance
+ *   metadata fallback is turned off, so the agent's shell finds no AWS credentials.
+ */
+export function kiroRunnerAwsEnv(
+  childEnv: Record<string, string>,
+  p: { awsEnv?: Record<string, string>; noRunnerRole?: boolean },
+): Record<string, string> {
+  if (p.awsEnv) {
+    for (const k of ['AWS_CONTAINER_CREDENTIALS_RELATIVE_URI', 'AWS_CONTAINER_CREDENTIALS_FULL_URI', 'AWS_CONTAINER_AUTHORIZATION_TOKEN', 'AWS_PROFILE', 'AWS_SESSION_TOKEN']) delete childEnv[k];
+    Object.assign(childEnv, p.awsEnv);
+  }
+  if (p.noRunnerRole) removeRunnerRole(childEnv);
+  return childEnv;
+}

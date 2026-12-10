@@ -127,6 +127,7 @@ function itemToWorkflow(item: Record<string, AttributeValue>): WorkflowRecord {
     last_turn_at: getString(item, 'last_turn_at'),
     credential_id: getString(item, 'credential_id'),
     model: getString(item, 'model') ?? '',
+    aws_access: getString(item, 'aws_access') === 'none' ? 'none' : 'project',
     engine_session_id: getString(item, 'engine_session_id'),
     engine_session_engine: getString(item, 'engine_session_engine'),
     created_by: getString(item, 'created_by'),
@@ -560,6 +561,7 @@ export class DynamoDbSessionsRepository implements SessionsRepository {
         max_iterations: input.max_iterations,
         credential_id: input.credential_id,
         model: input.model,
+        aws_access: input.aws_access ?? 'project',
         jira_key: input.jira_key ?? '',
         jira_summary: input.jira_summary ?? '',
         jira_url: input.jira_url ?? '',
@@ -1775,6 +1777,10 @@ export class DynamoDbSessionsRepository implements SessionsRepository {
   ): Promise<WorkflowRecord> {
     const { parentId, userId, maxRunningPerParent, maxRunningPerUser } = opts;
 
+    // A child never has more AWS access than its parent: it takes the parent's setting.
+    const parentRec = await this.getWorkflowById(parentId);
+    const awsAccess = parentRec ? (parentRec.aws_access === 'none' ? 'none' : 'project') : (input.aws_access ?? 'project');
+
     const wfGsiSk = `WF#${input.updated_at}#${input.id}`;
     const statusGsiSk = `STATUS#${input.status}#${input.updated_at}`;
     const wfItem: Record<string, AttributeValue> = {
@@ -1799,6 +1805,7 @@ export class DynamoDbSessionsRepository implements SessionsRepository {
         max_iterations: input.max_iterations,
         credential_id: input.credential_id,
         model: input.model,
+        aws_access: awsAccess,
         jira_key: input.jira_key ?? '',
         jira_summary: input.jira_summary ?? '',
         jira_url: input.jira_url ?? '',
