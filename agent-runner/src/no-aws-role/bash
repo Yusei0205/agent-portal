@@ -1,0 +1,15 @@
+#!/bin/sh
+# The shell Claude Code uses in a session without AWS access (agent-runner, CLAUDE_CODE_SHELL; its path must contain
+# "bash"). Claude Code starts every shell through it: the shell snapshot (which sources ~/.bashrc in the agent-writable
+# work folder), its env probe, and each Bash tool command's outer shell. So none of them, nor any startup file they
+# read, sees the runner's AWS role or the person's Bedrock keys: every AWS credential variable is unset and the
+# instance metadata fallback is turned off, then this is /bin/bash with the same arguments (exec keeps pid, stdio, exit code).
+#
+# The variable list is RUNNER_ROLE_VARS in server/agent/env-scrub.ts (test/runner-aws-role.test.ts keeps them equal).
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN AWS_BEARER_TOKEN_BEDROCK \
+  AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_AUTHORIZATION_TOKEN \
+  AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_ROLE_SESSION_NAME \
+  AWS_PROFILE AWS_DEFAULT_PROFILE AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE
+AWS_EC2_METADATA_DISABLED=true
+export AWS_EC2_METADATA_DISABLED
+exec /bin/bash "$@"

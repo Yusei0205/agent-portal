@@ -216,7 +216,7 @@ describe('AgentCore — text event → assistant-text', () => {
     assert.ok(!('noRunnerRole' in sent[1]), "a 'project' session's payload has no new field");
     // An image from before the field ignores it and says nothing: the run fails instead of running with the role.
     confirm = false;
-    await assert.rejects(run(true), /did not confirm that it keeps its own AWS role/);
+    await assert.rejects(run(true), /did not confirm that it removes its own AWS role/);
   });
 
   it('emits status {state:thinking} at start and {state:idle} at end', async () => {

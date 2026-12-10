@@ -421,8 +421,9 @@ export async function runKiroRun(
   const coldStartMs = Date.now() - processStartMs;
   const invokeStart = Date.now();
   const { token, prompt, runId } = payload;
-  // A session without AWS access: kiro-cli gets none of this runner's own AWS role (childEnv below). Said first, so the
-  // portal knows this image honours the field (an older image says nothing, and the portal stops the run).
+  // A session without AWS access: kiro-cli starts without this runner's own AWS role variables (childEnv below). The
+  // event only tells the portal this image applies that env removal (an older image says nothing, and the portal stops
+  // the run); it is no proof the role is unreachable (the runner process still holds it, see FR-COST-2).
   if (payload.noRunnerRole) emit({ type: 'aws-role-removed' });
 
   // Only what identifies the setup: credentials and tokens inside these change from message to message.

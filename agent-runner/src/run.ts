@@ -42,10 +42,13 @@
  * must not act as this runner's role. With an Anthropic credential or the person's own
  * Bedrock access Claude Code does not need the role, so it is taken out of the SDK env.
  * On the machine-role Bedrock path Claude Code needs it for its model calls, so it stays
- * in Claude Code's own env, and every shell command (and stdio MCP server) goes through
- * no-aws-role-shell.sh (CLAUDE_CODE_SHELL_PREFIX), which starts it without any AWS
- * credential variable and with AWS_EC2_METADATA_DISABLED=true. The in-process browser
- * tools keep the role. See claudeRunnerAwsEnv in server/agent/env-scrub.ts.
+ * in Claude Code's own env. Every shell Claude Code starts is no-aws-role/bash
+ * (CLAUDE_CODE_SHELL: snapshot, env probe, Bash) and each command and stdio MCP server also
+ * goes through no-aws-role-shell.sh (CLAUDE_CODE_SHELL_PREFIX); both start bash without any
+ * AWS credential variable and with AWS_EC2_METADATA_DISABLED=true. The in-process browser
+ * tools keep the role. This removes the role from the agent's environment only: Claude
+ * Code's and the runner's own processes still hold it (readable through /proc; FR-COST-2).
+ * See claudeRunnerAwsEnv in server/agent/env-scrub.ts.
  *
  * Session storage
  * ───────────────
@@ -134,10 +137,14 @@ function stopReasonOf(subtype: string, fallback: string): string {
 }
 
 /**
- * The wrapper every shell command (and stdio MCP server) of a session without AWS access goes through
- * (CLAUDE_CODE_SHELL_PREFIX): it starts the command without the runner's AWS role. build.mjs copies it next to the bundle.
+ * The wrappers of a session without AWS access (build.mjs copies them next to the bundle): every shell Claude Code
+ * starts is `shell` (CLAUDE_CODE_SHELL), and each Bash command and stdio MCP server also goes through `prefix`
+ * (CLAUDE_CODE_SHELL_PREFIX). Both start bash without the runner's AWS role (see claudeRunnerAwsEnv).
  */
-export const NO_AWS_ROLE_SHELL = path.join(path.dirname(fileURLToPath(import.meta.url)), 'no-aws-role-shell.sh');
+export const NO_AWS_ROLE_WRAPPERS = {
+  prefix: path.join(path.dirname(fileURLToPath(import.meta.url)), 'no-aws-role-shell.sh'),
+  shell: path.join(path.dirname(fileURLToPath(import.meta.url)), 'no-aws-role', 'bash'),
+};
 
 /** The engine's tool that starts a subagent (named Task in older Claude Code versions). */
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
@@ -281,11 +288,12 @@ export async function runInvocation(
   const maxBudgetUsd = payload.maxBudgetUsd ?? DEFAULT_MAX_BUDGET_USD;
   const maxMinutes = payload.maxMinutes ?? DEFAULT_MAX_MINUTES;
 
-  // A session without AWS access: this runner takes its own AWS role away from the agent (claudeRunnerAwsEnv). Said
-  // first, so the portal knows the image honours the field; without the wrapper the run does not start.
+  // A session without AWS access: the agent's shells start without this runner's AWS role (claudeRunnerAwsEnv). The
+  // event only tells the portal this image applies that env removal (an older image does not); it is no proof the
+  // role is unreachable (see FR-COST-2). Without the wrappers the run does not start.
   if (payload.noRunnerRole) {
-    try { fs.accessSync(NO_AWS_ROLE_SHELL, fs.constants.X_OK); } catch {
-      throw new Error('This runner image has no shell wrapper for a session without AWS access (no-aws-role-shell.sh); rebuild the image.');
+    try { for (const w of Object.values(NO_AWS_ROLE_WRAPPERS)) fs.accessSync(w, fs.constants.X_OK); } catch {
+      throw new Error('This runner image has no shell wrappers for a session without AWS access (no-aws-role-shell.sh, no-aws-role/bash); rebuild the image.');
     }
     emit({ type: 'aws-role-removed' });
   }
@@ -390,7 +398,7 @@ export async function runInvocation(
   // The AWS part (shared/agent/env-scrub.ts claudeRunnerAwsEnv): the runner's role for Claude Code's own Bedrock calls,
   // the person's Bedrock access, the project's account for the agent's shell, and, for a session without AWS access,
   // the shell wrapper that starts every command without the runner's role.
-  const sdkEnv = claudeRunnerAwsEnv(baseSdkEnv, process.env as Record<string, string | undefined>, payload, NO_AWS_ROLE_SHELL);
+  const sdkEnv = claudeRunnerAwsEnv(baseSdkEnv, process.env as Record<string, string | undefined>, payload, NO_AWS_ROLE_WRAPPERS);
 
   // ── Load SDK ────────────────────────────────────────────────────────────────
   const sdk = await loadSdk();

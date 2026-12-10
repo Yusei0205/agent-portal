@@ -100,8 +100,8 @@ export interface InvocationPayload {
   /** AWS_* variables for the Bedrock model calls: the person's own AWS access instead of the runtime's role. NEVER log. */
   bedrockEnv?: Record<string, string>;
   /**
-   * true = the session runs without AWS access (aws_access 'none'): the agent must not act as this runner's own AWS
-   * role (see claudeRunnerAwsEnv in shared/agent/env-scrub.ts). An image from before this field rejects it as unknown.
+   * true = the session runs without AWS access (aws_access 'none'): the agent's shells start without this runner's own
+   * AWS role variables (see claudeRunnerAwsEnv in shared/agent/env-scrub.ts). An image from before this field rejects it.
    */
   noRunnerRole?: boolean;
   /** Staged files to write into the work folder first (checked again by shared/runner-files.ts). */

@@ -490,14 +490,16 @@ async function* invokeAgentCoreReal(
 }
 
 /**
- * A session without AWS access (payload `noRunnerRole`) was sent to a runner image that does not confirm it removes its
- * own AWS role from the agent: an image from before the field. agent-runner rejects the unknown field; kiro-runner
- * ignores unknown fields, so the portal stops the run when the runner's first event is not `aws-role-removed`.
+ * A session without AWS access (payload `noRunnerRole`) was sent to a runner image that does not apply the removal of
+ * its own AWS role variables from the agent's environment: an image from before the field. agent-runner rejects the
+ * unknown field; kiro-runner ignores unknown fields, so the portal stops the run when the runner's first event is not
+ * `aws-role-removed`. That event is a compatibility signal (the image knows the field), not proof that the role is
+ * unreachable from the agent (FR-COST-2 lists what still is).
  */
 export class RunnerRoleNotRemovedError extends Error {
   constructor(runner: 'Claude' | 'Kiro') {
-    super(`This session runs without AWS access, but the cloud ${runner} runner did not confirm that it keeps its own AWS role `
-      + `away from the agent (its image is older than the portal). The run was stopped. Rebuild and deploy the ${runner} `
+    super(`This session runs without AWS access, but the cloud ${runner} runner did not confirm that it removes its own AWS role `
+      + `from the agent's environment (its image is older than the portal). The run was stopped. Rebuild and deploy the ${runner} `
       + 'runner image, or start the session with the project\'s AWS access.');
     this.name = 'RunnerRoleNotRemovedError';
   }
@@ -523,7 +525,7 @@ export async function* invokeAgentCore(
   // the previous message). That is momentary: wait and ask again, as long as nothing has been delivered yet.
   for (let attempt = 0; ; attempt++) {
     let delivered = false;
-    // Hangs up on a runner that did not confirm the role is gone (the runner stops a run whose caller hung up).
+    // Hangs up on a runner image that did not confirm it applies the removal (the runner stops a run whose caller hung up).
     const hangUp = dropsRole ? new AbortController() : null;
     const callSignal = hangUp ? (signal ? AbortSignal.any([signal, hangUp.signal]) : hangUp.signal) : signal;
     try {

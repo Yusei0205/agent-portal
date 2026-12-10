@@ -112,8 +112,8 @@ export function shouldScrubSdkEnv(): boolean {
  * Every variable through which an AWS SDK or the AWS CLI finds an identity: keys, the runner's own role (its container
  * credentials endpoint), a web identity, a profile or a credentials file. A session started without AWS access
  * (aws_access 'none') must not act as the cloud runner's execution role, so the runners take these out of the agent's
- * environment (removeRunnerRole) and agent-runner's shell wrapper (agent-runner/src/no-aws-role-shell.sh) unsets the
- * same list; a test keeps the two equal.
+ * environment (removeRunnerRole) and agent-runner's shell wrappers (agent-runner/src/no-aws-role-shell.sh and
+ * agent-runner/src/no-aws-role/bash) unset the same list; a test keeps them equal.
  */
 export const RUNNER_ROLE_VARS: readonly string[] = [
   'AWS_ACCESS_KEY_ID',
@@ -167,15 +167,18 @@ export interface ClaudeRunnerAwsInputs {
  *   given to the agent.
  * - noRunnerRole (the session has no AWS access): with an Anthropic credential or bedrockEnv Claude Code does not
  *   need the role, so it is taken out and the metadata fallback is turned off. On the machine-role Bedrock path Claude
- *   Code needs the role for its model calls, so it stays in Claude Code's own env; in every case each shell command
- *   (and each stdio MCP server Claude Code starts) goes through `shellWrapper` (CLAUDE_CODE_SHELL_PREFIX), which
- *   starts it without any of these variables and with the metadata fallback off.
+ *   Code needs the role for its model calls, so it stays in Claude Code's own env. In every case every shell Claude
+ *   Code starts (the shell snapshot, which sources ~/.bashrc in the agent-writable HOME, its env probe, each Bash
+ *   command's outer shell) is `wrappers.shell` (CLAUDE_CODE_SHELL), and each Bash command and stdio MCP server also
+ *   goes through `wrappers.prefix` (CLAUDE_CODE_SHELL_PREFIX): both start bash without any of these variables (the
+ *   person's Bedrock keys included) and with the metadata fallback off. Claude Code's own process still holds what it
+ *   needs, readable from a child through /proc (see FR-COST-2).
  */
 export function claudeRunnerAwsEnv(
   sdkEnv: Record<string, string>,
   processEnv: Record<string, string | undefined>,
   p: ClaudeRunnerAwsInputs,
-  shellWrapper: string,
+  wrappers: { prefix: string; shell: string },
 ): Record<string, string> {
   const env = { ...sdkEnv };
   // The runner's own credential chain, needed by Claude Code itself on the Bedrock path. (Harmless with an Anthropic
@@ -218,7 +221,8 @@ export function claudeRunnerAwsEnv(
       for (const k of RUNNER_ROLE_VARS) if (!(k in p.bedrockEnv)) delete env[k];
       env.AWS_EC2_METADATA_DISABLED = 'true';
     }
-    env.CLAUDE_CODE_SHELL_PREFIX = shellWrapper;
+    env.CLAUDE_CODE_SHELL = wrappers.shell;
+    env.CLAUDE_CODE_SHELL_PREFIX = wrappers.prefix;
   }
   return env;
 }

@@ -30,6 +30,8 @@ import { runClaudeViaAgentCore } from '../server/agent/claude-agentcore.ts';
 import type { RunContext } from '../server/agent/types.ts';
 
 const WRAPPER = path.join(process.cwd(), 'agent-runner', 'src', 'no-aws-role-shell.sh');
+const SHELL = path.join(process.cwd(), 'agent-runner', 'src', 'no-aws-role', 'bash');
+const WRAPPERS = { prefix: WRAPPER, shell: SHELL };
 const ARN = 'arn:aws:bedrock-agentcore:ap-southeast-1:1:runtime/x';
 
 /** What a runner container's environment holds: its role, and a few ordinary variables. */
@@ -82,31 +84,32 @@ describe('agent-runner: the AWS part of Claude Code\'s env', () => {
 
   describe("aws_access 'project': unchanged", () => {
     it('machine-role Bedrock: the role is back for Claude Code, and no shell wrapper', () => {
-      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, {}, WRAPPER);
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, {}, WRAPPERS);
       assert.equal(env.AWS_ACCESS_KEY_ID, ROLE_ENV.AWS_ACCESS_KEY_ID);
       assert.equal(env.AWS_SECRET_ACCESS_KEY, ROLE_ENV.AWS_SECRET_ACCESS_KEY);
       assert.equal(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI, ROLE_ENV.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI);
       assert.equal(env.AWS_PROFILE, 'runner');
       assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, undefined);
+      assert.equal(env.CLAUDE_CODE_SHELL, undefined);
       assert.equal(env.AWS_EC2_METADATA_DISABLED, undefined);
     });
 
     it('the person\'s Bedrock access replaces the role', () => {
-      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { bedrockEnv }, WRAPPER);
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { bedrockEnv }, WRAPPERS);
       assert.equal(env.AWS_ACCESS_KEY_ID, bedrockEnv.AWS_ACCESS_KEY_ID);
       assert.equal(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI, undefined);
       assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, undefined);
     });
 
     it('an Anthropic credential with the project\'s account: the project\'s keys, not the role', () => {
-      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { auth, awsEnv }, WRAPPER);
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { auth, awsEnv }, WRAPPERS);
       assert.equal(env.AWS_ACCESS_KEY_ID, awsEnv.AWS_ACCESS_KEY_ID);
       assert.equal(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI, undefined);
       assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, undefined);
     });
 
     it('an Anthropic credential without the project\'s account keeps today\'s env', () => {
-      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { auth }, WRAPPER);
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { auth }, WRAPPERS);
       assert.equal(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI, ROLE_ENV.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI);
       assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, undefined);
     });
@@ -114,34 +117,37 @@ describe('agent-runner: the AWS part of Claude Code\'s env', () => {
 
   describe("aws_access 'none' (noRunnerRole)", () => {
     it('an Anthropic credential: no role variable at all, metadata off, and every command through the wrapper', () => {
-      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { auth, noRunnerRole: true }, WRAPPER);
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { auth, noRunnerRole: true }, WRAPPERS);
       assert.deepEqual(hasRoleVar(env), []);
       assert.equal(env.AWS_EC2_METADATA_DISABLED, 'true');
       assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, WRAPPER);
+      assert.equal(env.CLAUDE_CODE_SHELL, SHELL);
       assert.equal(env.AWS_REGION, 'ap-southeast-1');
     });
 
     it('the person\'s Bedrock access: only their keys for Claude Code, metadata off, commands through the wrapper', () => {
-      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { bedrockEnv, noRunnerRole: true }, WRAPPER);
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { bedrockEnv, noRunnerRole: true }, WRAPPERS);
       assert.deepEqual(hasRoleVar(env).sort(), ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']);
       assert.equal(env.AWS_ACCESS_KEY_ID, bedrockEnv.AWS_ACCESS_KEY_ID, 'that is how the model is reached');
       assert.equal(env.AWS_REGION, 'us-east-1');
       assert.equal(env.AWS_EC2_METADATA_DISABLED, 'true');
       assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, WRAPPER, 'the shell does not get the person\'s keys either');
+      assert.equal(env.CLAUDE_CODE_SHELL, SHELL, 'nor does any shell Claude Code starts');
     });
 
     it('machine-role Bedrock: Claude Code keeps the role for its model calls, and every command goes through the wrapper', () => {
-      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { noRunnerRole: true }, WRAPPER);
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { noRunnerRole: true }, WRAPPERS);
       assert.equal(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI, ROLE_ENV.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI);
       assert.equal(env.AWS_ACCESS_KEY_ID, ROLE_ENV.AWS_ACCESS_KEY_ID);
       assert.equal(env.AWS_EC2_METADATA_DISABLED, undefined, 'Claude Code itself may need the metadata fallback');
       assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, WRAPPER);
+      assert.equal(env.CLAUDE_CODE_SHELL, SHELL, 'the snapshot, env probe and outer shells too');
     });
 
     it('never touches the input env', () => {
       const base = scrubbed();
       const copy = { ...base };
-      claudeRunnerAwsEnv(base, ROLE_ENV, { auth, noRunnerRole: true }, WRAPPER);
+      claudeRunnerAwsEnv(base, ROLE_ENV, { auth, noRunnerRole: true }, WRAPPERS);
       assert.deepEqual(base, copy);
     });
   });
@@ -247,6 +253,39 @@ describe('agent-runner\'s shell wrapper (no-aws-role-shell.sh), run for real', (
     const r = spawnSync(WRAPPER, ['echo', 'hi'], { env: ROLE_ENV, encoding: 'utf8' });
     assert.equal(r.status, 126);
     assert.equal(r.stdout, '');
+  });
+});
+
+describe('agent-runner\'s Claude Code shell (no-aws-role/bash), run for real', () => {
+  it('unsets exactly RUNNER_ROLE_VARS, and its path passes Claude Code\'s "contains bash and is executable" check', () => {
+    const text = fs.readFileSync(SHELL, 'utf8');
+    const unset = /^unset ([\s\S]*?)\n(?!\s)/m.exec(text)?.[1] ?? '';
+    assert.deepEqual(unset.replace(/\\\n/g, ' ').split(/\s+/).filter(Boolean).sort(), [...RUNNER_ROLE_VARS].sort());
+    assert.ok(SHELL.includes('bash'));
+    assert.ok((fs.statSync(SHELL).mode & 0o111) !== 0);
+  });
+
+  it('a login shell that sources agent-written .bashrc and .profile (as the snapshot does) sees no role', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'no-role-home-'));
+    fs.writeFileSync(path.join(home, '.bashrc'), 'env > "$HOME/rc.txt"\n');
+    fs.writeFileSync(path.join(home, '.profile'), 'env > "$HOME/profile.txt"\n');
+    const r = spawnSync(SHELL, ['-c', '-l', 'source "$HOME/.bashrc"; echo "[${AWS_PROFILE-unset}]"; exit 4'], {
+      env: { ...ROLE_ENV, HOME: home }, encoding: 'utf8',
+    });
+    assert.equal(r.status, 4, 'the exit code is the command\'s');
+    assert.equal(r.stdout.trim(), '[unset]');
+    for (const f of ['rc.txt', 'profile.txt']) {
+      const dump = fs.readFileSync(path.join(home, f), 'utf8');
+      const seen = new Set(dump.split('\n').map((l) => l.split('=')[0]));
+      assert.deepEqual(RUNNER_ROLE_VARS.filter((k) => seen.has(k)), [], f);
+      assert.match(dump, /^AWS_EC2_METADATA_DISABLED=true$/m);
+    }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it('passes every argument and stdin through to bash', () => {
+    const r = spawnSync(SHELL, ['-c', 'printf "%s|" "$0" "$1"; cat', 'name', 'it\'s "x"'], { env: ROLE_ENV, encoding: 'utf8', input: 'in' });
+    assert.equal(r.stdout, 'name|it\'s "x"|in');
   });
 });
 

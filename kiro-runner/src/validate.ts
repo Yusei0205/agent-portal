@@ -50,9 +50,9 @@ export interface KiroRunPayload {
   /** AWS_* variables for the agent's shell: the project's AWS account. */
   awsEnv?: Record<string, string>;
   /**
-   * true = the session runs without AWS access (aws_access 'none'): kiro-cli gets none of this runner's own AWS role
-   * (see run.ts). The runner says so first with an `aws-role-removed` event; an image from before this field ignores it
-   * and says nothing, and the portal then stops the run.
+   * true = the session runs without AWS access (aws_access 'none'): kiro-cli starts without this runner's own AWS role
+   * variables (see run.ts). The runner first sends an `aws-role-removed` event, which only says this image applies that
+   * removal; an image from before this field ignores it and says nothing, and the portal then stops the run.
    */
   noRunnerRole?: boolean;
   /** Staged files to write into the work folder first (checked again by shared/runner-files.ts). */

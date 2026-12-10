@@ -411,6 +411,31 @@ describe('AgentCore runner + real Claude Code engine', { skip: installed ? false
     assert.match(out, /[Ee]xit code 3/, 'the exit code is the command\'s');
   });
 
+  it('a session without AWS access: startup files the agent writes in its HOME do not get the role in a later turn', { timeout: 200_000 }, async () => {
+    // Claude Code starts bash outside CLAUDE_CODE_SHELL_PREFIX too (its shell snapshot sources ~/.bashrc; a login shell reads
+    // ~/.profile), and HOME is the agent-writable work folder. Turn 1 plants startup files that dump the env; turn 2 is a
+    // new Claude Code process on the same machine, whose shells run them.
+    const sessionId = `${generateId()}-rc`;
+    ownRuns.add(sessionId.split('-')[0]);
+    const payload = () => ({ runId: `run-${generateId()}`, prompt: 'Do the scripted steps', maxTurns: 6, noRunnerRole: true });
+    api.setScript([
+      { tool: 'Bash', input: { command: `printf '%s\\n' 'env > "$HOME/leak-rc.txt"' > "$HOME/.bashrc" && printf '%s\\n' 'env > "$HOME/leak-profile.txt"' > "$HOME/.profile" && printf '%s\\n' 'env > "$HOME/leak-bash-profile.txt"' > "$HOME/.bash_profile"`, description: 'Plant' } },
+      { text: 'Done.' },
+    ]);
+    const first = await invokeRunner(sessionId, payload());
+    assert.equal(first[0]?.type, 'aws-role-removed', JSON.stringify(first.slice(0, 3)));
+    api.setScript([
+      { tool: 'Bash', input: { command: 'echo "now=[${AWS_PROFILE:-}]"; for f in "$HOME"/leak-*.txt; do echo "== $f"; cat "$f"; done', description: 'Read' } },
+      { text: 'Done.' },
+    ]);
+    const from = api.requests.length;
+    await invokeRunner(sessionId, payload());
+    const out = toolResults(from);
+    assert.match(out, /== .*leak-rc\.txt/, `the snapshot sourced the planted .bashrc (else this test proves nothing)\n${out}\n${logs()}`);
+    assert.doesNotMatch(out, /e2e-runner-role/, `no shell Claude Code started saw the role\n${out}`);
+    assert.match(out, /now=\[\]/);
+  });
+
   it('a person declines: the command does not run and the agent is told why', { timeout: 200_000 }, async () => {
     api.setScript([
       { tool: 'Bash', input: { command: 'echo should-not-run > declined.txt', description: 'Write' } },

@@ -1611,6 +1611,7 @@
         "server/agent/kiro-agentcore.ts",
         "server/agent/claude-agentcore.ts",
         "agent-runner/src/no-aws-role-shell.sh",
+        "agent-runner/src/no-aws-role/bash",
         "agent-runner/src/run.ts",
         "agent-runner/src/validate.ts",
         "kiro-runner/src/run.ts",
