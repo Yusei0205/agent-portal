@@ -6,9 +6,9 @@ import { config } from './config.ts';
 import { getProjectRepository } from './repositories/projects.ts';
 import { getGitReposRepository } from './repositories/git-repos.ts';
 import { readChecklist, writeChecklist, ChecklistConflict } from './repositories/project-checklists.ts';
-import { parseCitation } from './evidence.ts';
+import { parseCitation, parseEvidenceLines, formatEvidenceLines } from './evidence.ts';
 import type { Citation, ResolveContext } from './evidence.ts';
-import { verifyClaims, checkStale } from './evidence-verify.ts';
+import { verifyClaims, checkStale, repinStale, evidenceUsage, setEvidenceCap } from './evidence-verify.ts';
 import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown, claimText } from './project-checklist-analysis.ts';
 import { startChecklistGeneration, readGeneration, settleGeneration } from './checklist-generation.ts';
 import type { Checklist, ChecklistItem, ChecklistTarget, RepoAnalysis } from './project-checklist-analysis.ts';
@@ -92,6 +92,11 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
     if (!KINDS.includes(i.kind as ChecklistItem['kind'])) throw new Error('Invalid checklist kind.');
     if (i.owner !== undefined && !['team', 'client', 'vendor'].includes(String(i.owner))) throw new Error('Invalid owner.');
     const cites = (key: 'needCitations' | 'doneCitations') => i[key] === undefined ? undefined : list(i[key], 10).map((c, n) => parseCitation(c, `${key}[${n}]`));
+    // The page's short-form "Evidence it is done" text: when it was edited (differs from the stored citations' form), it is
+    // what the done citations are; otherwise `doneCitations` is, so an API client that edits the list directly still can.
+    const doneText = i.doneEvidence === undefined ? undefined : text(i.doneEvidence, 5000, true);
+    const doneLines = doneText === undefined || doneText.trim() === formatEvidenceLines(old?.doneCitations) ? undefined : parseEvidenceLines(doneText, 'Evidence it is done');
+    if (doneLines && doneLines.length > 10) throw new Error('Evidence it is done: at most 10 lines.');
     if (!['pending', 'in_progress', 'approved', 'blocked', 'not_applicable'].includes(String(i.status))) throw new Error('Invalid review status.');
     const item: ChecklistItem = {
       id, targetId, kind: i.kind as ChecklistItem['kind'], category: text(i.category, 120), resource: text(i.resource, 240),
@@ -100,13 +105,15 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
     };
     if (i.owner !== undefined) item.owner = i.owner as ChecklistItem['owner'];
     if (i.waitingFor !== undefined && i.waitingFor !== '') item.waitingFor = text(i.waitingFor, 500);
-    const need = cites('needCitations'), done = cites('doneCitations');
+    const need = cites('needCitations'), done = doneLines ?? cites('doneCitations');
     if (need?.length) item.needCitations = need;
     if (done?.length) item.doneCitations = done;
-    // Verdicts and sign-off are server-set; changed citations void the old verdict until it is re-verified.
+    // Verdicts and sign-off are server-set; changed citations or claim text void the old verdict until it is re-verified.
     const verification = { ...old?.verification };
     for (const [slot, key] of [['need', 'needCitations'], ['done', 'doneCitations']] as const) {
-      if (verification[slot] && JSON.stringify(old?.[key]) !== JSON.stringify(item[key])) verification[slot] = { status: 'not verified', reason: 'Citations changed; verify again', checkedAt: timestamp, key: '', sources: [] };
+      if (!verification[slot] || !old) continue;
+      if (JSON.stringify(old[key]) !== JSON.stringify(item[key])) verification[slot] = { status: 'not verified', reason: 'Citations changed; verify again', checkedAt: timestamp, key: '', sources: [] };
+      else if (claimText(old, slot) !== claimText(item, slot)) verification[slot] = { status: 'not verified', reason: 'The requirement changed; verify again', checkedAt: timestamp, key: '', sources: [] };
     }
     if (verification.need || verification.done) item.verification = verification;
     if (old?.origin) item.origin = old.origin;
@@ -146,6 +153,7 @@ async function present(project: { id: string; slug: string }, doc: Checklist | n
       for (const slot of ['need', 'done'] as const) if (out.verification[slot]) out.verification[slot] = await checkStale(out.verification[slot]!, citedBy(i, slot), itemContext(ctx, i));
     }
     if (i.status === 'approved' && !i.verification?.done && !i.signedOff) out.legacyApproved = true;
+    out.doneEvidence = formatEvidenceLines(i.doneCitations);
     return out;
   }));
   return { ...doc, items };
@@ -200,11 +208,31 @@ export function registerProjectChecklistRoutes(): void {
     const item = previous?.items.find((i) => i.id === req.params.itemId);
     if (!previous || !item) { sendJson(res, 404, { error: 'Checklist item not found' }); return; }
     const ctx = itemContext(evidenceContext(project), item);
-    const claims = (['need', 'done'] as const).map((slot) => ({ id: slot, text: claimText(item, slot), citations: citedBy(item, slot) }));
-    const result = await verifyClaims(claims, { ...ctx, userId: req.user!.id, previous: item.verification as Record<string, never> | undefined });
-    const next: Checklist = { ...previous, revision: previous.revision + 1, updatedAt: new Date().toISOString(), items: previous.items.map((i) => i.id === item.id ? { ...i, verification: { need: result.need, done: result.done } } : i) };
+    // A repo citation that went stale is cited at the clone's head, so the claim is judged against the current code.
+    const [needCitations, doneCitations] = await Promise.all([repinStale(citedBy(item, 'need'), ctx), repinStale(citedBy(item, 'done'), ctx)]);
+    const checked: ChecklistItem = { ...item, ...(needCitations.length ? { needCitations } : {}), ...(doneCitations.length ? { doneCitations } : {}) };
+    const claims = (['need', 'done'] as const).map((slot) => ({ id: slot, text: claimText(checked, slot), citations: citedBy(checked, slot) }));
+    // A click with no sign-in throws (HttpError 400) before anything is written.
+    const result = await verifyClaims(claims, { ...ctx, userId: req.user!.id, requireModel: true, previous: item.verification as Record<string, never> | undefined });
+    const next: Checklist = { ...previous, revision: previous.revision + 1, updatedAt: new Date().toISOString(), items: previous.items.map((i) => i.id === item.id ? { ...checked, verification: { need: result.need, done: result.done } } : i) };
     try { await writeChecklist(project.id, previous, next); } catch (error) { failure(res, error); return; }
     sendJson(res, 200, { checklist: await present(project, next) });
+  });
+  // The month's verifier calls and the monthly cap, shown where verification is started (checklists and cost reviews).
+  router.get('/api/projects/:id/evidence/usage', async (req, res) => {
+    const project = await access(req, res);
+    if (!project) return;
+    const member = req.user!.is_admin ? null : await getProjectRepository().getMember(project.id, req.user!.id);
+    const canEdit = Boolean(req.user!.is_admin || (member && (['owner', 'editor'].includes(member.access) || member.role === 'owner')));
+    sendJson(res, 200, { ...evidenceUsage(project.id), canEdit });
+  });
+  router.put('/api/projects/:id/evidence/usage', async (req, res) => {
+    const project = await access(req, res, true);
+    if (!project) return;
+    const cap = (req.body as { cap?: unknown } | null)?.cap;
+    if (!Number.isInteger(cap) || (cap as number) < 0 || (cap as number) > 10000) { sendJson(res, 400, { error: 'The monthly limit must be a whole number from 0 to 10000.' }); return; }
+    await setEvidenceCap(project.id, cap as number);
+    sendJson(res, 200, { ...evidenceUsage(project.id), canEdit: true });
   });
   router.get('/api/projects/:id/checklists/export', async (req, res) => {
     const project = await access(req, res);

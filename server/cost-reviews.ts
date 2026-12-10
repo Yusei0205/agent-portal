@@ -35,7 +35,7 @@ import { emit } from './events.ts';
 import { resolveCreateAi, type CreateAi } from './create-ai.ts';
 import { getSessionsRepository } from './repositories/sessions.ts';
 import { getCostReviewRepository, type CostReviewRecord, type CostReviewVersionRecord } from './repositories/cost-reviews-data.ts';
-import { verifyClaims, checkStale, type Verification } from './evidence-verify.ts';
+import { verifyClaims, checkStale, repinStale, type Verification } from './evidence-verify.ts';
 import type { Citation, ResolveContext } from './evidence.ts';
 import { getAwsAccountsRepository } from './repositories/aws-accounts.ts';
 import { getMemberRow, getProjectRow } from './project-access.ts';
@@ -335,17 +335,26 @@ async function evidenceContext(r: CostReviewRecord, v: CostReviewVersionRecord):
   };
 }
 
-/** One model call per batch of findings, on `userId`'s subscription; stores and returns the result. */
-async function verifyVersion(r: CostReviewRecord, v: CostReviewVersionRecord, userId: string): Promise<Record<string, Verification>> {
-  const { spec, ...ctx } = await evidenceContext(r, v);
+/**
+ * One model call per batch of findings, on `userId`'s subscription; stores and returns the result. A repo citation that went
+ * stale is first cited at the clone's head, and the version's spec keeps that commit. `requireModel`: a click.
+ */
+async function verifyVersion(r: CostReviewRecord, v: CostReviewVersionRecord, userId: string, requireModel = false): Promise<Record<string, Verification>> {
+  const { spec: stored, ...ctx } = await evidenceContext(r, v);
+  let repinned = false;
+  const spec = stored && { ...stored, findings: await Promise.all(stored.findings.map(async (f) => {
+    const sources = await Promise.all(f.sources.map(async (s) => 'ref' in s ? s : (await repinStale([s], ctx))[0]));
+    if (sources.some((s, i) => s !== f.sources[i])) repinned = true;
+    return { ...f, sources };
+  })) };
   const claims = (spec?.findings ?? []).map((f) => ({ id: f.id, text: `${f.title}. ${f.why}`, citations: citationsOf(f) }));
-  const result = await verifyClaims(claims, { ...ctx, userId, previous: parseJson<Record<string, Verification> | undefined>(v.verification, undefined) });
+  const result = await verifyClaims(claims, { ...ctx, userId, requireModel, previous: parseJson<Record<string, Verification> | undefined>(v.verification, undefined) });
   for (const f of spec?.findings ?? []) {
     const ignored = f.sources.filter((s): s is Extract<typeof s, { ref: string }> => 'ref' in s && s.ref.startsWith(IGNORED_CITATION));
     const note = ignored.length ? `${ignored.length} citation${ignored.length > 1 ? 's' : ''} ignored: ${ignored.map((s) => s.ref.slice(IGNORED_CITATION.length)).join('; ')}` : '';
     if (note && result[f.id] && !result[f.id].reason.includes(note)) result[f.id] = { ...result[f.id], reason: `${result[f.id].reason} (${note})` };
   }
-  await getCostReviewRepository().setVersionVerification(r.id, v.version, result);
+  await getCostReviewRepository().setVersionVerification(r.id, v.version, result, repinned ? JSON.stringify(spec) : undefined);
   return result;
 }
 
@@ -622,7 +631,7 @@ export async function processCostReviewOutput(workflowId: string, runId: string,
     try {
       const stored = await getCostReviewRepository().getVersionByNumber(r.id, version);
       const clicked = String(wf.created_by ?? r.created_by ?? '');
-      if (stored && clicked) await verifyVersion(r, stored, clicked);
+      if (stored && clicked) { await verifyVersion(r, stored, clicked); notifyProject(r.project_id, { id: r.id, verified: version }); }
     } catch (e) { console.warn('[cost-reviews] verification failed:', e); }
   } catch (e) {
     const msg = e instanceof CostReviewError ? e.message : String((e as Error)?.message ?? e);
@@ -831,7 +840,10 @@ export function registerCostReviewRoutes(): void {
       sendJson(res, 409, { error: 'The cost review is being written. Verify it when the run is done.' });
       return;
     }
-    sendJson(res, 200, { verification: await verifyVersion(r, version, req.user!.id) });
+    await verifyVersion(r, version, req.user!.id, true);
+    // What a reload shows: the stored verdicts with `stale` applied.
+    const fresh = (await getCostReviewRepository().getVersionByNumber(r.id, version.version)) ?? version;
+    sendJson(res, 200, { verification: await currentVerification(r, fresh) });
   });
 
   router.get('/api/projects/:id/cost-reviews/:rid/versions/:v/download', async (req: PortalRequest, res: PortalResponse) => {

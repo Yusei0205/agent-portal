@@ -141,25 +141,63 @@ async function resolveAttachment(c: Extract<Citation, { kind: 'attachment' }>, c
 async function resolveRun(c: Extract<Citation, { kind: 'run' }>, ctx: ResolveContext): Promise<Resolved> {
   if (!ctx.runId) return missing('no run to look in');
   const evs = await memo(ctx, `run:${ctx.runId}`, () => getSessionsRepository().listRunEvents(ctx.runId!, 20000));
+  type Payload = { toolName?: string; toolCallId?: string; toolInput?: unknown; output?: unknown };
+  const parsed = evs.map((e): Payload | null => { try { return JSON.parse(e.payload) as Payload; } catch { return null; } });
   const want = c.command.trim();
-  for (let i = 0; i < evs.length; i++) {
-    if (evs[i].type !== 'tool-start') continue;
-    let p: { toolName?: string; toolCallId?: string; toolInput?: unknown };
-    try { p = JSON.parse(evs[i].payload); } catch { continue; }
-    const cmd = commandOf(p.toolInput).trim();
-    if (cmd !== want && redactSecrets(cmd) !== redactSecrets(want)) continue;
-    for (let j = i + 1; j < evs.length; j++) {
-      if (evs[j].type !== 'tool-end') continue;
-      let e: { toolName?: string; toolCallId?: string; output?: unknown };
-      try { e = JSON.parse(evs[j].payload); } catch { continue; }
-      // The call id pairs concurrent calls of one tool; older events without one pair by name and order.
-      if (p.toolCallId ? e.toolCallId !== p.toolCallId : e.toolName !== p.toolName) continue;
-      const out = typeof e.output === 'string' ? e.output : JSON.stringify(e.output ?? '');
-      return done(`$ ${cmd}\n${out}`, `run:${ctx.runId}#${evs[j].id}`);
-    }
-    return missing(`the command "${want}" has no recorded output`);
+  const matches = (p: Payload | null) => { const cmd = commandOf(p?.toolInput).trim(); return cmd === want || redactSecrets(cmd) === redactSecrets(want); };
+  const starts = evs.flatMap((e, i) => e.type === 'tool-start' && parsed[i] && matches(parsed[i]) ? [i] : []);
+  if (!starts.length) return missing(`the command "${want}" was not run in this run`);
+  const i = starts[0], p = parsed[i]!;
+  // Without a call id, a start pairs with the next end of its tool only when no other call of that tool could own that end:
+  // the command ran once, no earlier call of the tool is still open, and no later one starts before the end.
+  const ambiguous = missing('ambiguous: several calls overlap');
+  if (!p.toolCallId) {
+    if (starts.length > 1) return ambiguous;
+    let open = 0;
+    for (let k = 0; k < i; k++) if (parsed[k]?.toolName === p.toolName) open += evs[k].type === 'tool-start' ? 1 : evs[k].type === 'tool-end' ? -1 : 0;
+    if (open > 0) return ambiguous;
   }
-  return missing(`the command "${want}" was not run in this run`);
+  for (let j = i + 1; j < evs.length; j++) {
+    const e = parsed[j];
+    if (!e) continue;
+    if (!p.toolCallId && evs[j].type === 'tool-start' && e.toolName === p.toolName) return ambiguous;
+    if (evs[j].type !== 'tool-end') continue;
+    if (p.toolCallId ? e.toolCallId !== p.toolCallId : e.toolName !== p.toolName) continue;
+    const out = typeof e.output === 'string' ? e.output : JSON.stringify(e.output ?? '');
+    return done(`$ ${commandOf(p.toolInput).trim()}\n${out}`, `run:${ctx.runId}#${evs[j].id}`);
+  }
+  return missing(`the command "${want}" has no recorded output`);
+}
+
+/**
+ * The short form a person types, one citation per line:
+ *   repo: <repo>/<path>:<start>-<end> @ <commit>    doc: <file name> # <section>
+ *   attachment: <file name>:<start>-<end>           run: <command>
+ * (`:<line>` alone is one line). A person's own statement is a sign-off, not a citation line.
+ */
+export function parseEvidenceLines(text: string, where = 'evidence'): Citation[] {
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((line, n) => {
+    const at = `${where} line ${n + 1}`;
+    const m = /^(\w+)\s*:\s*(.*)$/.exec(line);
+    const kind = m?.[1].toLowerCase(), rest = m?.[2].trim() ?? '';
+    const span = (a: string, b?: string) => [Number(a), Number(b ?? a)];
+    let o: Record<string, unknown> | null = null;
+    if (kind === 'repo') { const r = /^([^/]+)\/(.+):(\d+)(?:-(\d+))?\s*@\s*(\S+)$/.exec(rest); if (r) o = { kind, repo: r[1], path: r[2], lines: span(r[3], r[4]), commit: r[5] }; }
+    else if (kind === 'doc') { const r = /^(.+?)\s+#\s+(.+)$/.exec(rest); if (r) o = { kind, doc: r[1], section: r[2] }; }
+    else if (kind === 'attachment') { const r = /^(.+):(\d+)(?:-(\d+))?$/.exec(rest); if (r) o = { kind, name: r[1], lines: span(r[2], r[3]) }; }
+    else if (kind === 'run' && rest) o = { kind, command: rest };
+    else if (kind === 'person') throw new Error(`${at}: a person's statement is recorded with Sign off, not as an evidence line`);
+    if (!o) throw new Error(`${at} must look like "repo: <repo>/<path>:<start>-<end> @ <commit>", "doc: <file> # <section>", "attachment: <file>:<start>-<end>" or "run: <command>"`);
+    return parseCitation(o, at);
+  });
+}
+
+/** The short form of citations, as parseEvidenceLines reads it back. */
+export function formatEvidenceLines(cites: Citation[] = []): string {
+  return cites.map((c) => c.kind === 'repo' ? `repo: ${c.repo}/${c.path}:${c.lines[0]}-${c.lines[1]} @ ${c.commit}`
+    : c.kind === 'doc' ? `doc: ${c.doc} # ${c.section}`
+    : c.kind === 'attachment' ? `attachment: ${c.name}:${c.lines[0]}-${c.lines[1]}`
+    : c.kind === 'run' ? `run: ${c.command}` : `person: ${c.statement}`).join('\n');
 }
 
 export function resolveCitation(c: Citation, ctx: ResolveContext): Promise<Resolved> {

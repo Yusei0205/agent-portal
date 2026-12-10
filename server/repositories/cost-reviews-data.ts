@@ -66,7 +66,8 @@ export interface CostReviewRepository {
   /** Newest first. */
   listVersions(reviewId: string): Promise<CostReviewVersionRecord[]>;
   getVersionByNumber(reviewId: string, version: number): Promise<CostReviewVersionRecord | null>;
-  setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>): Promise<void>;
+  /** `spec` (JSON), when given, replaces the version's spec too (a Re-check re-pinned a citation). */
+  setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>, spec?: string): Promise<void>;
 }
 
 let _instance: CostReviewRepository | null = null;

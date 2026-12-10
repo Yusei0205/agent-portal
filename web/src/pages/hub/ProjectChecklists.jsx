@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { CreateContextPicker } from '../../components/CreateContextPicker.jsx';
 import { AttachmentPicker } from '../../components/AttachmentPicker.jsx';
+import { EvidenceUsage } from '../../components/EvidenceUsage.jsx';
 import './project-checklists.css';
 
 const empty = () => ({ revision: 0, targets: [], items: [], analysis: [] });
@@ -23,6 +24,7 @@ export function ProjectChecklists({ projectId, canEdit }) {
   const [sources, setSources] = useState({ repoIds: [], docIds: [] });
   const [attachmentIds, setAttachmentIds] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [verified, setVerified] = useState(0);
   const endpoint = `/api/projects/${projectId}/checklists`;
   useEffect(() => {
     let active = true;
@@ -47,7 +49,7 @@ export function ProjectChecklists({ projectId, canEdit }) {
     setBusy(true); setError(''); setMessage('');
     try { const result = await api.post(`${endpoint}/items/${id}/verify`, {}); setDoc(result.checklist); setMessage('Verification finished.'); }
     catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setVerified((n) => n + 1); }
   }
   async function run(action) {
     setBusy(true); setError(''); setMessage('');
@@ -91,6 +93,7 @@ export function ProjectChecklists({ projectId, canEdit }) {
       <button className="btn btn-primary" disabled={busy || generating || uploading || !(sources.repoIds.length || sources.docIds.length || attachmentIds.length)} onClick={() => run('lifecycle')}>Generate lifecycle checklist</button>
     </details>}
     <p className="text-muted">{approved} of {doc.items.length} approved · Revision {doc.revision}{dirty ? ' · Unsaved changes (save to export)' : ''}{doc.generatedAt ? ` · Generated ${new Date(doc.generatedAt).toLocaleString()}` : ''}</p>
+    <EvidenceUsage projectId={projectId} refresh={verified} />
     <p className="text-muted">Static analysis supplies review prompts and file references. Approval requires a human review. Regeneration saves current changes first and keeps existing rows, notes, reviews and deletions.</p>
     <fieldset disabled={!canEdit || busy} className="checklist-providers">
       <legend>Deployment providers & services</legend>
@@ -123,6 +126,8 @@ export function ProjectChecklists({ projectId, canEdit }) {
       </div>
       <label>Configuration / review requirement<textarea maxLength={4000} rows={2} value={item.requirement} onChange={(e) => itemChange(item.id, 'requirement', e.target.value)} /></label>
       <label>Evidence references (one file:line, URL or document reference per line)<textarea rows={2} value={item.evidence.join('\n')} onChange={(e) => itemChange(item.id, 'evidence', e.target.value.split('\n'))} onBlur={() => itemChange(item.id, 'evidence', item.evidence.map((s) => s.trim()).filter(Boolean))} /></label>
+      <label>Evidence it is done (one citation per line; Verify checks them, and supported evidence lets the row be approved without a sign-off)<textarea rows={2} maxLength={5000} placeholder={'repo: infra/main.tf:10-20 @ 3f2a1c9\ndoc: design-1a2b3c.md # Deployment\nattachment: plan.pdf:5-9\nrun: aws sts get-caller-identity'} value={item.doneEvidence || ''} onChange={(e) => itemChange(item.id, 'doneEvidence', e.target.value)} /></label>
+      <p className="text-muted small">Lines: <code>repo: &lt;repo&gt;/&lt;path&gt;:&lt;start&gt;-&lt;end&gt; @ &lt;commit&gt;</code>, <code>doc: &lt;file in Knowledge&gt; # &lt;section heading&gt;</code>, <code>attachment: &lt;file&gt;:&lt;start&gt;-&lt;end&gt;</code> or <code>run: &lt;command&gt;</code> (attachment and run lines only on rows the agent generated). Your own statement is a sign-off.</p>
       <div className="checklist-grid"><label>Review status<select value={item.status} onChange={(e) => itemChange(item.id, 'status', e.target.value)}>{statuses.map((s) => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}</select></label><label>Review notes<textarea maxLength={4000} rows={2} value={item.notes} onChange={(e) => itemChange(item.id, 'notes', e.target.value)} /></label></div>
       {[['need', 'Why it is needed', item.needCitations], ['done', 'Evidence it is done', item.doneCitations]].map(([slot, label, cites]) => <p className="text-muted" key={slot}>{label}: {cites?.length ? cites.map(citeRef).join('; ') : 'no citation'}{cites?.length ? <> · <span className="checklist-verdict" title={item.verification?.[slot]?.reason}>{item.verification?.[slot]?.status ?? 'not verified'}</span></> : null}</p>)}
       {item.legacyApproved && <p className="text-muted">Approved before verification</p>}

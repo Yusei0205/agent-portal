@@ -192,13 +192,13 @@ export class DynamoDbCostReviewRepository implements CostReviewRepository {
     return resp.Item ? itemToVersion(resp.Item) : null;
   }
 
-  async setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>): Promise<void> {
+  async setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>, spec?: string): Promise<void> {
     await this.client.send(new UpdateItemCommand({
       TableName: this.tableName,
       Key: marshalItem({ PK: this.verPk(reviewId), SK: this.verSk(version) }),
-      UpdateExpression: 'SET #verification = :verification',
-      ExpressionAttributeNames: { '#verification': 'verification' },
-      ExpressionAttributeValues: marshalItem({ ':verification': JSON.stringify(v) }),
+      UpdateExpression: spec === undefined ? 'SET #verification = :verification' : 'SET #verification = :verification, #spec = :spec',
+      ExpressionAttributeNames: { '#verification': 'verification', ...(spec === undefined ? {} : { '#spec': 'spec' }) },
+      ExpressionAttributeValues: marshalItem({ ':verification': JSON.stringify(v), ...(spec === undefined ? {} : { ':spec': spec }) }),
     }));
   }
 }

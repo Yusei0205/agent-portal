@@ -7,6 +7,7 @@ import { AiChoicePicker } from '../components/AiChoicePicker.jsx';
 import { AwsRegionSelect } from '../components/AwsRegionSelect.jsx';
 import { CreateContextPicker } from '../components/CreateContextPicker.jsx';
 import { CostReviewViewer } from '../components/CostReviewViewer.jsx';
+import { EvidenceUsage } from '../components/EvidenceUsage.jsx';
 import { awsAccountBlocker } from '../components/costReviewAws.js';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
@@ -297,6 +298,12 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
   const [loaded, setLoaded] = useState(null);     // { spec, inputs, version }
   const [error, setError] = useState(null);
   const [checking, setChecking] = useState(false);
+  const [verifiedAt, setVerifiedAt] = useState(0);
+
+  // The check that follows a generation finishes after the version is shown: load its verdicts when it does.
+  useEffect(() => subscribeProject(projectId, (event) => {
+    if (event.type === 'cost-reviews.updated' && event.id === review.id && event.verified) setVerifiedAt(Date.now());
+  }), [projectId, review.id]);
 
   // A different review, or a new version of this one (a re-run finished), starts at its latest version.
   useEffect(() => { setSelected(null); }, [review.id, review.version]);
@@ -319,7 +326,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
       .then((r) => { if (live) setLoaded({ spec: r.spec && { ...r.spec, verification: r.verification }, inputs: r.inputs, version: shown }); })
       .catch((err) => { if (live) { setLoaded(null); setError(err.message || 'Could not load this version'); } });
     return () => { live = false; };
-  }, [projectId, review.id, shown]);
+  }, [projectId, review.id, shown, verifiedAt]);
 
   const spec = loaded?.version === shown ? loaded.spec : null;
   const inputs = (loaded?.version === shown ? loaded.inputs : null) ?? review.inputs;
@@ -429,6 +436,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
         </div>
       )}
       {error && <div className="error-note" role="alert">{error}</div>}
+      {spec && <EvidenceUsage projectId={projectId} refresh={`${checking}:${verifiedAt}`} />}
       {shown > 0 && !spec && !error && <div className="spinner" aria-label="Loading…" />}
 
       {spec && <CostReviewViewer key={`${review.id}:${shown}`} review={spec} onCorrectAssumptions={correct} />}

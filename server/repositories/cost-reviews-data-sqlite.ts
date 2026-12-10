@@ -110,7 +110,7 @@ export class SqliteCostReviewRepository implements CostReviewRepository {
     return row ? toVersion(row) : null;
   }
 
-  async setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>): Promise<void> {
-    dbRun('UPDATE cost_review_versions SET verification = ? WHERE review_id = ? AND version = ?', JSON.stringify(v), reviewId, version);
+  async setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>, spec?: string): Promise<void> {
+    dbRun('UPDATE cost_review_versions SET verification = ?, spec = COALESCE(?, spec) WHERE review_id = ? AND version = ?', JSON.stringify(v), spec ?? null, reviewId, version);
   }
 }

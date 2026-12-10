@@ -29,6 +29,8 @@ import { projectAwsEnv } from '../server/project-aws.ts';
 import { COST_REVIEW_LIMITS, validateCostReview } from '../server/cost-review-spec.ts';
 import { setAssistantGenerationForTest } from '../server/assistant/provider.ts';
 import { setVerifierModelForTest } from '../server/evidence-verify.ts';
+import { addLiveSubscriber } from '../server/events.ts';
+import type { ServerResponse } from 'node:http';
 import {
   costReviewForWorkflow,
   countCostExplorerCalls,
@@ -122,6 +124,12 @@ async function exercise(repo: CostReviewRepository, p1: string, p2: string): Pro
   await repo.setVersionVerification(id, 2, { f1: { status: 'supported', reason: 'ok', checkedAt: 'now', key: 'k', sources: [] } });
   assert.equal(JSON.parse((await repo.getVersionByNumber(id, 2))!.verification!).f1.status, 'supported');
   assert.equal((await repo.getVersionByNumber(id, 1))!.verification, null);
+  const specBefore = (await repo.getVersionByNumber(id, 3))!.spec;
+  await repo.setVersionVerification(id, 3, { f1: { status: 'partly', reason: 'r', checkedAt: 'now', key: 'k', sources: [] } }, '{"repinned":true}');
+  assert.equal((await repo.getVersionByNumber(id, 3))!.spec, '{"repinned":true}', 'a re-pinned spec is stored with the verdicts');
+  await repo.setVersionVerification(id, 3, { f1: { status: 'supported', reason: 'ok', checkedAt: 'now', key: 'k', sources: [] } });
+  assert.equal((await repo.getVersionByNumber(id, 3))!.spec, '{"repinned":true}', 'no spec given: the spec is kept');
+  assert.notEqual(specBefore, '{"repinned":true}');
   const v2 = await repo.getVersionByNumber(id, 2);
   assert.equal(v2?.spec, '{"v":2}');
   assert.equal(v2?.inputs, inputs);
@@ -920,6 +928,55 @@ describe('cost review routes', () => {
       assert.equal(asked.length, before);
       const md = await (await fetch(`${baseUrl}/api/projects/${projectId}/cost-reviews/${id}/versions/1/download?format=md`, { headers: { cookie: admin } })).text();
       assert.match(md, /Verification: stale\. It does/);
+    });
+
+    it('I1: Re-check of a stale repo citation cites the head, the model judges the new code, and the route returns what a reload shows', async () => {
+      const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+      const clone = path.join(config.dataDir, 'projects', projectSlug, 'repos', 'app2');
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: clone, encoding: 'utf8', env }).trim();
+      fs.mkdirSync(clone, { recursive: true });
+      git('init', '-q', '-b', 'main');
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: true\nother\n');
+      git('add', '-A'); git('commit', '-qm', 'init');
+      reply = '{"f1":{"status":"supported","reason":"NAT is on"}}';
+      const spec = review({ findings: [{ ...(review().findings as J[])[0], sources: [{ kind: 'repo', repo: 'app2', path: 'vpc.ts', lines: [1, 1], commit: git('rev-parse', 'HEAD') }] }] });
+      const { id, workflowId } = await pendingReview();
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput(workflowId, '', dir);
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: false\nother\n');
+      git('commit', '-qam', 'remove nat');
+      const head = git('rev-parse', 'HEAD');
+      assert.equal(((await api(`/${id}/versions/1`)).body as J).verification.f1.status, 'stale');
+      reply = '{"f1":{"status":"unsupported","reason":"NAT is off now"}}';
+      const re = await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+      assert.equal(re.status, 200, JSON.stringify(re.body));
+      assert.equal((re.body as J).verification.f1.status, 'unsupported');
+      const got = (await api(`/${id}/versions/1`)).body as J;
+      assert.equal(got.verification.f1.status, 'unsupported', 'a reload shows the same, no longer stale');
+      assert.equal(got.spec.findings[0].sources[0].commit, head);
+      // The route returns the presented verdicts: a later change shows stale in its answer too.
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: maybe\nother\n');
+      git('commit', '-qam', 'again');
+      setVerifierModelForTest(new Error('down'));
+      try {
+        const none = await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+        assert.equal(none.status, 400, 'I7: no sign-in');
+        assert.match(JSON.stringify(none.body), /stored verdicts were not changed/);
+      } finally { setVerifierModelForTest(model); }
+      const kept = (await getCostReviewRepository().getVersionByNumber(id, 1))!;
+      assert.equal(JSON.parse(kept.verification!).f1.reason, 'NAT is off now', 'the stored verdict is unchanged');
+      assert.equal(JSON.parse(kept.spec).findings[0].sources[0].commit, head, 'and so is the cited commit');
+    });
+
+    it('M2: the viewer is told when the check after generation has finished', async () => {
+      const events: J[] = [];
+      const res = { writableEnded: false, write: (d: string) => { events.push(JSON.parse(d.replace(/^data: /, ''))); return true; }, on: () => res, end: () => undefined };
+      const stop = addLiveSubscriber(projectId, res as unknown as ServerResponse);
+      try { await citedReview(); } finally { stop(); }
+      const updates = events.filter((e) => e.type === 'cost-reviews.updated');
+      assert.ok(updates.length >= 2);
+      assert.equal(updates.at(-1)!.verified, 1, 'the last update says the verdicts of version 1 are stored');
     });
   });
 

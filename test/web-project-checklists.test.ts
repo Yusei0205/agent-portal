@@ -43,6 +43,8 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     assert.deepEqual(await page.getByLabel('Checklist type').locator('option').allInnerTexts(), ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go-live']);
     await page.getByLabel('Owner').selectOption('vendor');
     await page.getByLabel('Waiting for').fill('Mail DNS records');
+    await page.getByLabel('Evidence it is done', { exact: false }).fill('doc: mail-1a2b3c.md # Sender domain');
+    await page.getByText('0 of 200 verification calls used this month').waitFor();
     await page.getByLabel('Review status').selectOption('approved');
     assert.equal(await page.getByRole('button', { name: 'Sign off', exact: true }).isDisabled(), true, 'needs a statement');
     await page.getByLabel('Sign-off statement').fill('Checked the mail console');
@@ -61,6 +63,8 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     assert.equal(saved.checklist.items[0].waitingFor, 'Mail DNS records');
     assert.equal(saved.checklist.items[0].signedOff.statement, 'Checked the mail console');
     assert.deepEqual(saved.checklist.items[0].evidence, ['docs/mail.md:4', 'https://example.com/audit']);
+    assert.deepEqual(saved.checklist.items[0].doneCitations, [{ kind: 'doc', doc: 'mail-1a2b3c.md', section: 'Sender domain' }]);
+    assert.equal(await page.getByLabel('Evidence it is done', { exact: false }).inputValue(), 'doc: mail-1a2b3c.md # Sender domain');
     await page.getByLabel('Review notes').fill('Updated review');
     assert.equal(await page.getByRole('link', { name: 'Export JSON' }).count(), 0, 'exports require saved edits');
     await page.getByRole('button', { name: 'Regenerate', exact: true }).click();

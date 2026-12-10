@@ -7,6 +7,10 @@ import type { Checklist } from '../server/project-checklist-analysis.ts';
 import { readChecklist, writeChecklist, ChecklistConflict } from '../server/repositories/project-checklists.ts';
 import { config } from '../server/config.ts';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
+import { execFileSync } from 'node:child_process';
+import { setAssistantGenerationForTest } from '../server/assistant/provider.ts';
+import { setVerifierModelForTest } from '../server/evidence-verify.ts';
+import { repoRefDir } from '../server/repos.ts';
 
 type Json = Record<string, any>;
 describe('project deployment and security checklists', () => {
@@ -297,6 +301,127 @@ describe('project deployment and security checklists', () => {
     assert.deepEqual(analysis.providers, []);
     assert.equal(analysis.files, 2);
     assert.ok(analysis.warnings.some((w) => w.includes('limits')));
+  });
+  describe('final review fixes', () => {
+    const model = { engine: 'claude-code' as const, credentialId: null, model: 'haiku-x', label: 'x' };
+    let prompts: string[] = [];
+    let verdict = 'supported';
+    before(() => {
+      setVerifierModelForTest(model);
+      setAssistantGenerationForTest(async (_s, user) => { prompts.push(user); return JSON.stringify(Object.fromEntries((JSON.parse(user) as Array<{ id: string }>).map(({ id }) => [id, { status: verdict, reason: 'judged' }]))); });
+    });
+    after(() => { setVerifierModelForTest(null); setAssistantGenerationForTest(null); });
+    const addRow = async (id: string, extra: Json = {}) => {
+      const doc = (await get()).checklist;
+      doc.items.push({ id, targetId: '', kind: 'deployment', category: 'Infra', resource: 'Bucket', requirement: 'The assets bucket is private', evidence: [], status: 'pending', notes: '', reviewedBy: null, reviewedAt: null, ...extra } as never);
+      const r = await save(doc);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+    };
+    const item = async (id: string) => (await get()).checklist.items.find((i) => i.id === id)! as Json;
+    const putRow = async (id: string, change: Json, extra: Json = {}) => {
+      const doc = (await get()).checklist;
+      Object.assign(doc.items.find((i) => i.id === id)!, change);
+      return fetchJson(baseUrl, url(), { cookie, method: 'PUT', body: { ...doc, ...extra } });
+    };
+    const verify = (id: string) => fetchJson(baseUrl, `${url()}/items/${id}/verify`, { method: 'POST', cookie });
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
+    let ev: string, sha: string;
+    before(async () => {
+      ev = repoRefDir(slug, 'evrepo');
+      await fs.mkdir(ev, { recursive: true });
+      git(ev, 'init', '-q', '-b', 'main');
+      await fs.writeFile(path.join(ev, 'main.tf'), 'acl = "private"\nversioning = true\n');
+      git(ev, 'add', '-A'); git(ev, 'commit', '-qm', 'init');
+      sha = git(ev, 'rev-parse', 'HEAD');
+    });
+
+    it('I4: "Evidence it is done" lines become done citations; Verify checks them; a supported row is approved without a sign-off', async () => {
+      await addRow('ev-1');
+      const person = await putRow('ev-1', { doneEvidence: 'person: I looked' });
+      assert.equal(person.status, 400);
+      assert.match(JSON.stringify(person.body), /a person's statement is recorded with Sign off/);
+      const bad = await putRow('ev-1', { doneEvidence: 'main.tf line 1' });
+      assert.equal(bad.status, 400);
+      assert.match(JSON.stringify(bad.body), /Evidence it is done line 1 must look like/);
+      const ok = await putRow('ev-1', { doneEvidence: `repo: evrepo/main.tf:1-1 @ ${sha}` });
+      assert.equal(ok.status, 200, JSON.stringify(ok.body));
+      let row = await item('ev-1');
+      assert.deepEqual(row.doneCitations, [{ kind: 'repo', repo: 'evrepo', path: 'main.tf', lines: [1, 1], commit: sha }]);
+      assert.equal(row.doneEvidence, `repo: evrepo/main.tf:1-1 @ ${sha}`);
+      assert.equal((await readChecklist(projectId))!.items.find((i) => i.id === 'ev-1')!.doneEvidence, undefined, 'computed, not stored');
+      verdict = 'supported';
+      const v = await verify('ev-1');
+      assert.equal(v.status, 200, JSON.stringify(v.body));
+      row = await item('ev-1');
+      assert.equal(row.verification.done.status, 'supported');
+      assert.match(prompts.at(-1)!, /acl = \\"private\\"/);
+      const approved = await putRow('ev-1', { status: 'approved' });
+      assert.equal(approved.status, 200, JSON.stringify(approved.body));
+      assert.equal((await item('ev-1')).signedOff, undefined);
+    });
+
+    it('I3: editing the requirement, category or resource resets the verdict and re-gates an approved row', async () => {
+      for (const [field, value] of [['requirement', 'Penetration test complete'], ['category', 'Security'], ['resource', 'Other bucket']]) {
+        const refused = await putRow('ev-1', { [field]: value });
+        assert.equal(refused.status, 400, `${field}: approved on a verdict for other text needs a sign-off`);
+        assert.match(JSON.stringify(refused.body), /Needs supported evidence or a sign-off/);
+      }
+      const pending = await putRow('ev-1', { status: 'pending', requirement: 'Penetration test complete' });
+      assert.equal(pending.status, 200, JSON.stringify(pending.body));
+      const row = await item('ev-1');
+      assert.equal(row.verification.done.status, 'not verified');
+      assert.match(row.verification.done.reason, /requirement changed/);
+      const notes = await putRow('ev-1', { notes: 'only a note' });
+      assert.equal(notes.status, 200);
+      assert.equal((await item('ev-1')).verification.done.status, 'not verified');
+    });
+
+    it('I1: Verify of a stale repo citation cites the head, judges the new text and is no longer stale', async () => {
+      await putRow('ev-1', { requirement: 'The assets bucket is private' });
+      verdict = 'supported';
+      assert.equal((await verify('ev-1')).status, 200);
+      await fs.writeFile(path.join(ev, 'main.tf'), 'acl = "public-read"\nversioning = true\n');
+      git(ev, 'commit', '-qam', 'open it');
+      const head = git(ev, 'rev-parse', 'HEAD');
+      assert.equal((await item('ev-1')).verification.done.status, 'stale');
+      verdict = 'unsupported';
+      const v = await verify('ev-1');
+      assert.equal(v.status, 200, JSON.stringify(v.body));
+      const shown = ((v.body as Json).checklist.items as Json[]).find((i) => i.id === 'ev-1')!;
+      assert.equal(shown.verification.done.status, 'unsupported');
+      assert.equal(shown.doneCitations[0].commit, head);
+      assert.match(prompts.at(-1)!, /public-read/);
+      assert.equal((await item('ev-1')).verification.done.status, 'unsupported', 'a reload shows the same');
+    });
+
+    it('I7: a Verify click with no sign-in leaves the stored verdicts unchanged and says why', async () => {
+      const before = (await readChecklist(projectId))!;
+      setVerifierModelForTest(null);
+      try {
+        const v = await fetchJson(baseUrl, `${url()}/items/ev-1/verify`, { method: 'POST', cookie: editorCookie });
+        assert.equal(v.status, 400);
+        assert.match(JSON.stringify(v.body), /needs your Claude or Codex sign-in; the stored verdicts were not changed/);
+      } finally { setVerifierModelForTest(model); }
+      const afterDoc = (await readChecklist(projectId))!;
+      assert.equal(afterDoc.revision, before.revision);
+      assert.deepEqual(afterDoc.items.find((i) => i.id === 'ev-1')!.verification, before.items.find((i) => i.id === 'ev-1')!.verification);
+    });
+
+    it('I7: the month\'s usage and the cap are shown to members; only editors set the cap', async () => {
+      const usage = `/api/projects/${projectId}/evidence/usage`;
+      const seen = await fetchJson(baseUrl, usage, { cookie: viewerCookie });
+      assert.equal(seen.status, 200);
+      assert.equal((seen.body as Json).cap, 200);
+      assert.ok((seen.body as Json).used >= 2);
+      assert.equal((seen.body as Json).canEdit, false);
+      assert.equal((await fetchJson(baseUrl, usage, { cookie: viewerCookie, method: 'PUT', body: { cap: 5 } })).status, 403);
+      assert.equal((await fetchJson(baseUrl, usage, { cookie: outsiderCookie })).status, 404);
+      assert.equal((await fetchJson(baseUrl, usage, { cookie: editorCookie, method: 'PUT', body: { cap: -1 } })).status, 400);
+      const set = await fetchJson(baseUrl, usage, { cookie: editorCookie, method: 'PUT', body: { cap: 5 } });
+      assert.equal(set.status, 200);
+      assert.equal((set.body as Json).cap, 5);
+      assert.equal(((await fetchJson(baseUrl, usage, { cookie: editorCookie })).body as Json).canEdit, true);
+    });
   });
 });
 

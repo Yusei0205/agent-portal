@@ -24,6 +24,7 @@ import { getProjectRow } from './project-access.ts';
 import { turnsInProcessing } from './checklist-turns.ts';
 import { createInboxItem } from './inbox.ts';
 import { parseCitation } from './evidence.ts';
+import { redactSecrets } from './agentcore-memory.ts';
 import type { Citation } from './evidence.ts';
 import { verifyClaims } from './evidence-verify.ts';
 import { CITATION_SHAPES, COST_REVIEW_LIMITS, costReviewFromReply } from './cost-review-spec.ts';
@@ -179,7 +180,8 @@ function readRows(source: string): { items: ChecklistItem[]; notes: string[]; dr
   const items: ChecklistItem[] = [], notes: string[] = [], dropped = new Map<string, string>();
   for (const [n, raw] of parsed.rows.slice(0, MAX_ROWS).entries()) {
     const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-    const text = (v: unknown, max: number) => typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : '';
+    // Agent-written text is scrubbed like a cost review field: secrets redacted, one line, capped.
+    const text = (v: unknown, max: number) => typeof v === 'string' && v.trim() && v.length <= max ? redactSecrets(v.replace(/\s*\n\s*/g, ' ').trim()) : '';
     const category = text(r.category, 120), requirement = text(r.requirement, 1000);
     if (!KINDS.includes(r.kind as ChecklistItem['kind']) || !category || !requirement || !['team', 'client', 'vendor'].includes(String(r.owner))) {
       notes.push(`rows[${n}] was ignored: it needs a kind of ${KINDS.join(', ')}, a category, a requirement (up to 1000 characters) and an owner of team, client or vendor`);
@@ -188,7 +190,15 @@ function readRows(source: string): { items: ChecklistItem[]; notes: string[]; dr
     const kind = r.kind as ChecklistItem['kind'];
     const cites: Citation[] = [], bad: string[] = [];
     for (const [c, v] of (Array.isArray(r.needCitations) ? r.needCitations : []).slice(0, 5).entries()) {
-      try { cites.push(parseCitation(v, `needCitations[${c}]`)); } catch (e) { bad.push((e as Error).message); }
+      try {
+        const cite = parseCitation(v, `needCitations[${c}]`) as Record<string, unknown>;
+        for (const k of ['repo', 'path', 'doc', 'section', 'name', 'command']) {
+          if (typeof cite[k] !== 'string') continue;
+          if ((cite[k] as string).length > COST_REVIEW_LIMITS.shortChars) throw new Error(`needCitations[${c}].${k} is longer than ${COST_REVIEW_LIMITS.shortChars} characters`);
+          cite[k] = text(cite[k], COST_REVIEW_LIMITS.shortChars);
+        }
+        cites.push(cite as Citation);
+      } catch (e) { bad.push(redactSecrets((e as Error).message)); }
     }
     const id = stableId(`lifecycle:${kind}:${category}:${requirement}`);
     if (bad.length) dropped.set(id, `${bad.length} citation${bad.length > 1 ? 's' : ''} ignored: ${bad.join('; ')}`);

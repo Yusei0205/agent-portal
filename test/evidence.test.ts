@@ -10,7 +10,7 @@ import { generateId, now } from '../server/util.ts';
 import { getKnowledgeRepository } from '../server/repositories/knowledge.ts';
 import { getAiAttachmentRepository } from '../server/repositories/ai-attachments.ts';
 import { getSessionsRepository } from '../server/repositories/sessions.ts';
-import { parseCitation, resolveCitation, EXCERPT_CHARS } from '../server/evidence.ts';
+import { parseCitation, resolveCitation, parseEvidenceLines, formatEvidenceLines, EXCERPT_CHARS } from '../server/evidence.ts';
 import type { ResolveContext } from '../server/evidence.ts';
 
 const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
@@ -154,5 +154,60 @@ describe('evidence', () => {
     const none = await resolveCitation({ kind: 'run', command: 'aws ec2 describe-vpcs' }, { ...ctx, runId });
     assert.ok(!none.ok);
     assert.match(none.reason, /source missing/);
+  });
+
+  it('I2: without call ids, overlapping calls of one tool or a repeated command are "ambiguous", never paired with the wrong output', async () => {
+    const repo = getSessionsRepository();
+    const newRun = async () => {
+      const wid = generateId(), runId = generateId();
+      getDb().prepare(`INSERT INTO p6_workflows (id, project_id, goal, status, engine, trust_tools, repo_ids, iteration_count, max_iterations, kind, created_at, updated_at) VALUES (?,?,'g','done','demo',0,'[]',1,1,'chat',?,?)`).run(wid, projectId, now(), now());
+      await repo.createRun({ id: runId, workflow_id: wid, status: 'done', started_at: now(), finished_at: now(), cost_usd: 0, input_tokens: 0, output_tokens: 0, created_at: now() });
+      return { runId, add: (type: string, payload: object) => repo.appendRunEvent(runId, type, JSON.stringify(payload), now()) };
+    };
+    // Claude Code runs read-only Bash calls in parallel: start(A), start(B), end(A), end(B), with no call ids.
+    const a = await newRun();
+    await a.add('tool-start', { toolName: 'Bash', toolInput: { command: 'echo A' } });
+    await a.add('tool-start', { toolName: 'Bash', toolInput: { command: 'echo B' } });
+    await a.add('tool-end', { toolName: 'Bash', output: 'out-A' });
+    await a.add('tool-end', { toolName: 'Bash', output: 'out-B' });
+    for (const command of ['echo A', 'echo B']) {
+      const r = await resolveCitation({ kind: 'run', command }, { ...ctx, runId: a.runId });
+      assert.ok(!r.ok);
+      assert.equal(r.reason, 'source missing: ambiguous: several calls overlap');
+    }
+    // The same command run twice: which output is meant cannot be told.
+    const b = await newRun();
+    for (const out of ['first', 'second']) {
+      await b.add('tool-start', { toolName: 'Bash', toolInput: { command: 'date' } });
+      await b.add('tool-end', { toolName: 'Bash', output: out });
+    }
+    const twice = await resolveCitation({ kind: 'run', command: 'date' }, { ...ctx, runId: b.runId });
+    assert.ok(!twice.ok);
+    assert.match(twice.reason, /ambiguous/);
+    // One call, overlapped only by another tool, still resolves.
+    const c = await newRun();
+    await c.add('tool-start', { toolName: 'Bash', toolInput: { command: 'ls' } });
+    await c.add('tool-start', { toolName: 'Read', toolInput: {} });
+    await c.add('tool-end', { toolName: 'Read', output: 'file' });
+    await c.add('tool-end', { toolName: 'Bash', output: 'listing' });
+    const one = await resolveCitation({ kind: 'run', command: 'ls' }, { ...ctx, runId: c.runId });
+    assert.ok(one.ok && /listing/.test(one.excerpt));
+  });
+
+  it('I4: the short evidence form parses to citations and back, and rejects person lines and bad lines', () => {
+    const text = 'repo: infra/main.tf:10-20 @ 3f2a1c9\n\ndoc: design-1a2b3c.md # Deployment\nattachment: plan v2.pdf:5\nrun: aws sts get-caller-identity\nrepo: My API/src/a:b.ts:3-4 @ abcdef0';
+    const cites = parseEvidenceLines(text);
+    assert.deepEqual(cites, [
+      { kind: 'repo', repo: 'infra', path: 'main.tf', lines: [10, 20], commit: '3f2a1c9' },
+      { kind: 'doc', doc: 'design-1a2b3c.md', section: 'Deployment' },
+      { kind: 'attachment', name: 'plan v2.pdf', lines: [5, 5] },
+      { kind: 'run', command: 'aws sts get-caller-identity' },
+      { kind: 'repo', repo: 'My API', path: 'src/a:b.ts', lines: [3, 4], commit: 'abcdef0' },
+    ]);
+    assert.deepEqual(parseEvidenceLines(formatEvidenceLines(cites)), cites);
+    assert.deepEqual(parseEvidenceLines(''), []);
+    assert.throws(() => parseEvidenceLines('person: I checked it'), /line 1: a person's statement is recorded with Sign off/);
+    assert.throws(() => parseEvidenceLines('repo: main.tf:1-2'), /line 1 must look like/);
+    assert.throws(() => parseEvidenceLines('run: ls\nrepo: infra/main.tf:1-2 @ nothex'), /line 2.commit must be a git commit hash/);
   });
 });

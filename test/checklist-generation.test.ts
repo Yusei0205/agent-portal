@@ -65,7 +65,7 @@ describe('agent-generated lifecycle checklist', () => {
     fs.writeFileSync(path.join(dir, `${docId}.md`), '# Solution design\nThe client creates the IAM role for the portal.');
     setVerifierModelForTest({ engine: 'claude-code', credentialId: null, model: 'haiku-x', label: 'x' });
     // Claims whose text says "Unproven" are unsupported, "Unjudged" ones are left out of the reply; the rest are supported.
-    setAssistantGenerationForTest(async (_s, user) => JSON.stringify(Object.fromEntries([...user.matchAll(/^Claim (\S+): (.*)$/gm)].filter(([, , text]) => !/Unjudged/.test(text)).map(([, id, text]) => [id, { status: /Unproven/.test(text) ? 'unsupported' : 'supported', reason: /Unproven/.test(text) ? 'The section does not say that' : 'Stated in the design' }]))));
+    setAssistantGenerationForTest(async (_s, user) => JSON.stringify(Object.fromEntries((JSON.parse(user) as Array<{ id: string; claim: string }>).filter(({ claim }) => !/Unjudged/.test(claim)).map(({ id, claim }) => [id, { status: /Unproven/.test(claim) ? 'unsupported' : 'supported', reason: /Unproven/.test(claim) ? 'The section does not say that' : 'Stated in the design' }]))));
   });
   beforeEach(() => { turns.length = 0; queuedDeps.startRun = async (id: string) => { turns.push(id); return 'run'; }; });
   after(async () => {
@@ -153,6 +153,27 @@ describe('agent-generated lifecycle checklist', () => {
     const g2 = await start();
     await processChecklistGeneration(g2.workflowId, '', g2.workDir);
     assert.match((await checklist()).generation.error, /checklist-rows\.json/);
+  });
+
+  it('I5: agent-written rows are scrubbed like cost review fields: secrets redacted, one line, capped (row, citation and Inbox)', async () => {
+    queuedDeps.startRun = async () => { throw new Error('no more turns'); };
+    const g = await start();
+    const key = 'AKIA' + 'ABCDEFGHIJKLMNOP';
+    await turn(g, [row(`Unproven rotate ${key}\n  in the vault`, {
+      kind: 'security', owner: 'team', category: 'Secrets\nrotation', waitingFor: `token: ${'x'.repeat(20)}`,
+      needCitations: [{ kind: 'run', command: `curl -H 'Authorization: Bearer ${'a'.repeat(24)}' https://x` }, { kind: 'run', command: 'y'.repeat(400) }],
+    })]);
+    const kept = (await checklist()).checklist.items.find((i: J) => String(i.requirement).startsWith('Unproven rotate'));
+    assert.ok(kept, 'the row was merged');
+    assert.equal(kept.requirement, 'Unproven rotate [aws key removed] in the vault');
+    assert.equal(kept.category, 'Secrets rotation');
+    assert.equal(kept.waitingFor, 'token: [removed]');
+    assert.equal(kept.needCitations.length, 1, 'an over-long citation is dropped with a note');
+    assert.equal(kept.needCitations[0].command, "curl -H 'Authorization: Bearer [token removed]' https://x");
+    assert.match(kept.verification.need.reason, /longer than 300 characters/);
+    const item = (await inbox()).find((i) => JSON.parse(i.payload).rows.some((r: J) => r.id === kept.id))!;
+    assert.ok(item, 'listed in the Inbox');
+    assert.ok(!item.payload.includes(key) && !item.payload.includes('a'.repeat(24)));
   });
 
   it('rows the verifier could not judge are merged with their verdict, not sent back', async () => {

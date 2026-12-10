@@ -21,6 +21,8 @@ export interface ChecklistItem {
   origin?: { runId?: string; attachmentIds: string[] };
   /** Computed on read, never stored: approved before verification existed. */
   legacyApproved?: boolean;
+  /** Computed on read, never stored: `doneCitations` in the short form the page edits (evidence.ts parseEvidenceLines). */
+  doneEvidence?: string;
   category: string; resource: string; requirement: string;
   evidence: string[]; status: 'pending' | 'in_progress' | 'approved' | 'blocked' | 'not_applicable';
   notes: string; reviewedBy: string | null; reviewedAt: string | null;
