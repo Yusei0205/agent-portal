@@ -9,7 +9,8 @@ import { AWS_ACCOUNT_LABELS, CATEGORY_LABELS, STATUS_LABELS, costExplorerLabel, 
 /**
  * A cost review as a walkthrough, in the style of a lesson: a metric strip, an isometric map of the components, an
  * explanation panel and a numbered step timeline. Steps come from buildSteps (costReviewSteps.js), never from the agent.
- * Props: review (the derived spec of one version), onCorrectAssumptions (opens the re-run form with the assumptions filled in).
+ * Props: review (the derived spec of one version), onCorrectAssumptions (opens the re-run form with the assumptions filled in),
+ * fitKey (a change, such as the page's side column opening or closing, fits the map to its new box as Fit does).
  * Keys: ← → step, R replays the step's animation, Space pauses it. Reduced motion: no animation, highlight only.
  */
 
@@ -113,7 +114,7 @@ function Timeline({ steps, index, onGo }) {
   );
 }
 
-export function CostReviewViewer({ review, onCorrectAssumptions }) {
+export function CostReviewViewer({ review, onCorrectAssumptions, fitKey }) {
   const rootRef = useRef(null);
   const steps = useMemo(() => buildSteps(review), [review]);
   const layout = useMemo(() => layoutReview(review), [review]);
@@ -124,6 +125,9 @@ export function CostReviewViewer({ review, onCorrectAssumptions }) {
   const [costHeat, setCostHeat] = useState(false);
   const [findingsOnly, setFindingsOnly] = useState(false);
   const [zoom, setZoom] = useState(1);
+  // The box around the map changed size (fitKey): back to the fitted zoom, and the canvas recentres the step's tiles.
+  const [fittedFor, setFittedFor] = useState(fitKey);
+  if (fittedFor !== fitKey) { setFittedFor(fitKey); setZoom(1); }
   const reducedMotion = useReducedMotion();
 
   const at = Math.min(index, steps.length - 1);
@@ -203,6 +207,7 @@ export function CostReviewViewer({ review, onCorrectAssumptions }) {
             replayKey={`${step.id}:${replayKey}`}
             reducedMotion={reducedMotion}
             zoom={zoom}
+            fitKey={fitKey}
           />
           <ul className="cr-legend" aria-label="Status colours">
             {Object.entries(STATUS_LABELS).map(([status, label]) => (

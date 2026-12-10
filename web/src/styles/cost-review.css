@@ -372,6 +372,10 @@
 .cr-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
 .cr-page.is-side-open { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
 .cr-page-side, .cr-page-main { min-width: 0; }
+/* The side column is narrow: its buttons (Correct and re-run) wrap their text instead of sticking out, and keep room
+   for a template's hard drop shadow (pixel: 3px) inside the column. */
+@media (min-width: 901px) { .cr-page-side { padding-right: 4px; } }
+.cr-page-side .btn { white-space: normal; text-align: left; }
 @media (max-width: 900px) {
   .cr-page.is-side-open { grid-template-columns: minmax(0, 1fr); }
 }

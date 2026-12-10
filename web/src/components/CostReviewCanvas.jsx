@@ -70,7 +70,7 @@ function TileLabels({ tile, dimmed, currency, onSelect }) {
 
 export function CostReviewCanvas({
   review, layout, activeIds, activeEdgeIds, showEdgeLabels, selectedId, onSelect,
-  costHeat, findingsOnly, paused, replayKey, reducedMotion, zoom,
+  costHeat, findingsOnly, paused, replayKey, reducedMotion, zoom, fitKey,
 }) {
   const boxRef = useRef(null);
   const svgRef = useRef(null);
@@ -101,7 +101,8 @@ export function CostReviewCanvas({
     else svg.unpauseAnimations();
   }, [paused, reducedMotion, replayKey]);
 
-  // Bring the step's tiles into view when the map is bigger than its box (a phone, or zoomed in).
+  // Bring the step's tiles into view when the map is bigger than its box (a phone, or zoomed in), and again when the box
+  // changes size (fitKey: the page's side column opened or closed).
   useEffect(() => {
     const box = boxRef.current;
     const svg = svgRef.current;
@@ -116,7 +117,7 @@ export function CostReviewCanvas({
     const midX = ((Math.min(...xs) + Math.max(...xs)) / 2 - layout.viewBox.x) * scale + svgRect.left - boxRect.left + box.scrollLeft;
     const midY = ((Math.min(...ys) + Math.max(...ys)) / 2 - layout.viewBox.y) * scale + svgRect.top - boxRect.top + box.scrollTop;
     box.scrollTo({ left: midX - box.clientWidth / 2, top: midY - box.clientHeight / 2, behavior: reducedMotion ? 'auto' : 'smooth' });
-  }, [activeIds, layout, zoom, reducedMotion]);
+  }, [activeIds, layout, zoom, reducedMotion, fitKey]);
 
   // Drag the grid paper to pan; tiles keep their clicks.
   const onPointerDown = (event) => {

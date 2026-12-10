@@ -347,7 +347,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
           )}
           {assumptions.length > 0 && (
             <section aria-label="Assumptions">
-              <div className="row tight" style={{ justifyContent: 'space-between' }}>
+              <div className="row tight" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
                 <h4>Assumptions</h4>
                 <button type="button" className="btn btn-sm" onClick={correct} disabled={review.generating}>Correct and re-run</button>
               </div>
@@ -411,7 +411,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
       {error && <div className="error-note" role="alert">{error}</div>}
       {shown > 0 && !spec && !error && <div className="spinner" aria-label="Loading…" />}
 
-      {spec && <CostReviewViewer key={`${review.id}:${shown}`} review={spec} onCorrectAssumptions={correct} />}
+      {spec && <CostReviewViewer key={`${review.id}:${shown}`} review={spec} onCorrectAssumptions={correct} fitKey={sideOpen} />}
     </div>
     </div>
   );

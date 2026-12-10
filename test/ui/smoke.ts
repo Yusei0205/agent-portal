@@ -1412,6 +1412,43 @@ async function main() {
           await p.emulateMedia({ reducedMotion: 'no-preference' });
         }
 
+        // With the side column open at desktop widths: "Correct and re-run" stays inside the column, and opening or closing
+        // the column fits the map to its new box (as Fit does) even after zooming in.
+        const fitted = () => viewer.locator('.cr-canvas').evaluate((box: HTMLElement) => {
+          const svg = box.querySelector('svg') as SVGSVGElement;
+          const want = Math.max(box.clientWidth, Math.round(svg.viewBox.baseVal.width * 0.62)); // CostReviewCanvas MIN_SCALE
+          return Math.abs(svg.getBoundingClientRect().width - want) <= 2;
+        });
+        for (const width of [1440, 1100]) {
+          await p.setViewportSize({ width, height: 900 });
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          if (await fitted()) throw new Error('Zooming in did not change the map (else this check proves nothing)');
+          await side.click();
+          const sideCol = p.locator('#cr-side');
+          await sideCol.waitFor({ timeout: T.short });
+          if (!(await fitted())) throw new Error(`Opening the side column did not fit the map at ${width}px`);
+          // Both buttons: the side column's and the metric strip's, each inside its own column, its drop shadow included (the
+          // pixel template's hard shadow is part of how the button looks), with none of its text cut off.
+          const out = await p.evaluate(() => [...document.querySelectorAll('button')]
+            .filter((b) => b.textContent?.trim() === 'Correct and re-run')
+            .map((b) => {
+              const box = b.closest('#cr-side, .cr-metric') as HTMLElement;
+              const r = b.getBoundingClientRect();
+              const c = box.getBoundingClientRect();
+              // box-shadow "<colour> <x> <y> <blur> <spread>": how far it reaches past the right edge.
+              const [x = 0, , blur = 0, spread = 0] = (getComputedStyle(b).boxShadow.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+              const right = r.right + Math.max(0, x + blur + spread);
+              const inside = r.left >= c.left - 1 && right <= c.right + 1 && b.scrollWidth <= b.clientWidth + 1;
+              return inside ? '' : `${box.id || box.className}: button ${Math.round(r.left)}-${Math.round(right)} (scroll ${b.scrollWidth}/${b.clientWidth}), column ${Math.round(c.left)}-${Math.round(c.right)}`;
+            }));
+          if (out.length !== 2 || out.some(Boolean)) throw new Error(`"Correct and re-run" sticks out at ${width}px: ${JSON.stringify(out)}`);
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          await side.click();
+          await sideCol.waitFor({ state: 'detached', timeout: T.short });
+          if (!(await fitted())) throw new Error(`Closing the side column did not fit the map at ${width}px`);
+        }
+
         for (const width of [1280, 390]) {
           await p.setViewportSize({ width, height: 800 });
           await p.waitForTimeout(200);
