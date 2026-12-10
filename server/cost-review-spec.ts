@@ -74,7 +74,8 @@ export interface CostReviewFinding {
   componentIds: string[];
   /** Monthly; cost findings only. */
   saving: Range | null;
-  effort: (typeof EFFORTS)[number];
+  /** Required for cost findings; other categories may leave it out (never defaulted). */
+  effort?: (typeof EFFORTS)[number];
   why: string;
   fix: string;
   sources: CostReviewSource[];
@@ -214,6 +215,50 @@ function unique(ids: string[], where: string): void {
   }
 }
 
+const KIND_PLURAL: Record<string, string> = { Finding: 'Findings', Component: 'Components', Connection: 'Connections', Assumption: 'Assumptions' };
+const MAX_PROBLEM_LINES = 10;
+
+/** Runs `fn` on every entry and keeps going after a problem, so the person sees all of them at once. */
+function each<T, R>(items: T[], errors: string[], fn: (item: T, i: number) => R): R[] {
+  const out: R[] = [];
+  items.forEach((item, i) => {
+    try { out.push(fn(item, i)); } catch (e) {
+      if (!(e instanceof CostReviewError)) throw e;
+      errors.push(e.message);
+    }
+  });
+  return out;
+}
+
+/** Same problem on several entries becomes one line ("Findings 9-17: effort is missing."); the whole message stays short. */
+function problemMessage(errors: string[]): string {
+  const groups = new Map<string, { kind: string; nums: number[]; first: string }>();
+  for (const m of errors) {
+    const hit = /^(Finding|Component|Connection|Assumption) (\d+) (.*)$/s.exec(m);
+    const key = hit ? `${hit[1]} ${hit[3]}` : m;
+    const g = groups.get(key) ?? { kind: hit?.[1] ?? '', nums: [], first: m };
+    if (hit) g.nums.push(Number(hit[2]));
+    groups.set(key, g);
+  }
+  const lines = [...groups.entries()].map(([key, g]) => {
+    if (g.nums.length < 2) return g.first.slice(0, 300);
+    const runs: string[] = [];
+    for (let i = 0; i < g.nums.length; ) {
+      let j = i;
+      while (j + 1 < g.nums.length && g.nums[j + 1] === g.nums[j] + 1) j++;
+      runs.push(j > i ? `${g.nums[i]}-${g.nums[j]}` : String(g.nums[i]));
+      i = j + 1;
+    }
+    return `${KIND_PLURAL[g.kind]} ${runs.join(', ')}: ${key.slice(g.kind.length + 1, 300)}`;
+  });
+  const shown = lines.slice(0, MAX_PROBLEM_LINES).join(' ');
+  return lines.length > MAX_PROBLEM_LINES ? `${shown} And ${lines.length - MAX_PROBLEM_LINES} more problems.` : shown;
+}
+
+function throwProblems(errors: string[]): void {
+  if (errors.length) throw new CostReviewError(problemMessage(errors));
+}
+
 /**
  * Check an agent's review and return a clean copy: known fields only, trimmed and secret-scrubbed text, every reference
  * resolved. Throws CostReviewError with a message for the person.
@@ -245,7 +290,8 @@ export function validateCostReview(input: unknown): CostReview {
     notes: strings(ds.notes, 'Data source note', L.notes, L.shortChars),
   };
 
-  const assumptions: CostReviewAssumption[] = list(r.assumptions, 'The assumptions', L.assumptions).map((a, i) => {
+  const errors: string[] = [];
+  const assumptions: CostReviewAssumption[] = each(list(r.assumptions, 'The assumptions', L.assumptions), errors, (a, i) => {
     const o = obj(a, `Assumption ${i + 1}`);
     return {
       id: ident(o.id, `Assumption ${i + 1} id`, `a${i + 1}`),
@@ -254,10 +300,11 @@ export function validateCostReview(input: unknown): CostReview {
       source: oneOf(o.source, `Assumption ${i + 1} source`, ASSUMPTION_SOURCES, 'assumed'),
     };
   });
+  throwProblems(errors);
   unique(assumptions.map((a) => a.id), 'The assumption id');
   const assumptionIds = new Set(assumptions.map((a) => a.id));
 
-  const components: CostReviewComponent[] = list(r.components, 'The components', L.components).map((c, i) => {
+  const components: CostReviewComponent[] = each(list(r.components, 'The components', L.components), errors, (c, i) => {
     const where = `Component ${i + 1}`;
     const o = obj(c, where);
     const cost = range(o.monthlyCost, `${where} monthly cost`);
@@ -278,11 +325,12 @@ export function validateCostReview(input: unknown): CostReview {
       sources: sources(o.sources, where),
     };
   });
+  throwProblems(errors);
   if (!components.length) throw new CostReviewError('The review has no components: list at least one AWS service or part of the solution.');
   unique(components.map((c) => c.id), 'The component id');
   const componentIds = new Set(components.map((c) => c.id));
 
-  const connections: CostReviewConnection[] = list(r.connections, 'The connections', L.connections).map((c, i) => {
+  const connections: CostReviewConnection[] = each(list(r.connections, 'The connections', L.connections), errors, (c, i) => {
     const where = `Connection ${i + 1}`;
     const o = obj(c, where);
     const from = text(o.from, `${where} from`, L.idChars, true);
@@ -293,7 +341,7 @@ export function validateCostReview(input: unknown): CostReview {
     return { from, to, label: text(o.label, `${where} label`, L.shortChars) };
   });
 
-  const findings: CostReviewFinding[] = list(r.findings, 'The findings', L.findings).map((f, i) => {
+  const findings: CostReviewFinding[] = each(list(r.findings, 'The findings', L.findings), errors, (f, i) => {
     const where = `Finding ${i + 1}`;
     const o = obj(f, where);
     const category = oneOf(o.category, `${where} category`, CATEGORIES);
@@ -313,12 +361,14 @@ export function validateCostReview(input: unknown): CostReview {
       severity: oneOf(o.severity, `${where} severity`, SEVERITIES),
       componentIds: ids,
       saving,
-      effort: oneOf(o.effort, `${where} effort`, EFFORTS),
+      // Only cost findings must have an effort; for the rest a missing one stays missing.
+      ...(category !== 'cost' && !text(o.effort, `${where} effort`, 40) ? {} : { effort: oneOf(o.effort, `${where} effort`, EFFORTS) }),
       why: text(o.why, `${where} why`, L.textChars),
       fix: text(o.fix, `${where} fix`, L.textChars),
       sources: sources(o.sources, where),
     };
   });
+  throwProblems(errors);
   unique(findings.map((f) => f.id), 'The finding id');
 
   const billedOther = list(r.billedOther, 'The other billed spend', L.billedOther).map((b, i) => {
@@ -446,7 +496,7 @@ export const COST_REVIEW_FORMAT = `{
     "severity": "high | medium | low",
     "componentIds": ["c5"],
     "saving": { "low": 120, "high": 180 },
-    "effort": "S | M | L",
+    "effort": "S | M | L (every finding gets one)",
     "why": "Markdown", "fix": "Markdown",
     "sources": [{ "kind": "file", "ref": "infra/vpc.ts:41" }]
   }],
@@ -480,7 +530,7 @@ export function composeCostReviewPrompt(o: {
       ? `Try aws ce get-cost-and-usage for the last 3 full months, grouped by service. Make at most 20 Cost Explorer calls in total (each costs about USD 0.01, billed to that account). If it is denied, set "costExplorer" to "denied", add a note and carry on with estimates. If it works, the costs it shows are "billed" (evidence and basis), and billed spend that fits no component goes into "billedOther".`
       : `Do not call Cost Explorer: set "costExplorer" to "not-used".`,
     `Price everything else from public AWS on-demand prices for ${o.region}, as a low-high monthly range in USD with "basis": "estimated". Use the workload below first; for every number you need that was not given, propose one and list it in "assumptions" with "source": "assumed" (values you read from the account are "measured", values from the user are "user"), and link it from the components it affects.`,
-    `Find improvements: cost (right-sizing, Graviton, Savings Plans or Reserved Instances, storage classes, lifecycle rules, VPC endpoints instead of NAT, on-demand vs provisioned, log retention, idle resources...) and architecture (reliability, security, performance, operations). Each finding names its components, why, the fix, the effort, its sources and, for cost findings only, the monthly saving range.`,
+    `Find improvements: cost (right-sizing, Graviton, Savings Plans or Reserved Instances, storage classes, lifecycle rules, VPC endpoints instead of NAT, on-demand vs provisioned, log retention, idle resources...) and architecture (reliability, security, performance, operations). Each finding names its components, why, the fix, the effort, its sources and, for cost findings only, the monthly saving range. Every finding, whatever its category, gets an "effort" of S, M or L.`,
     `Write ${COST_REVIEW_FILE} in your working folder (not inside repos/).`,
   ];
   return [
@@ -578,7 +628,7 @@ export function costReviewMarkdown(r: DerivedCostReview, meta: { title: string; 
       out.push(
         `### ${i + 1}. ${f.title}`,
         [
-          `${f.category}, severity ${f.severity}, effort ${f.effort}${f.saving ? `, saving ${usdRange(f.saving)} per month` : ''}.`,
+          `${f.category}, severity ${f.severity}, effort ${f.effort ?? 'not given'}${f.saving ? `, saving ${usdRange(f.saving)} per month` : ''}.`,
           f.componentIds.length ? `Components: ${f.componentIds.map((id) => names.get(id) ?? id).join(', ')}.` : '',
         ].filter(Boolean).join(' '),
       );

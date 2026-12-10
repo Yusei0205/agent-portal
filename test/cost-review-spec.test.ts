@@ -253,6 +253,55 @@ describe('validateCostReview', () => {
   });
 });
 
+describe('effort on findings', () => {
+  const noEffort = (r: Any, i: number) => { delete r.findings[i].effort; };
+
+  it('is optional on a non-cost finding and stays absent', () => {
+    const r = fullReview();
+    noEffort(r, 2);
+    const v = validateCostReview(r);
+    assert.equal('effort' in v.findings[2], false);
+    const md = costReviewMarkdown(deriveCostReview(v), { title: 'T', version: 1, createdAt: '2026-12-09' });
+    assert.match(md, /reliability, severity medium, effort not given\./);
+    assert.doesNotMatch(md, /undefined/);
+  });
+
+  it('is required on a cost finding, and a given value must be S, M or L on any category', () => {
+    rejects((r) => noEffort(r, 0), /Finding 1 effort is missing/);
+    rejects((r) => { r.findings[2].effort = 'XL'; }, /Finding 3 effort must be one of/);
+  });
+
+  it('reports every problem, grouped, and stays short', () => {
+    const r = fullReview();
+    r.findings = Array.from({ length: 12 }, (_, i) => ({ id: `g${i}`, title: 't', category: 'cost', severity: 'low', componentIds: ['c1'] }));
+    r.findings[3].severity = 'urgent';
+    assert.throws(() => validateCostReview(r), (e: unknown) => {
+      const m = (e as Error).message;
+      assert.match(m, /Findings 1-3, 5-12: effort is missing\./);
+      assert.match(m, /Finding 4 severity must be one of/);
+      return true;
+    });
+    r.findings = Array.from({ length: 40 }, (_, i) => ({ id: `g${i}`, title: 't', category: 'cost', severity: 'low', componentIds: [`x${i}`] }));
+    r.findings.forEach((f: Any, i: number) => { f.effort = i % 2 ? 'XL' : undefined; });
+    assert.throws(() => validateCostReview(r), (e: unknown) => {
+      assert.ok((e as Error).message.length < 2500, 'bounded');
+      assert.match((e as Error).message, /more problems/);
+      return true;
+    });
+  });
+
+  it('accepts a review shaped like an agent output: cost findings with effort, the rest without', () => {
+    const r = fullReview();
+    r.findings = [
+      ...r.findings.filter((f: Any) => f.category === 'cost'),
+      ...['security', 'reliability', 'performance', 'operations'].map((category, i) => ({ id: `n${i}`, title: `Note ${i}`, category, severity: 'medium', componentIds: ['c1'], why: 'w', fix: 'f', sources: [] })),
+    ];
+    const v = validateCostReview(r);
+    assert.equal(v.findings.length, 6);
+    assert.ok(v.findings.slice(2).every((f) => f.effort === undefined));
+  });
+});
+
 describe('deriveCostReview', () => {
   it('adds components and other billed spend, caps savings, sets statuses and counts assumptions', () => {
     const d = deriveCostReview(validateCostReview(fullReview()));

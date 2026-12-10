@@ -92,7 +92,7 @@ function FindingStep({ review, finding, onOpen }) {
       <div className="cr-chips">
         <Chip tone={finding.category}>{CATEGORY_LABELS[finding.category] ?? finding.category}</Chip>
         <Chip tone={`sev-${finding.severity}`}>{finding.severity} severity</Chip>
-        <Chip>effort {finding.effort} ({EFFORT_LABELS[finding.effort] ?? finding.effort})</Chip>
+        <Chip>{finding.effort ? `effort ${finding.effort} (${EFFORT_LABELS[finding.effort] ?? finding.effort})` : 'effort not given'}</Chip>
       </div>
       {finding.saving && (
         <p className="cr-saving">Saves about <strong>{formatRange(finding.saving, review.currency)}</strong> per month</p>
@@ -124,7 +124,7 @@ function Recap({ review }) {
           <caption className="sr-only">Possible savings per month</caption>
           <thead><tr><th scope="col">Finding</th><th scope="col">Saving / mo</th><th scope="col">Effort</th></tr></thead>
           <tbody>
-            {savings.map((f) => <tr key={f.id}><td>{f.title}</td><td>{formatRange(f.saving, currency)}</td><td>{f.effort}</td></tr>)}
+            {savings.map((f) => <tr key={f.id}><td>{f.title}</td><td>{formatRange(f.saving, currency)}</td><td>{f.effort ?? 'not given'}</td></tr>)}
           </tbody>
           <tfoot><tr><th scope="row">Possible saving</th><td colSpan={2}>{formatRange(review.totals?.saving, currency)}</td></tr></tfoot>
         </table>
