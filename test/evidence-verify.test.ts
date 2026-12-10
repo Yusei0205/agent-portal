@@ -95,6 +95,14 @@ describe('verifyClaims', () => {
     assert.equal(r.c1.reason, 'No Claude or Codex subscription sign-in');
     assert.equal(calls.length, 0);
   });
+  it('a model selection failure keeps the other results and leaves the rest "not verified"', async () => {
+    setVerifierModelForTest(new Error('catalogue down'));
+    const r = await verifyClaims([claim('c1', []), claim('c2')], ctx);
+    assert.equal(r.c1.status, 'no citation');
+    assert.equal(r.c2.status, 'not verified');
+    assert.match(r.c2.reason, /catalogue down/);
+    assert.equal(calls.length, 0);
+  });
   it('over the monthly cap gives "not verified" and no model call', async () => {
     await setSetting(getDb(), `evidence.calls.${projectId}.${new Date().toISOString().slice(0, 7)}`, String(DEFAULT_MONTHLY_CAP));
     const r = await verifyClaims([claim('c1')], ctx);
@@ -122,6 +130,13 @@ describe('checkStale', () => {
     git(work, 'commit', '-am', 'edit');
     const gone: Citation = { ...cite, path: 'nope.txt' };
     assert.equal((await checkStale(r.c1, [gone], ctx)).status, 'stale');
+    assert.equal(calls.length, 1);
+  });
+  it('marks stale when a source resolves but its excerpt hash differs, without a model call', async () => {
+    reply = '{"c1":{"status":"supported","reason":"yes"}}';
+    const r = await verifyClaims([claim('c1')], ctx);
+    const changed = { ...r.c1, sources: [{ ...r.c1.sources[0], hash: 'f'.repeat(64) }] };
+    assert.equal((await checkStale(changed, [cite], ctx)).status, 'stale');
     assert.equal(calls.length, 1);
   });
 });

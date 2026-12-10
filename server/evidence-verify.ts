@@ -19,8 +19,9 @@ const JUDGED = new Set(['supported', 'partly', 'unsupported']);
 const SYSTEM = 'You check whether claims are supported by the given source excerpts. Judge only from the excerpts, never from outside knowledge. '
   + 'Reply with one JSON object keyed by claim id, each value {"status":"supported"|"partly"|"unsupported","reason":"one line"}.';
 
-let modelOverride: AssistantModel | null = null;
-export function setVerifierModelForTest(m: AssistantModel | null): void { modelOverride = m; }
+let modelOverride: AssistantModel | Error | null = null;
+/** An Error makes model selection throw. */
+export function setVerifierModelForTest(m: AssistantModel | Error | null): void { modelOverride = m; }
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -39,9 +40,14 @@ export async function verifyClaims(claims: Claim[], ctx: ResolveContext & { user
   }
   if (!ready.length) return out;
 
-  const model = modelOverride ?? await selectAssistantModel(ctx.userId);
+  let model: AssistantModel | null = null;
+  let why = 'No Claude or Codex subscription sign-in';
+  try {
+    if (modelOverride instanceof Error) throw modelOverride;
+    model = modelOverride ?? await selectAssistantModel(ctx.userId);
+  } catch (e) { why = `Verifier model unavailable: ${(e as Error).message}`; }
   if (!model) {
-    for (const r of ready) out[r.claim.id] = done('not verified', 'No Claude or Codex subscription sign-in');
+    for (const r of ready) out[r.claim.id] = done('not verified', why);
     return out;
   }
   const todo: typeof ready = [];
