@@ -816,7 +816,11 @@ findings that cut cost or improve reliability, security, performance and operati
    values and the data sources. Step through it with the step list or the keyboard: **→** and **←** move a step (overview, each
    layer, each finding from the biggest saving, a recap), **R** replays the animation and **Space** pauses it. Click a tile to see
    that component's configuration, cost and sources. **Cost heat** tints every tile by its cost; **Findings only** dims the tiles no
-   finding names. If your system asks for reduced motion, the map does not animate.
+   finding names. If your system asks for reduced motion, the map does not animate. Components that need attention stand out on
+   the map: an outline and a label with the possible saving ("save $90–$150/mo", thicker for bigger savings), or a lighter
+   outline with the number of issues and the highest severity. The overview and the recap list **Recommendations**, every
+   finding ranked by saving, then severity, then effort; click one to jump to its component on the map and open its details,
+   which start with the recommended action.
 5. Pick a version in the dropdown in the header, download it as **JSON**, **Markdown** or **Word**, press **Re-run** to write a new
    version from the same sources (attached files that are no longer kept are skipped, and the form says so), or press **Correct
    and re-run**: the form opens with the inputs filled in and the assumed values added to the workload text as `label: value` lines

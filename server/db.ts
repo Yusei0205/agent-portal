@@ -2657,6 +2657,11 @@ MIGRATIONS.push(`ALTER TABLE workspaces_v2 ADD COLUMN default_trust_tools INTEGE
 // A run says it is alive while it works, so a run whose process was lost can be told from one that is only quiet.
 MIGRATIONS.push(`ALTER TABLE p6_runs ADD COLUMN heartbeat_at TEXT;`);
 
+MIGRATIONS.push(`
+  ALTER TABLE p10_reviews ADD COLUMN merge_source TEXT;
+  ALTER TABLE p10_reviews ADD COLUMN merge_commit_sha TEXT;
+`);
+
 export const SCHEMA_VERSION = MIGRATIONS.length; // = 42
 
 // ── Database singleton ─────────────────────────────────────────────────────────

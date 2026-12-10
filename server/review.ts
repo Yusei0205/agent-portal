@@ -85,6 +85,8 @@ export interface Review {
   // R1: merge
   merged_at: string | null;
   merged_by: string | null;
+  merge_source?: string | null;
+  merge_commit_sha?: string | null;
   head_commit_sha: string | null;
 }
 
@@ -1614,15 +1616,33 @@ export function registerReviewRoutes(): void {
       if (needle && !`${r.head_ref}\n${r.base_ref}\n${r.summary ?? ''}`.toLowerCase().includes(needle)) return false;
       return true;
     }).sort((x, y) => y.created_at.localeCompare(x.created_at));
-    const total = matching.length;
+    // The project dashboard lists pull requests once, including a merge recorded on an earlier review.
+    const grouped = q.get('view') === 'pull-requests' ? new Map<string, typeof matching[number]>() : null;
+    if (grouped) {
+      for (const review of matching) {
+        if (review.pr_number == null || review.scan_id) continue;
+        const key = review.repo_id ? `${review.repo_id}:${review.pr_number}` : review.id;
+        const latest = grouped.get(key);
+        if (!latest) grouped.set(key, review);
+        else if (!latest.merged_at && review.merged_at) grouped.set(key, {
+          ...latest, merged_at: review.merged_at, merged_by: review.merged_by,
+          merge_source: review.merge_source, merge_commit_sha: review.merge_commit_sha,
+        });
+      }
+    }
+    const listed = grouped ? [...grouped.values()] : matching;
+    const total = listed.length;
+    const threshold = getMergeThreshold();
 
     const repoNames = new Map<string, string | null>();
-    const reviews = await Promise.all(matching.slice(offset, offset + limit).map(async (r) => {
+    const reviews = await Promise.all(listed.slice(offset, offset + limit).map(async (r) => {
       const { run_log: _log, raw_output: _raw, ...rest } = r;
       if (r.repo_id && !repoNames.has(r.repo_id)) repoNames.set(r.repo_id, (await getRepoInfo(r.repo_id))?.name ?? null);
+      const findings = await getReviewsRepository().listFindings(r.id);
       return {
         ...rest,
-        finding_count: (await getReviewsRepository().listFindings(r.id)).length,
+        finding_count: findings.length,
+        ...(grouped && { verdict: computeMergeVerdict(r as Review, findings as Finding[], threshold) }),
         repo_name: r.repo_id ? repoNames.get(r.repo_id) ?? null : null,
       };
     }));
@@ -2034,6 +2054,7 @@ export function registerReviewRoutes(): void {
     }
 
     // Perform merge
+    let mergeCommitSha: string | null = null;
     try {
       if (repo.provider === 'github') {
         const ownerRepo = parseGitHubOwnerRepo(repo.url);
@@ -2047,7 +2068,8 @@ export function registerReviewRoutes(): void {
           return;
         }
         // Item 2a: pass source_sha so GitHub refuses if the head moved concurrently
-        await _providers.githubMerge(ownerRepo.owner, ownerRepo.repo, review.pr_number, strategy, token, review.source_sha);
+        const result = await _providers.githubMerge(ownerRepo.owner, ownerRepo.repo, review.pr_number, strategy, token, review.source_sha);
+        mergeCommitSha = result.sha || null;
       } else if (repo.provider === 'codecommit') {
         const repoName = parseCodeCommitRepoName(repo.url);
         if (!repoName) {
@@ -2077,7 +2099,10 @@ export function registerReviewRoutes(): void {
     }
 
     const mergedAt = now();
-    await getReviewsRepository().update(review.id, { merged_at: mergedAt, merged_by: req.user!.id });
+    await getReviewsRepository().update(review.id, {
+      merged_at: mergedAt, merged_by: req.user!.id,
+      merge_source: req.tokenScopes ? 'api' : 'portal', merge_commit_sha: mergeCommitSha,
+    });
 
     appendAudit(
       getDb(),

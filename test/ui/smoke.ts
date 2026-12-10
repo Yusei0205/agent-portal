@@ -16,15 +16,19 @@ import * as cp from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import assert from 'node:assert/strict';
 // @ts-expect-error — plain JS module without type declarations
 import { buildSteps as buildCostReviewSteps } from '../../web/src/components/costReviewSteps.js';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-const BASE           = 'http://127.0.0.1:8788';
+const PORT = process.env.SMOKE_PORT ?? '8788';
+if (!/^\d+$/.test(PORT) || Number(PORT) < 1024 || Number(PORT) > 65535) {
+  throw new Error('SMOKE_PORT must be an unprivileged TCP port (1024–65535).');
+}
+const BASE = `http://127.0.0.1:${PORT}`;
 const DATA_DIR       = path.resolve('./data-playwright-test');
 const SECRET         = '0000000000000000000000000000000000000000000000000000000000000001';
-const PORT           = '8788';
 const ADMIN_EMAIL    = 'admin@smoketest.local';
 const ADMIN_PASSWORD = 'smokepassword99';
 const ADMIN_NAME     = 'Smoke Admin';
@@ -63,6 +67,7 @@ const SECTIONS: ReadonlyArray<{ id: string; label: string; modules: string[] }> 
   { id: '6',   label: 'Vault',                                          modules: ['vault'] },
   { id: '7',   label: 'Insights',                                       modules: ['insights'] },
   { id: '8',   label: 'Setup (ProjectHub)',                              modules: ['setup'] },
+  { id: 'checklist-persistence', label: 'Checklist review persistence', modules: ['project-checklists'] },
   { id: '8b',  label: 'Repository progress bar',                        modules: ['repos'] },
   { id: '9',   label: 'Inbox',                                          modules: ['inbox'] },
   { id: '10',  label: 'Connections',                                    modules: ['connections'] },
@@ -1416,6 +1421,29 @@ async function main() {
         await panel.getByRole('button', { name: /Back to step/ }).click();
         await panel.getByText('Saves about').waitFor({ timeout: T.short });
 
+        // Components needing attention are outlined and labelled on the map; the Recommendations list ranks every finding and
+        // a row selects its first component's tile.
+        const attention = Object.values(derived.statuses as Record<string, string>).filter((s) => s !== 'ok').length;
+        if ((await viewer.locator('.cr-tile-attn').count()) !== attention || (await viewer.locator('.cr-attn-text').count()) !== attention) {
+          throw new Error(`Expected ${attention} outlined and labelled tiles`);
+        }
+        if (!(await viewer.locator('.cr-attn-text', { hasText: /^save \$/ }).count())) throw new Error('No tile label names a saving');
+        if (!(await viewer.getByRole('button', { name: /^Textract OCR,.*save \$/ }).count())) throw new Error('The tile label does not name the saving');
+        await viewer.getByRole('button', { name: /^Step 1: Overview/ }).click();
+        const rows = panel.locator('.cr-recs li');
+        await rows.first().waitFor({ timeout: T.short });
+        if ((await rows.count()) !== derived.findings.length) throw new Error('Recommendations should list every finding');
+        const top = steps.find((s) => s.kind === 'finding') as { title: string };
+        if (!(await rows.first().innerText()).includes(top.title)) throw new Error('The top recommendation is not the biggest saving');
+        const topComponent = derived.components.find((c: { id: string }) => c.id === derived.findings.find((f: { title: string }) => f.title === top.title).componentIds[0]);
+        await rows.first().getByRole('button').click();
+        if ((await panelTitle.innerText()).trim() !== topComponent.name) throw new Error('A recommendation row did not open its component');
+        if ((await viewer.locator(`.cr-tile[data-component-id="${topComponent.id}"]`).getAttribute('aria-pressed')) !== 'true') throw new Error('The row did not select its tile');
+        await panel.getByText('Recommended:').waitFor({ timeout: T.short });
+        await panel.getByRole('button', { name: /Back to step/ }).click();
+        await viewer.getByRole('button', { name: new RegExp(`^Step ${target + 1}:`) }).click();
+        await panel.getByText('Saves about').waitFor({ timeout: T.short });
+
         // Cost heat tints every tile; request dots run, and stop when the person asks for reduced motion.
         await viewer.getByRole('button', { name: 'Cost heat' }).click();
         if ((await viewer.locator('.cr-tile-heat').count()) !== 6) throw new Error('Cost heat should tint all 6 tiles');
@@ -1427,6 +1455,43 @@ async function main() {
           if (!(await viewer.getByRole('button', { name: 'Replay' }).isDisabled())) throw new Error('Replay should be off with reduced motion');
         } finally {
           await p.emulateMedia({ reducedMotion: 'no-preference' });
+        }
+
+        // With the side column open at desktop widths: "Correct and re-run" stays inside the column, and opening or closing
+        // the column fits the map to its new box (as Fit does) even after zooming in.
+        const fitted = () => viewer.locator('.cr-canvas').evaluate((box: HTMLElement) => {
+          const svg = box.querySelector('svg') as SVGSVGElement;
+          const want = Math.max(box.clientWidth, Math.round(svg.viewBox.baseVal.width * 0.62)); // CostReviewCanvas MIN_SCALE
+          return Math.abs(svg.getBoundingClientRect().width - want) <= 2;
+        });
+        for (const width of [1440, 1100]) {
+          await p.setViewportSize({ width, height: 900 });
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          if (await fitted()) throw new Error('Zooming in did not change the map (else this check proves nothing)');
+          await side.click();
+          const sideCol = p.locator('#cr-side');
+          await sideCol.waitFor({ timeout: T.short });
+          if (!(await fitted())) throw new Error(`Opening the side column did not fit the map at ${width}px`);
+          // Both buttons: the side column's and the metric strip's, each inside its own column, its drop shadow included (the
+          // pixel template's hard shadow is part of how the button looks), with none of its text cut off.
+          const out = await p.evaluate(() => [...document.querySelectorAll('button')]
+            .filter((b) => b.textContent?.trim() === 'Correct and re-run')
+            .map((b) => {
+              const box = b.closest('#cr-side, .cr-metric') as HTMLElement;
+              const r = b.getBoundingClientRect();
+              const c = box.getBoundingClientRect();
+              // box-shadow "<colour> <x> <y> <blur> <spread>": how far it reaches past the right edge.
+              const [x = 0, , blur = 0, spread = 0] = (getComputedStyle(b).boxShadow.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+              const right = r.right + Math.max(0, x + blur + spread);
+              const inside = r.left >= c.left - 1 && right <= c.right + 1 && b.scrollWidth <= b.clientWidth + 1;
+              return inside ? '' : `${box.id || box.className}: button ${Math.round(r.left)}-${Math.round(right)} (scroll ${b.scrollWidth}/${b.clientWidth}), column ${Math.round(c.left)}-${Math.round(c.right)}`;
+            }));
+          if (out.length !== 2 || out.some(Boolean)) throw new Error(`"Correct and re-run" sticks out at ${width}px: ${JSON.stringify(out)}`);
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          await side.click();
+          await sideCol.waitFor({ state: 'detached', timeout: T.short });
+          if (!(await fitted())) throw new Error(`Closing the side column did not fit the map at ${width}px`);
         }
 
         for (const width of [1280, 390]) {
@@ -1791,6 +1856,32 @@ async function main() {
       }, page);
     }
     } // end §8 setup
+
+    if (sectionEnabled('project-checklists')) {
+      currentSectionId = 'checklist-persistence';
+      await test('Checklist approval and review notes survive a reload', async (p) => {
+        await goto(p, `/p/${projectId}/setup/checklists`, 0);
+        await p.getByRole('tab', { name: 'Checklists', exact: true }).click({ timeout: T.long });
+        const checklist = p.getByRole('region', { name: 'Deployment and security checklists' });
+        await checklist.getByRole('button', { name: 'Add requirement' }).click({ timeout: T.long });
+        const draft = checklist.getByRole('group', { name: /New resource/ });
+        await draft.getByLabel('Resource name').fill('Release verification');
+        const row = checklist.getByRole('group', { name: /Release verification/ });
+        await row.getByLabel('Review status').selectOption('approved');
+        const notes = 'Release checklist reviewed in the local test portal.';
+        await row.getByLabel('Review notes').fill(notes);
+        await checklist.getByRole('button', { name: 'Save changes' }).click();
+        await checklist.getByText('Checklist saved.', { exact: true }).waitFor({ timeout: T.long });
+
+        await p.reload({ waitUntil: 'domcontentloaded' });
+        assert.equal(await row.getByLabel('Review status').inputValue({ timeout: T.long }), 'approved');
+        assert.equal(await row.getByLabel('Review notes').inputValue(), notes);
+        await row.getByText('Last reviewed', { exact: false }).waitFor({ timeout: T.long });
+        if (process.env.CHECKLIST_PROOF_FILE) {
+          await row.screenshot({ path: process.env.CHECKLIST_PROOF_FILE, timeout: T.long });
+        }
+      }, page);
+    }
 
     // ── 8b. Repository progress bar ───────────────────────────────────────
     if (sectionEnabled('repos')) {
@@ -5850,6 +5941,52 @@ async function main() {
     if (sectionEnabled('dashboard')) {
       console.log('\n47. Dashboard');
       currentSectionId = '47';
+      await test('Project dashboard joins setup, PR activity and screenshot evidence', async (p) => {
+        const projectApi = `/api/projects/${projectId}`;
+        const outputs = '/api/workflows/verification-workflow/output-files';
+        const commit = 'a'.repeat(40);
+        const projectRoutes = new Map<string, object>([
+          [`${projectApi}/repos`, { repos: [{ id: 'repo', name: 'demo', url: 'https://github.com/example/demo.git', status: 'ready', default_branch: 'main_v3' }] }],
+          [`${projectApi}/reviews`, { reviews: [{ id: 'review', repo_id: 'repo', pr_number: 217, head_ref: 'feature', base_ref: 'main_v3',
+            repo_name: 'demo', status: 'done', finding_count: 0, source_sha: commit, merged_at: '2026-01-01', merge_source: 'mcp', merge_commit_sha: 'b'.repeat(40) }] }],
+          [`${projectApi}/pipelines`, { repos: [{ repoId: 'repo', runs: [{ branch: 'feature', head_sha: commit, workflow_name: 'CI', status: 'success' }] }] }],
+          [`${projectApi}/workflows`, { workflows: [{ id: 'verification-workflow' }] }],
+          [outputs, { files: [
+            { id: 'report', name: 'verification.json', path: 'proof/verification.json', run_id: 'run-a', size_bytes: 400 },
+            { id: 'screenshot', name: 'checklist.png', path: 'proof/checklist.png', run_id: 'run-a', mime_type: 'image/png' },
+          ] }],
+          [`${outputs}/report/preview`, { type: 'text', content: JSON.stringify({
+            title: 'Approval persists after reload', verdict: 'PASS', commit, expected: 'Approval persists.', observed: 'Approval remained visible.',
+            artifacts: { screenshot: 'checklist.png' },
+          }) }],
+        ]);
+        const matches = (url: URL) => projectRoutes.has(url.pathname) || url.pathname === `${outputs}/screenshot/download`;
+        await p.route(matches, (route) => {
+          const url = new URL(route.request().url());
+          const json = projectRoutes.get(url.pathname);
+          return json ? route.fulfill({ json }) : route.fulfill({
+            contentType: 'image/png',
+            body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64'),
+          });
+        });
+        try {
+          await goto(p, '/dashboard', 0);
+          await p.getByLabel('Filter by project').selectOption(projectId, { timeout: T.long });
+          const journey = p.getByRole('region', { name: 'Project dashboard' });
+          await journey.getByText('main_v3', { exact: true }).waitFor({ timeout: T.long });
+          await journey.getByText('Merged via agent tool', { exact: true }).waitFor({ timeout: T.long });
+          await journey.getByText('CI · success', { exact: true }).waitFor({ timeout: T.long });
+          await journey.getByText('Approval persists after reload', { exact: true }).click({ timeout: T.long });
+          const screenshot = journey.getByRole('img', { name: 'Screenshot for Approval persists after reload' });
+          await screenshot.waitFor({ timeout: T.long });
+          assert.equal(await screenshot.getAttribute('src'), `${outputs}/screenshot/download?inline=1`);
+          await screenshot.evaluate((image: HTMLImageElement) => image.decode());
+        } finally {
+          await p.unroute(matches);
+          await p.getByLabel('Filter by project').selectOption('');
+        }
+      }, page);
+
 
       // Function predicate for Playwright route intercept — matches all /api/dashboard
       // requests reliably across Playwright versions (glob patterns like **/api/dashboard*

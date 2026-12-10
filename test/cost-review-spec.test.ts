@@ -491,6 +491,22 @@ describe('costReviewMarkdown', () => {
     assert.ok(md.indexOf('High one') < md.indexOf('Medium one') && md.indexOf('Medium one') < md.indexOf('Low one'));
   });
 
+  it('lists the recommendations, one line each, ahead of the findings', () => {
+    const r = fullReview();
+    r.findings = [
+      { id: 'g1', title: 'Low one', category: 'operations', severity: 'low', componentIds: ['c1'] },
+      { id: 'g2', title: 'High one', category: 'security', severity: 'high', effort: 'M', componentIds: ['c1'] },
+      { id: 'g3', title: 'Saves', category: 'cost', severity: 'low', effort: 'L', saving: { low: 5, high: 9 }, componentIds: ['c1'] },
+    ];
+    const md = costReviewMarkdown(deriveCostReview(validateCostReview(r)), meta);
+    const section = md.slice(md.indexOf('## Recommendations'), md.indexOf('## Findings'));
+    const lines = section.split('\n').filter((l) => /^\d+\. /.test(l));
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /^1\. .*: Saves \(saves \$5–\$9 per month, severity low, effort L\)$/);
+    assert.match(lines[1], /^2\. .*: High one \(security, severity high, effort M\)$/);
+    assert.match(lines[2], /Low one \(operations, severity low, effort not given\)$/);
+  });
+
   it('escapes table cells', () => {
     const r = fullReview();
     r.assumptions[1].value = 'a | b';

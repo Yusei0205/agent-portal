@@ -843,3 +843,37 @@
 .mem-edit-actions { display: flex; gap: 6px; }
 .mem-edited { font-size: 0.85em; }
 @media (max-width: 600px) { .mem-add-row { flex-direction: column; align-items: stretch; } }
+
+.db-journey { margin-bottom: 16px; }
+.db-journey h2 { margin: 0 0 10px; }
+.db-journey h3 { margin: 0; font-size: 1rem; }
+.db-journey p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.db-journey-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-areas: "decisions readiness" "reviews reviews" "evidence evidence";
+  gap: 12px;
+}
+.db-journey-setup-first { grid-template-areas: "readiness decisions" "reviews reviews" "evidence evidence"; }
+.db-journey-grid > section { min-width: 0; padding: 14px; }
+.db-journey-readiness { grid-area: readiness; }
+.db-journey-decisions { grid-area: decisions; }
+.db-journey-reviews { grid-area: reviews; }
+.db-journey-evidence { grid-area: evidence; }
+.db-journey-priority { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 6%, var(--panel)); }
+.db-journey-grid ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.db-journey-grid header, .db-journey-readiness li, .db-journey-pr {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.db-journey-readiness li, .db-journey-pr, .db-journey-proof { border-top: 1px solid var(--line); padding: 8px 0; }
+.db-journey-pr > div { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.db-journey-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-journey-proof img { display: block; width: min(100%, 480px); height: auto; margin: 8px 0; border: 1px solid var(--line); }
+.db-journey-proof summary { overflow-wrap: anywhere; cursor: pointer; }
+@media (max-width: 680px) {
+  .db-journey-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "decisions" "readiness" "reviews" "evidence"; }
+  .db-journey-setup-first { grid-template-areas: "readiness" "decisions" "reviews" "evidence"; }
+}

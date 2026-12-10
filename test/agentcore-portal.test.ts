@@ -192,6 +192,27 @@ describe('Claude on AgentCore — harness parity', () => {
     assert.ok(!none.events.some((e) => JSON.stringify(e.payload).includes('aws-role-removed')), 'the confirmation is not a run event');
   });
 
+  it('a session with the project\'s AWS account sends its keys for the shell (machine-role Bedrock); one without sends none', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    _setAgentCoreInvokerOverride(async function* (_arn, _sid, payload) {
+      sent.push(payload);
+      if (payload.noRunnerRole) yield { type: 'aws-role-removed' } as never;
+      yield { type: 'result', runId: payload.runId, stop_reason: 'end_turn', subtype: 'success', costUsd: 0, metrics: {} } as never;
+    });
+    const keys = { AWS_ACCESS_KEY_ID: 'AKIAPROJECTPROJECTPR', AWS_SECRET_ACCESS_KEY: 'project-secret', AWS_REGION: 'eu-west-1' };
+    const project = makeCtx(makeRun('claude-code'), { engine: 'claude-code', trusted: true });
+    project.ctx.run.runnerAwsEnv = keys;
+    await runClaudeViaAgentCore(project.ctx, ARN);
+    const none = makeCtx(makeRun('claude-code'), { engine: 'claude-code', trusted: true });
+    none.ctx.run.runnerNoAwsRole = true;
+    await runClaudeViaAgentCore(none.ctx, ARN);
+    assert.deepEqual(sent[0].awsEnv, keys);
+    assert.equal(sent[0].awsEnvForShell, true, 'an older runner image rejects the run instead of giving the agent its role');
+    assert.ok(!('noRunnerRole' in sent[0]));
+    assert.ok(!('awsEnv' in sent[1]) && !('awsEnvForShell' in sent[1]), "'none' is unchanged");
+    assert.equal(sent[1].noRunnerRole, true);
+  });
+
   it('declines without asking when the request does not match its call, or the portal\'s guard refuses it', async () => {
     for (const request of [
       { toolName: 'Bash', input: { command: 'ls' }, inputHash: 'f'.repeat(64) },

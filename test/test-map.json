@@ -249,7 +249,9 @@
         "test/web-project-checklists.test.ts",
         "test/checklist-generation.test.ts"
       ],
-      "smokeIds": []
+      "smokeIds": [
+        "project-checklists"
+      ]
     },
     "workspaces": {
       "description": "Workspace management per project",
@@ -473,6 +475,7 @@
         "server/repositories/stats-sqlite.ts",
         "server/repositories/stats-dynamodb.ts",
         "web/src/pages/Dashboard.jsx",
+        "web/src/components/ProjectJourney.jsx",
         "web/src/components/DashboardInsights.jsx",
         "web/src/components/DashboardDetails.jsx",
         "web/src/components/MissionControl.jsx",

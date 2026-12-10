@@ -29,6 +29,7 @@ import { MissionControl } from '../components/MissionControl.jsx';
 import { usePageState } from '../lib/page-context.js';
 import { useActiveTemplate } from '../lib/theme.js';
 import { AttentionPanel, RunsTrendPanel } from '../components/DashboardInsights.jsx';
+import { ProjectJourney } from '../components/ProjectJourney.jsx';
 import { formatRelative, formatUsage } from '../lib/util.js';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 
@@ -995,6 +996,8 @@ export function Dashboard({ user, projects }) {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, []);
 
+  const journeyProject = projects?.find((project) => project.id === projectFilter)
+    ?? (projects?.length === 1 ? projects[0] : null);
   const greetText = greeting(user?.name || user?.email);
   const sub = data ? `${data.summary?.activeAgents ?? 0} agents active · Updated ${formatRelative(data.generatedAt)}` : 'Loading…';
 
@@ -1112,6 +1115,12 @@ export function Dashboard({ user, projects }) {
           {error} —{' '}
           <button type="button" className="btn-link" onClick={load}>Retry</button>
         </p>
+      )}
+
+      {journeyProject ? (
+        <ProjectJourney key={journeyProject.id} projectId={journeyProject.id} projectName={journeyProject.name} refreshKey={data?.generatedAt} />
+      ) : (
+        <p className="muted">{projects?.length ? 'Select a project above to see setup, decisions, pull requests and evidence.' : 'Create a project to track setup, pull requests and evidence.'}</p>
       )}
 
       {/* ── KPI cards ── */}

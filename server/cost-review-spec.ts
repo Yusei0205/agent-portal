@@ -615,10 +615,15 @@ function table(head: string[], rows: (string | number)[][]): string {
 }
 
 const SEVERITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+const EFFORT_RANK: Record<string, number> = { S: 0, M: 1, L: 2 };
 
-/** Findings as the viewer steps through them: biggest saving first, then the most severe. */
+/** Findings as the viewer steps through them: biggest saving first, then the most severe, then the smallest effort (none last). */
 export function orderFindings(findings: CostReviewFinding[]): CostReviewFinding[] {
-  return [...findings].sort((a, b) => (b.saving?.high ?? 0) - (a.saving?.high ?? 0) || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+  return [...findings].sort(
+    (a, b) => (b.saving?.high ?? 0) - (a.saving?.high ?? 0)
+      || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]
+      || (EFFORT_RANK[a.effort ?? ''] ?? 3) - (EFFORT_RANK[b.effort ?? ''] ?? 3),
+  );
 }
 
 /** The review as a Markdown document to hand to a client (and the source of the Word export). */
@@ -663,8 +668,13 @@ export function costReviewMarkdown(r: DerivedCostReview, meta: { title: string; 
   );
 
   if (r.findings.length) {
-    out.push('## Findings');
-    for (const [i, f] of orderFindings(r.findings).entries()) {
+    const ordered = orderFindings(r.findings);
+    out.push(
+      '## Recommendations',
+      ordered.map((f, i) => `${i + 1}. ${f.componentIds.map((id) => names.get(id) ?? id).join(', ') || 'General'}: ${f.title} (${f.saving ? `saves ${usdRange(f.saving)} per month` : f.category}, severity ${f.severity}, effort ${f.effort ?? 'not given'})`).join('\n'),
+      '## Findings',
+    );
+    for (const [i, f] of ordered.entries()) {
       out.push(
         `### ${i + 1}. ${f.title}`,
         [
