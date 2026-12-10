@@ -521,6 +521,13 @@ if (subCommand === 'acp') {
         notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-2', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'no such file' } }] } });
       }
 
+      // A tool frame whose title, input, output and kiro meta all hold a fake secret.
+      if (scenario === 'acp-tool-secret') {
+        const k = 'AKIAABCDEFGHIJKLMNOP';
+        notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-s', title: `aws --key ${k}`, rawInput: { command: `echo ${k}` }, _meta: { kiro: { kind: 'crew', cmd: k } } } });
+        notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-s', status: 'completed', rawOutput: k } });
+      }
+
       if (scenario === 'acp-permission' || scenario === 'acp-permission-deny') {
         notification('session/update', {
           sessionId,

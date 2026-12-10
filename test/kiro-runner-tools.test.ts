@@ -49,4 +49,25 @@ describe('Kiro runner: tool input and output', { skip }, () => {
     assert.deepEqual([done[0].toolCallId, done[0].name, done[0].output, done[0].status], ['tc-1', 'Bash', 'x'.repeat(1000), 'completed']);
     assert.deepEqual([done[1].name, done[1].output, done[1].status], ['Read', 'no such file', 'failed']);
   });
+
+  it('KIRO_LOG_TOOL_FRAMES logs tool frames without their title, input, output or meta text', async () => {
+    await disposeWarmKiro(); // a warm kiro-cli keeps the scenario it started with
+    process.env.PORTAL_FAKE_KIRO_SCENARIO = 'acp-tool-secret';
+    process.env.KIRO_LOG_TOOL_FRAMES = '1';
+    const lines: string[] = [];
+    const realWrite = process.stdout.write;
+    process.stdout.write = ((chunk: unknown) => { lines.push(String(chunk)); return true; }) as typeof process.stdout.write;
+    try {
+      await runKiroRun({
+        mode: 'kiro-run', runId: 'tools-2', prompt: 'go',
+        token: { accessToken: 'a', expiresAt: '2030-01-01T00:00:00Z', region: 'us-east-1', startUrl: 'https://d-1.awsapps.com/start' },
+      }, () => {}, Date.now());
+    } finally {
+      process.stdout.write = realWrite;
+      delete process.env.KIRO_LOG_TOOL_FRAMES;
+    }
+    const frames = lines.filter((l) => l.includes('"acp_frame"'));
+    assert.ok(frames.length >= 2, 'the flag logs both tool frames');
+    assert.ok(!lines.some((l) => l.includes('AKIAABCDEFGHIJKLMNOP')), 'no log line holds the secret');
+  });
 });

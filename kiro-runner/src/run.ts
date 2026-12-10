@@ -609,12 +609,14 @@ export async function runKiroRun(
           const f = update as { sessionUpdate?: string; title?: string; rawInput?: unknown; _meta?: { kiro?: Record<string, unknown> } };
           const kiroMeta = f._meta?.kiro;
           const widen = process.env.KIRO_LOG_TOOL_FRAMES === '1' && (f.sessionUpdate === 'tool_call' || f.sessionUpdate === 'tool_call_update');
-          if (widen && toolFramesLogged < 200) {
-            // Shapes and sizes only: tool input and output can hold secrets.
-            toolFramesLogged++;
-            const u = update as SessionUpdatePayload;
-            const len = (v: unknown): number => (v === undefined || v === null ? 0 : (typeof v === 'string' ? v : JSON.stringify(v)).length);
-            process.stdout.write(JSON.stringify({ event: 'acp_frame', sessionUpdate: u.sessionUpdate, title: u.title, toolCallId: u.toolCallId, status: u.status, inputKeys: Object.keys(parseRawInput(u.rawInput)), inputLen: len(u.rawInput), outputLen: len(u.rawOutput), contentLen: extractText(u.content).length, kiro: kiroMeta }) + '\n');
+          if (widen) {
+            // Shapes and sizes only: a tool's title, input, output and kiro meta can hold command text and secrets.
+            if (toolFramesLogged < 200) {
+              toolFramesLogged++;
+              const u = update as SessionUpdatePayload;
+              const len = (v: unknown): number => (v === undefined || v === null ? 0 : (typeof v === 'string' ? v : JSON.stringify(v)).length);
+              process.stdout.write(JSON.stringify({ event: 'acp_frame', sessionUpdate: u.sessionUpdate, toolCallId: u.toolCallId, status: u.status, titleLen: String(u.title ?? '').length, inputKeys: Object.keys(parseRawInput(u.rawInput)), inputLen: len(u.rawInput), outputLen: len(u.rawOutput), contentLen: extractText(u.content).length, kiroKeys: Object.keys(kiroMeta ?? {}) }) + '\n');
+            }
           } else if (kiroMeta || /\b(crew|sub-?agents?)\b/i.test(String(f.title ?? ''))) {
             const shape = `${f.sessionUpdate}|${String(f.title ?? '').slice(0, 40)}|${JSON.stringify(Object.keys(kiroMeta ?? {}))}|${String(kiroMeta?.kind ?? '')}`;
             if (!seenFrameShapes.has(shape) && seenFrameShapes.size < 60) {
