@@ -48,6 +48,12 @@
  * AWS credential variable and with AWS_EC2_METADATA_DISABLED=true. The in-process browser
  * tools keep the role. This removes the role from the agent's environment only: Claude
  * Code's and the runner's own processes still hold it (readable through /proc; FR-COST-2).
+ *
+ * A session with the project's AWS account on a Bedrock path (payload.awsEnv without auth, with
+ * awsEnvForShell): Claude Code keeps the role (or the person's Bedrock keys) for its model calls,
+ * and gets the project's keys only as PORTAL_SHELL_AWS_*, which no AWS SDK reads. The same two
+ * wrappers start every shell: they take the role out and export those keys as AWS_*, so the
+ * agent's commands act as the project's account.
  * See claudeRunnerAwsEnv in server/agent/env-scrub.ts.
  *
  * Session storage
@@ -291,12 +297,13 @@ export async function runInvocation(
   // A session without AWS access: the agent's shells start without this runner's AWS role (claudeRunnerAwsEnv). The
   // event only tells the portal this image applies that env removal (an older image does not); it is no proof the
   // role is unreachable (see FR-COST-2). Without the wrappers the run does not start.
-  if (payload.noRunnerRole) {
+  // The project's AWS account on a Bedrock path (awsEnv without auth) goes to the agent through the same wrappers.
+  if (payload.noRunnerRole || (payload.awsEnv && !payload.auth)) {
     try { for (const w of Object.values(NO_AWS_ROLE_WRAPPERS)) fs.accessSync(w, fs.constants.X_OK); } catch {
-      throw new Error('This runner image has no shell wrappers for a session without AWS access (no-aws-role-shell.sh, no-aws-role/bash); rebuild the image.');
+      throw new Error('This runner image has no shell wrappers for the agent\'s AWS access (no-aws-role-shell.sh, no-aws-role/bash); rebuild the image.');
     }
-    emit({ type: 'aws-role-removed' });
   }
+  if (payload.noRunnerRole) emit({ type: 'aws-role-removed' });
 
   // ── Work dir ────────────────────────────────────────────────────────────────
   // Use sessionId as the directory key so repeated invocations to the same session

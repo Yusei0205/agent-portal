@@ -12,4 +12,10 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOK
   AWS_PROFILE AWS_DEFAULT_PROFILE AWS_CONFIG_FILE AWS_SHARED_CREDENTIALS_FILE
 AWS_EC2_METADATA_DISABLED=true
 export AWS_EC2_METADATA_DISABLED
+# A session with the project's AWS account on a Bedrock path: Claude Code keeps its own credential for the model calls,
+# and the account's read-only keys reach the agent only here, as PORTAL_SHELL_AWS_* (SHELL_AWS_PREFIX in
+# server/agent/env-scrub.ts), which no AWS SDK reads. Empty in a session without AWS access.
+for v in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_REGION AWS_DEFAULT_REGION; do
+  eval "if [ -n \"\${PORTAL_SHELL_$v:-}\" ]; then $v=\"\$PORTAL_SHELL_$v\"; export $v; fi"
+done
 exec /bin/bash "$@"

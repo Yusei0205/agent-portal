@@ -22,17 +22,39 @@ export const LAYER_LABELS = {
 };
 
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
+const EFFORT_RANK = { S: 0, M: 1, L: 2 };
 
 /** A component's layer, with anything unknown drawn under Other. */
 export function layerOf(component) {
   return LAYERS.includes(component?.layer) ? component.layer : 'other';
 }
 
-/** Findings as the viewer steps through them: biggest saving first, then the most severe (as orderFindings on the server). */
+/**
+ * Findings as the viewer steps through them and lists the recommendations: biggest saving first, then the most severe, then
+ * the smallest effort, a missing effort last (as orderFindings on the server).
+ */
 export function orderFindings(findings) {
   return [...(findings || [])].sort(
-    (a, b) => (b.saving?.high ?? 0) - (a.saving?.high ?? 0) || (SEVERITY_RANK[a.severity] ?? 3) - (SEVERITY_RANK[b.severity] ?? 3),
+    (a, b) => (b.saving?.high ?? 0) - (a.saving?.high ?? 0)
+      || (SEVERITY_RANK[a.severity] ?? 3) - (SEVERITY_RANK[b.severity] ?? 3)
+      || (EFFORT_RANK[a.effort] ?? 3) - (EFFORT_RANK[b.effort] ?? 3),
   );
+}
+
+/** Per component id: how many findings name it, the highest severity, and the summed saving (null when none names one). */
+export function componentAttention(findings) {
+  const out = new Map();
+  for (const f of findings || []) {
+    for (const id of f.componentIds || []) {
+      const a = out.get(id) ?? { count: 0, severity: f.severity, saving: null };
+      a.count += 1;
+      if ((SEVERITY_RANK[f.severity] ?? 3) < (SEVERITY_RANK[a.severity] ?? 3)) a.severity = f.severity;
+      // shortcut: a finding naming several components counts its whole saving on each, fine for a tile label.
+      if (f.saving?.high > 0) a.saving = { low: (a.saving?.low ?? 0) + f.saving.low, high: (a.saving?.high ?? 0) + f.saving.high };
+      out.set(id, a);
+    }
+  }
+  return out;
 }
 
 /**

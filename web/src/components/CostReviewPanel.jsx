@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { Markdown } from './Markdown.jsx';
 import { Icon } from './Icon.jsx';
 import { LAYER_LABELS, layerOf, orderFindings, stepRef } from './costReviewSteps.js';
-import { CATEGORY_LABELS, EFFORT_LABELS, STATUS_LABELS, formatRange, money } from './costReviewFormat.js';
+import { CATEGORY_LABELS, EFFORT_LABELS, STATUS_LABELS, fixExcerpt, formatRange, money } from './costReviewFormat.js';
 
 /**
  * The explanation panel beside the map: what the current step shows, or one component when a tile is opened.
@@ -35,7 +35,33 @@ function ComponentButton({ component, status, currency, onOpen }) {
   );
 }
 
-function Overview({ review }) {
+/** Every finding, ranked (orderFindings): a row selects the finding's first component on the map and opens its details. */
+function Recommendations({ review, onOpen }) {
+  const findings = orderFindings(review.findings);
+  if (!findings.length) return null;
+  const names = new Map((review.components || []).map((c) => [c.id, c.name]));
+  return (
+    <section className="cr-section">
+      <h4>Recommendations</h4>
+      <ol className="cr-rows cr-recs">
+        {findings.map((f, i) => (
+          <li key={f.id}>
+            <button type="button" className="cr-row-btn" disabled={!f.componentIds?.length} onClick={() => onOpen(f.componentIds[0])}>
+              <span className="cr-row-name">{i + 1}. {f.title}</span>
+              <span className="cr-row-meta">{f.componentIds?.map((id) => names.get(id) ?? id).join(', ') || 'General'}</span>
+              {f.fix && <span className="cr-rec-fix">{fixExcerpt(f.fix)}</span>}
+              <span className="cr-row-meta">
+                {f.saving ? `saves ${formatRange(f.saving, review.currency)}/mo` : CATEGORY_LABELS[f.category] ?? f.category} · {f.severity} severity · {f.effort ? `effort ${f.effort}` : 'effort not given'}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Overview({ review, onOpen }) {
   const ds = review.dataSources || {};
   return (
     <>
@@ -47,6 +73,7 @@ function Overview({ review }) {
         <div><dt>Components</dt><dd>{review.components?.length ?? 0}</dd></div>
         <div><dt>Connections</dt><dd>{review.connections?.length ?? 0}</dd></div>
       </dl>
+      <Recommendations review={review} onOpen={onOpen} />
       {ds.notes?.length > 0 && (
         <section className="cr-section">
           <h4>What the agent could not read</h4>
@@ -114,7 +141,7 @@ function FindingStep({ review, finding, onOpen }) {
   );
 }
 
-function Recap({ review }) {
+function Recap({ review, onOpen }) {
   const savings = orderFindings(review.findings).filter((f) => f.saving && f.saving.high > 0);
   const currency = review.currency;
   return (
@@ -131,6 +158,7 @@ function Recap({ review }) {
       ) : (
         <p className="cr-muted">No finding names a saving. The other findings improve reliability, security, performance or operations.</p>
       )}
+      <Recommendations review={review} onOpen={onOpen} />
       {review.billedOther?.length > 0 && (
         <section className="cr-section">
           <h4>Other billed spend</h4>
@@ -159,6 +187,11 @@ function ComponentDetail({ review, component, steps, onGoToStep }) {
         <Chip>{LAYER_LABELS[layerOf(component)]}</Chip>
         <Chip>{component.evidence}</Chip>
       </div>
+      {findings[0] && (
+        <p className="cr-recommended">
+          <strong>Recommended:</strong> {findings[0].title}{findings[0].fix ? ` — ${fixExcerpt(findings[0].fix)}` : ''}
+        </p>
+      )}
       <dl className="cr-facts">
         <div><dt>Service</dt><dd>{component.service || 'n/a'}{component.count > 1 ? ` ×${component.count}` : ''}</dd></div>
         <div><dt>Cost / mo</dt><dd>{formatRange(component.monthlyCost, review.currency)} <span className="cr-muted">({component.monthlyCost?.basis})</span></dd></div>
@@ -230,13 +263,13 @@ export function CostReviewPanel({ review, steps, index, openComponentId, onOpenC
         {component ? (
           <ComponentDetail review={review} component={component} steps={steps} onGoToStep={onGoToStep} />
         ) : step.kind === 'overview' ? (
-          <Overview review={review} />
+          <Overview review={review} onOpen={onOpenComponent} />
         ) : step.kind === 'layer' ? (
           <LayerStep review={review} layer={stepRef(step)} onOpen={onOpenComponent} />
         ) : step.kind === 'finding' && finding ? (
           <FindingStep review={review} finding={finding} onOpen={onOpenComponent} />
         ) : (
-          <Recap review={review} />
+          <Recap review={review} onOpen={onOpenComponent} />
         )}
       </div>
       <div className="cr-panel-foot">

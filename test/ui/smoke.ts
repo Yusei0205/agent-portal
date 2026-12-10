@@ -1404,6 +1404,29 @@ async function main() {
         await panel.getByRole('button', { name: /Back to step/ }).click();
         await panel.getByText('Saves about').waitFor({ timeout: T.short });
 
+        // Components needing attention are outlined and labelled on the map; the Recommendations list ranks every finding and
+        // a row selects its first component's tile.
+        const attention = Object.values(derived.statuses as Record<string, string>).filter((s) => s !== 'ok').length;
+        if ((await viewer.locator('.cr-tile-attn').count()) !== attention || (await viewer.locator('.cr-attn-text').count()) !== attention) {
+          throw new Error(`Expected ${attention} outlined and labelled tiles`);
+        }
+        if (!(await viewer.locator('.cr-attn-text', { hasText: /^save \$/ }).count())) throw new Error('No tile label names a saving');
+        if (!(await viewer.getByRole('button', { name: /^Textract OCR,.*save \$/ }).count())) throw new Error('The tile label does not name the saving');
+        await viewer.getByRole('button', { name: /^Step 1: Overview/ }).click();
+        const rows = panel.locator('.cr-recs li');
+        await rows.first().waitFor({ timeout: T.short });
+        if ((await rows.count()) !== derived.findings.length) throw new Error('Recommendations should list every finding');
+        const top = steps.find((s) => s.kind === 'finding') as { title: string };
+        if (!(await rows.first().innerText()).includes(top.title)) throw new Error('The top recommendation is not the biggest saving');
+        const topComponent = derived.components.find((c: { id: string }) => c.id === derived.findings.find((f: { title: string }) => f.title === top.title).componentIds[0]);
+        await rows.first().getByRole('button').click();
+        if ((await panelTitle.innerText()).trim() !== topComponent.name) throw new Error('A recommendation row did not open its component');
+        if ((await viewer.locator(`.cr-tile[data-component-id="${topComponent.id}"]`).getAttribute('aria-pressed')) !== 'true') throw new Error('The row did not select its tile');
+        await panel.getByText('Recommended:').waitFor({ timeout: T.short });
+        await panel.getByRole('button', { name: /Back to step/ }).click();
+        await viewer.getByRole('button', { name: new RegExp(`^Step ${target + 1}:`) }).click();
+        await panel.getByText('Saves about').waitFor({ timeout: T.short });
+
         // Cost heat tints every tile; request dots run, and stop when the person asks for reduced motion.
         await viewer.getByRole('button', { name: 'Cost heat' }).click();
         if ((await viewer.locator('.cr-tile-heat').count()) !== 6) throw new Error('Cost heat should tint all 6 tiles');
@@ -1415,6 +1438,43 @@ async function main() {
           if (!(await viewer.getByRole('button', { name: 'Replay' }).isDisabled())) throw new Error('Replay should be off with reduced motion');
         } finally {
           await p.emulateMedia({ reducedMotion: 'no-preference' });
+        }
+
+        // With the side column open at desktop widths: "Correct and re-run" stays inside the column, and opening or closing
+        // the column fits the map to its new box (as Fit does) even after zooming in.
+        const fitted = () => viewer.locator('.cr-canvas').evaluate((box: HTMLElement) => {
+          const svg = box.querySelector('svg') as SVGSVGElement;
+          const want = Math.max(box.clientWidth, Math.round(svg.viewBox.baseVal.width * 0.62)); // CostReviewCanvas MIN_SCALE
+          return Math.abs(svg.getBoundingClientRect().width - want) <= 2;
+        });
+        for (const width of [1440, 1100]) {
+          await p.setViewportSize({ width, height: 900 });
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          if (await fitted()) throw new Error('Zooming in did not change the map (else this check proves nothing)');
+          await side.click();
+          const sideCol = p.locator('#cr-side');
+          await sideCol.waitFor({ timeout: T.short });
+          if (!(await fitted())) throw new Error(`Opening the side column did not fit the map at ${width}px`);
+          // Both buttons: the side column's and the metric strip's, each inside its own column, its drop shadow included (the
+          // pixel template's hard shadow is part of how the button looks), with none of its text cut off.
+          const out = await p.evaluate(() => [...document.querySelectorAll('button')]
+            .filter((b) => b.textContent?.trim() === 'Correct and re-run')
+            .map((b) => {
+              const box = b.closest('#cr-side, .cr-metric') as HTMLElement;
+              const r = b.getBoundingClientRect();
+              const c = box.getBoundingClientRect();
+              // box-shadow "<colour> <x> <y> <blur> <spread>": how far it reaches past the right edge.
+              const [x = 0, , blur = 0, spread = 0] = (getComputedStyle(b).boxShadow.replace(/rgba?\([^)]*\)/g, '').match(/-?[\d.]+px/g) ?? []).map(parseFloat);
+              const right = r.right + Math.max(0, x + blur + spread);
+              const inside = r.left >= c.left - 1 && right <= c.right + 1 && b.scrollWidth <= b.clientWidth + 1;
+              return inside ? '' : `${box.id || box.className}: button ${Math.round(r.left)}-${Math.round(right)} (scroll ${b.scrollWidth}/${b.clientWidth}), column ${Math.round(c.left)}-${Math.round(c.right)}`;
+            }));
+          if (out.length !== 2 || out.some(Boolean)) throw new Error(`"Correct and re-run" sticks out at ${width}px: ${JSON.stringify(out)}`);
+          await viewer.getByRole('button', { name: 'Zoom in' }).click();
+          await side.click();
+          await sideCol.waitFor({ state: 'detached', timeout: T.short });
+          if (!(await fitted())) throw new Error(`Closing the side column did not fit the map at ${width}px`);
         }
 
         for (const width of [1280, 390]) {

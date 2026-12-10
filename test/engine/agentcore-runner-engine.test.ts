@@ -411,6 +411,18 @@ describe('AgentCore runner + real Claude Code engine', { skip: installed ? false
     assert.match(out, /[Ee]xit code 3/, 'the exit code is the command\'s');
   });
 
+  it('a session with the project\'s AWS account (machine-role path): the agent\'s shell acts as the project, Claude Code keeps the role', { timeout: 200_000 }, async () => {
+    // Claude Code's own env (the role kept, the keys only as PORTAL_SHELL_AWS_*) is checked in test/runner-aws-role.test.ts.
+    const probe = 'echo "keys=[${AWS_ACCESS_KEY_ID:-}][${AWS_REGION:-}] role=[${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI:-}][${AWS_PROFILE:-}]"';
+    api.setScript([{ tool: 'Bash', input: { command: probe, description: 'Show AWS' } }, { text: 'Done.' }]);
+    const from = api.requests.length;
+    const t = setup({ trusted: true });
+    t.ctx.run.runnerAwsEnv = { AWS_ACCESS_KEY_ID: 'AKIAE2EPROJECTKEYXXX', AWS_SECRET_ACCESS_KEY: 'e2e-project-secret', AWS_REGION: 'eu-west-1' };
+    assert.match(await runClaudeViaAgentCore(t.ctx, ARN), /Done/, logs());
+    const out = toolResults(from);
+    assert.match(out, /keys=\[AKIAE2EPROJECTKEYXXX\]\[eu-west-1\] role=\[\]\[\]/, `the shell has the project's keys and none of the role\n${out}\n${logs()}`);
+  });
+
   it('a session without AWS access: startup files the agent writes in its HOME do not get the role in a later turn', { timeout: 200_000 }, async () => {
     // Claude Code starts bash outside CLAUDE_CODE_SHELL_PREFIX too (its shell snapshot sources ~/.bashrc; a login shell reads
     // ~/.profile), and HOME is the agent-writable work folder. Turn 1 plants startup files that dump the env; turn 2 is a

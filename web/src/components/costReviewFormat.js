@@ -44,3 +44,9 @@ export function shorten(s, max) {
   const t = String(s ?? '');
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
+
+/** The first sentence of a Markdown fix as plain text, cut to max characters. */
+export function fixExcerpt(fix, max = 120) {
+  const plain = String(fix ?? '').replace(/!?\[([^\]]*)\]\([^)]*\)|^\s*(?:#+|>)\s+|(\*\*|[*`])(?=\S)(.+?)\2/gm, (m, text, _mark, body) => text ?? body ?? '').replace(/\s+/g, ' ').trim();
+  return shorten(plain.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? plain, max);
+}

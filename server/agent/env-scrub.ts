@@ -144,13 +144,23 @@ export function removeRunnerRole(env: Record<string, string>): Record<string, st
   return env;
 }
 
+/**
+ * Prefix of the variables that carry the project's AWS keys to agent-runner's shell wrappers on a Bedrock path
+ * (PORTAL_SHELL_AWS_ACCESS_KEY_ID …); the wrappers export them as AWS_*. Keep equal to no-aws-role-shell.sh and
+ * no-aws-role/bash (test/runner-aws-role.test.ts runs them).
+ */
+export const SHELL_AWS_PREFIX = 'PORTAL_SHELL_';
+
 /** What the AWS part of the Claude Code env in agent-runner depends on (fields of the run's payload). */
 export interface ClaudeRunnerAwsInputs {
   /** The person's Anthropic credential: Claude Code then needs no AWS identity of its own. */
   auth?: unknown;
   /** The person's own AWS access for Bedrock (used instead of the runner's role). */
   bedrockEnv?: Record<string, string>;
-  /** The project's AWS account for the agent's shell (sent with an Anthropic credential only). */
+  /**
+   * The project's AWS account for the agent's shell. With an Anthropic credential it replaces the role in Claude Code's
+   * env; on a Bedrock path (no Anthropic credential) only the agent's shells get it, through the shell wrappers.
+   */
   awsEnv?: Record<string, string>;
   /** The session runs without AWS access: the agent must not act as the runner's role. */
   noRunnerRole?: boolean;
@@ -165,6 +175,11 @@ export interface ClaudeRunnerAwsInputs {
  * - The person's own Bedrock access (bedrockEnv): the role is taken out and their keys are used.
  * - An Anthropic credential with the project's AWS account (awsEnv): the role is taken out, the project's keys are
  *   given to the agent.
+ * - The project's AWS account on a Bedrock path (awsEnv without an Anthropic credential): Claude Code keeps its model
+ *   credential (the runner's role, or the person's Bedrock keys), and the project's keys go in as PORTAL_SHELL_AWS_*
+ *   (SHELL_AWS_PREFIX), which no AWS SDK reads, so Claude Code's model calls are not made with them. Every shell Claude
+ *   Code starts goes through the same wrappers as below, which take the model credential out and export the project's
+ *   keys as AWS_* (and the region, when the account has one).
  * - noRunnerRole (the session has no AWS access): with an Anthropic credential or bedrockEnv Claude Code does not
  *   need the role, so it is taken out and the metadata fallback is turned off. On the machine-role Bedrock path Claude
  *   Code needs the role for its model calls, so it stays in Claude Code's own env. In every case every shell Claude
@@ -214,6 +229,14 @@ export function claudeRunnerAwsEnv(
     Object.assign(env, p.awsEnv);
   }
 
+  // Never together with noRunnerRole (the portal sends one or the other); if both came, the session gets no AWS keys.
+  const shellOnlyKeys = Boolean(p.awsEnv && !p.auth && !p.noRunnerRole);
+  if (shellOnlyKeys) for (const [k, v] of Object.entries(p.awsEnv!)) env[SHELL_AWS_PREFIX + k] = v;
+
+  if (p.noRunnerRole || shellOnlyKeys) {
+    env.CLAUDE_CODE_SHELL = wrappers.shell;
+    env.CLAUDE_CODE_SHELL_PREFIX = wrappers.prefix;
+  }
   if (p.noRunnerRole) {
     if (p.auth) removeRunnerRole(env);
     else if (p.bedrockEnv) {
@@ -221,8 +244,6 @@ export function claudeRunnerAwsEnv(
       for (const k of RUNNER_ROLE_VARS) if (!(k in p.bedrockEnv)) delete env[k];
       env.AWS_EC2_METADATA_DISABLED = 'true';
     }
-    env.CLAUDE_CODE_SHELL = wrappers.shell;
-    env.CLAUDE_CODE_SHELL_PREFIX = wrappers.prefix;
   }
   return env;
 }
