@@ -35,7 +35,7 @@ export interface Checklist {
 }
 const ignored = new Set(['.git', '.claude', '.codex', 'node_modules', 'vendor', '.venv', 'venv', 'dist', 'build', 'target', 'bin', 'obj', '.terraform']);
 const languages: Record<string, string> = { '.js': 'JavaScript', '.jsx': 'JavaScript', '.ts': 'TypeScript', '.tsx': 'TypeScript', '.py': 'Python', '.go': 'Go', '.rs': 'Rust', '.java': 'Java', '.kt': 'Kotlin', '.cs': 'C#', '.fs': 'F#', '.rb': 'Ruby', '.php': 'PHP', '.swift': 'Swift', '.c': 'C', '.cpp': 'C++', '.scala': 'Scala', '.ex': 'Elixir', '.dart': 'Dart', '.sh': 'Shell', '.r': 'R', '.lua': 'Lua' };
-const stableId = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 24);
+export const stableId = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 24);
 
 /** Bounded static analysis: never executes repository code or returns file contents.
  * All file types contribute to inventory; unknown languages still get full reviews. */
@@ -101,6 +101,9 @@ export async function analyzeRepository(root: string, repo: { id: string; name: 
   result.providers = [...providers].sort();
   return result;
 }
+
+/** The claim a row's citations are checked against: why it is needed, or that it is done. */
+export const claimText = (i: ChecklistItem, slot: 'need' | 'done'): string => `${i.category} / ${i.resource} is ${slot === 'need' ? 'needed' : 'done'}: ${i.requirement}`;
 
 const templates: [ChecklistItem['kind'], string, string][] = [
   ['deployment', 'Build & runtime', 'Document build, test and start commands, runtime versions, dependencies and release artifact for this repository.'],

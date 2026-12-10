@@ -236,6 +236,7 @@
       "sources": [
         "server/project-checklists.ts",
         "server/project-checklist-analysis.ts",
+        "server/checklist-generation.ts",
         "server/repositories/project-checklists.ts",
         "server/repositories/project-checklists-dynamodb.ts",
         "web/src/pages/hub/ProjectChecklists.jsx",
@@ -243,7 +244,8 @@
       ],
       "tests": [
         "test/project-checklists.test.ts",
-        "test/web-project-checklists.test.ts"
+        "test/web-project-checklists.test.ts",
+        "test/checklist-generation.test.ts"
       ],
       "smokeIds": []
     },

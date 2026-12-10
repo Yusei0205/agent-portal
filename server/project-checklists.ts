@@ -9,7 +9,8 @@ import { readChecklist, writeChecklist, ChecklistConflict } from './repositories
 import { parseCitation } from './evidence.ts';
 import type { Citation, ResolveContext } from './evidence.ts';
 import { verifyClaims, checkStale } from './evidence-verify.ts';
-import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown } from './project-checklist-analysis.ts';
+import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown, claimText } from './project-checklist-analysis.ts';
+import { startChecklistGeneration, readGeneration } from './checklist-generation.ts';
 import type { Checklist, ChecklistItem, ChecklistTarget, RepoAnalysis } from './project-checklist-analysis.ts';
 
 async function access(req: PortalRequest, res: PortalResponse, edit = false) {
@@ -124,6 +125,12 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
   return { version: 1, revision: (previous?.revision ?? 0) + 1, generatedAt: previous?.generatedAt ?? null, updatedAt: timestamp, targets, items, suppressed, analysis: previous?.analysis ?? [] };
 }
 const evidenceContext = (project: { id: string; slug: string }): ResolveContext => ({ projectId: project.id, projectSlug: project.slug, cache: new Map() });
+/** A generated row cites its run and attachments: read them back from the stored source refs (`run:<id>#…`, `attachment:<id>:…`). */
+function itemContext(ctx: ResolveContext, i: ChecklistItem): ResolveContext {
+  const refs = [i.verification?.need, i.verification?.done].flatMap((v) => v?.sources ?? []).map((s) => s.ref);
+  const runId = refs.find((r) => r.startsWith('run:'))?.slice(4).split('#')[0];
+  return { ...ctx, runId, attachmentIds: refs.filter((r) => r.startsWith('attachment:')).map((r) => r.split(':')[1]) };
+}
 const citedBy = (i: ChecklistItem, slot: 'need' | 'done'): Citation[] => (slot === 'need' ? i.needCitations : i.doneCitations) ?? [];
 
 /** What a reader sees: `stale` applied (no model call) and `legacyApproved` computed; never stored. */
@@ -134,7 +141,7 @@ async function present(project: { id: string; slug: string }, doc: Checklist | n
     const out: ChecklistItem = { ...i };
     if (i.verification) {
       out.verification = { ...i.verification };
-      for (const slot of ['need', 'done'] as const) if (out.verification[slot]) out.verification[slot] = await checkStale(out.verification[slot]!, citedBy(i, slot), ctx);
+      for (const slot of ['need', 'done'] as const) if (out.verification[slot]) out.verification[slot] = await checkStale(out.verification[slot]!, citedBy(i, slot), itemContext(ctx, i));
     }
     if (i.status === 'approved' && !i.verification?.done && !i.signedOff) out.legacyApproved = true;
     return out;
@@ -151,7 +158,14 @@ export function registerProjectChecklistRoutes(): void {
   router.get('/api/projects/:id/checklists', async (req, res) => {
     const project = await access(req, res);
     if (!project) return;
-    sendJson(res, 200, { checklist: await present(project, await readChecklist(project.id)) });
+    sendJson(res, 200, { checklist: await present(project, await readChecklist(project.id)), generation: readGeneration(project.id) });
+  });
+  router.post('/api/projects/:id/checklists/lifecycle', async (req, res) => {
+    const project = await access(req, res, true);
+    if (!project) return;
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
+    const workflowId = await startChecklistGeneration(project, req.user!.id, body);
+    sendJson(res, 200, { workflowId, generation: readGeneration(project.id) });
   });
   router.post('/api/projects/:id/checklists/generate', async (req, res) => {
     const project = await access(req, res, true);
@@ -181,11 +195,8 @@ export function registerProjectChecklistRoutes(): void {
     const previous = await readChecklist(project.id);
     const item = previous?.items.find((i) => i.id === req.params.itemId);
     if (!previous || !item) { sendJson(res, 404, { error: 'Checklist item not found' }); return; }
-    const ctx = evidenceContext(project);
-    const claims = [
-      { id: 'need', text: `${item.category} / ${item.resource} is needed: ${item.requirement}`, citations: citedBy(item, 'need') },
-      { id: 'done', text: `${item.category} / ${item.resource} is done: ${item.requirement}`, citations: citedBy(item, 'done') },
-    ];
+    const ctx = itemContext(evidenceContext(project), item);
+    const claims = (['need', 'done'] as const).map((slot) => ({ id: slot, text: claimText(item, slot), citations: citedBy(item, slot) }));
     const result = await verifyClaims(claims, { ...ctx, userId: req.user!.id, previous: item.verification as Record<string, never> | undefined });
     const next: Checklist = { ...previous, revision: previous.revision + 1, updatedAt: new Date().toISOString(), items: previous.items.map((i) => i.id === item.id ? { ...i, verification: { need: result.need, done: result.done } } : i) };
     try { await writeChecklist(project.id, previous, next); } catch (error) { failure(res, error); return; }

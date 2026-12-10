@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api.js';
+import { CreateContextPicker } from '../../components/CreateContextPicker.jsx';
+import { AttachmentPicker } from '../../components/AttachmentPicker.jsx';
 import './project-checklists.css';
 
 const empty = () => ({ revision: 0, targets: [], items: [], analysis: [] });
@@ -17,11 +19,15 @@ export function ProjectChecklists({ projectId, canEdit }) {
   const [message, setMessage] = useState('');
   const [kind, setKind] = useState('all');
   const [provider, setProvider] = useState('all');
+  const [generation, setGeneration] = useState(null);
+  const [sources, setSources] = useState({ repoIds: [], docIds: [] });
+  const [attachmentIds, setAttachmentIds] = useState([]);
+  const [uploading, setUploading] = useState(false);
   const endpoint = `/api/projects/${projectId}/checklists`;
   useEffect(() => {
     let active = true;
     setDoc(null); setDirty(false); setError('');
-    api.get(endpoint).then((r) => { if (active) setDoc(r.checklist || empty()); }).catch((e) => { if (active) setError(e.message); });
+    api.get(endpoint).then((r) => { if (active) { setDoc(r.checklist || empty()); setGeneration(r.generation || null); } }).catch((e) => { if (active) setError(e.message); });
     return () => { active = false; };
   }, [endpoint]);
   useEffect(() => {
@@ -47,8 +53,12 @@ export function ProjectChecklists({ projectId, canEdit }) {
     setBusy(true); setError(''); setMessage('');
     try {
       if (action === 'reload') {
-        const result = await api.get(endpoint); setDoc(result.checklist || empty()); setDirty(false);
+        const result = await api.get(endpoint); setDoc(result.checklist || empty()); setGeneration(result.generation || null); setDirty(false);
       } else if (action === 'save') { await save(); setMessage('Checklist saved.'); }
+      else if (action === 'lifecycle') {
+        const result = await api.post(`${endpoint}/lifecycle`, { ...sources, attachmentIds });
+        setGeneration(result.generation); setMessage('Lifecycle checklist started. Its rows are added when the agent finishes: reload then.');
+      }
       else {
         const current = dirty ? await save() : doc;
         const result = await api.post(`${endpoint}/generate`, { revision: current.revision });
@@ -59,6 +69,7 @@ export function ProjectChecklists({ projectId, canEdit }) {
   }
   if (!doc) return <div>{error ? <><p className="error-note" role="alert">{error}</p><button className="btn" disabled={busy} onClick={() => run('reload')}>Retry</button></> : <p role="status">Loading checklists…</p>}</div>;
   const visible = doc.items.filter((i) => (kind === 'all' || i.kind === kind) && (provider === 'all' || i.targetId === provider));
+  const generating = generation && !generation.finishedAt;
   const approved = doc.items.filter((i) => i.status === 'approved').length;
   return <section className="project-checklists" aria-label="Deployment and security checklists">
     <div className="checklist-toolbar">
@@ -71,6 +82,14 @@ export function ProjectChecklists({ projectId, canEdit }) {
     </div>
     {error && <p className="error-note" role="alert">{error} {dirty && 'Your unsaved edits are still here. Copy them before leaving if you need to reload a newer version.'}</p>}
     {message && <p role="status">{message}</p>}
+    {generating && <p role="status">Generating the lifecycle checklist{generation.round ? ` (send-back round ${generation.round} of 2)` : ''}…</p>}
+    {generation?.error && <p className="error-note">Lifecycle checklist: {generation.error}</p>}
+    {canEdit && <details className="checklist-lifecycle"><summary>Generate lifecycle checklist</summary>
+      <p className="text-muted">An agent lists setup, build, deployment, security, third-party and go-live rows from what you pick, each citing why it is needed. Rows the cited source does not support go back to the agent up to twice, then to a person through the Inbox. Checking the citations uses your Claude or Codex sign-in.</p>
+      <CreateContextPicker projectId={projectId} onChange={setSources} disabled={busy || generating} attachmentCount={attachmentIds.length} />
+      <AttachmentPicker projectId={projectId} onAttachmentsChange={(ids, up) => { setAttachmentIds(ids); setUploading(up); }} disabled={busy || generating} />
+      <button className="btn btn-primary" disabled={busy || generating || uploading || !(sources.repoIds.length || sources.docIds.length || attachmentIds.length)} onClick={() => run('lifecycle')}>Generate lifecycle checklist</button>
+    </details>}
     <p className="text-muted">{approved} of {doc.items.length} approved · Revision {doc.revision}{dirty ? ' · Unsaved changes (save to export)' : ''}{doc.generatedAt ? ` · Generated ${new Date(doc.generatedAt).toLocaleString()}` : ''}</p>
     <p className="text-muted">Static analysis supplies review prompts and file references. Approval requires a human review. Regeneration saves current changes first and keeps existing rows, notes, reviews and deletions.</p>
     <fieldset disabled={!canEdit || busy} className="checklist-providers">

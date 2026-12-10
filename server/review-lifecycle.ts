@@ -340,6 +340,8 @@ async function handleArtifactLifecycle(
   const blueprint = projectId ? await blueprintForWorkflow(projectId, workflowId).catch(() => null) : null;
   const { costReviewForWorkflow } = await import('./cost-reviews.ts');
   const costReview = projectId ? await costReviewForWorkflow(projectId, workflowId).catch(() => null) : null;
+  const { isChecklistGeneration } = await import('./checklist-generation.ts');
+  const checklistGen = projectId ? isChecklistGeneration(projectId, workflowId) : false;
 
   if (event === 'done') {
     const latestRunId = async (): Promise<string> => {
@@ -367,6 +369,11 @@ async function handleArtifactLifecycle(
         await processCostReviewOutput(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
       }).catch(() => { /* best effort */ });
     }
+    if (checklistGen) {
+      import('./checklist-generation.ts').then(async ({ processChecklistGeneration }) => {
+        await processChecklistGeneration(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
+      }).catch(() => { /* best effort */ });
+    }
     if (pres) {
       import('./presentations.ts').then(async ({ processPresentationOutput }) => {
         await processPresentationOutput(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
@@ -389,6 +396,10 @@ async function handleArtifactLifecycle(
       if (costReview) {
         const { failCostReviewRun } = await import('./cost-reviews.ts');
         await failCostReviewRun(workflowId, reason);
+      }
+      if (checklistGen) {
+        const { failChecklistGeneration } = await import('./checklist-generation.ts');
+        await failChecklistGeneration(workflowId, reason);
       }
       if (pres && pres.status === 'generating') {
         await getPresentationRepository().update(String(pres.id), { status: 'failed', error: reason });

@@ -458,14 +458,14 @@ export function deriveCostReview(r: CostReview): DerivedCostReview {
 /**
  * The review in an agent's final reply when its file is not on this server. Markdown fields may hold their own ``` fences, so a
  * block does not simply end at the next ```: from the last ```json marker backwards, take the shortest span up to a following
- * ``` that parses as JSON with "components". Null when no block does.
+ * ``` that parses as JSON with `key` ("components" for a review). Null when no block does.
  *
  * The work is bounded for a hostile reply: a marker whose block does not start with `{` is skipped without parsing, and at
  * most REPLY_PARSE_ATTEMPTS spans are parsed in all.
  */
 const REPLY_PARSE_ATTEMPTS = 200;
 
-export function costReviewFromReply(reply: string): string | null {
+export function costReviewFromReply(reply: string, key = 'components'): string | null {
   const s = String(reply ?? '');
   const starts = [...s.matchAll(/```json[^\S\r\n]*\r?\n/gi)].map((m) => m.index! + m[0].length);
   let attempts = 0;
@@ -478,7 +478,7 @@ export function costReviewFromReply(reply: string): string | null {
       const block = s.slice(starts[i], end);
       try {
         const v: unknown = JSON.parse(block);
-        if (isObj(v) && 'components' in v) return block;
+        if (isObj(v) && key in v) return block;
       } catch { /* the block goes on past this fence */ }
     }
   }
@@ -541,6 +541,9 @@ export const COST_REVIEW_FORMAT = `{
   "questions": ["what a person still has to answer"]
 }`;
 
+/** The citation shapes an agent may write, for prompts (person citations come from the portal UI only). */
+export const CITATION_SHAPES = '{"kind":"repo","repo":"repo-name","path":"path/in/repo","lines":[start,end],"commit":"<output of git rev-parse HEAD run in that repository>"}, {"kind":"doc","doc":"<file name in docs/md/>","section":"<heading>"}, {"kind":"attachment","name":"<attached file name>","lines":[start,end]}, or {"kind":"run","command":"<the exact shell command you ran>"}. Run git rev-parse HEAD in each repository you cite and use that commit.';
+
 /** The goal of a cost review session: what to read, how to price it and the exact shape of cost-review.json. */
 export function composeCostReviewPrompt(o: {
   title: string;
@@ -583,7 +586,7 @@ export function composeCostReviewPrompt(o: {
     `Steps:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
     `Write the result as JSON in exactly this shape (leave out what you have nothing for; at most ${L.components} components, ${L.connections} connections, ${L.findings} findings, ${L.assumptions} assumptions, ${L.sources} sources per entry):`,
     COST_REVIEW_FORMAT,
-    `Rules: every "monthlyCost" is for the whole group (all "count" items), not one item. Costs are numbers in USD per month with low <= high. Every number that was not given by the user or measured is marked "assumed" in "assumptions". "saving" only on "cost" findings, otherwise leave it out. Ids are short (letters, digits, "-", "_", "."), and every "from", "to", "componentIds" and "assumptionIds" entry names an existing id. Markdown fields are plain Markdown: no HTML, and no \`\`\` code fences inside JSON string values (indent code by four spaces instead). Cite each finding with sources the portal can open and check (a finding with none is marked "no citation"): {"kind":"repo","repo":"repo-name","path":"path/in/repo","lines":[start,end],"commit":"<output of git rev-parse HEAD run in that repository>"}, {"kind":"doc","doc":"<file name in docs/md/>","section":"<heading>"}, {"kind":"attachment","name":"<attached file name>","lines":[start,end]}, or {"kind":"run","command":"<the exact shell command you ran>"}. Run git rev-parse HEAD in each repository you cite and use that commit. Never write access keys, secret keys, passwords, tokens or account credentials into the review.`,
+    `Rules: every "monthlyCost" is for the whole group (all "count" items), not one item. Costs are numbers in USD per month with low <= high. Every number that was not given by the user or measured is marked "assumed" in "assumptions". "saving" only on "cost" findings, otherwise leave it out. Ids are short (letters, digits, "-", "_", "."), and every "from", "to", "componentIds" and "assumptionIds" entry names an existing id. Markdown fields are plain Markdown: no HTML, and no \`\`\` code fences inside JSON string values (indent code by four spaces instead). Cite each finding with sources the portal can open and check (a finding with none is marked "no citation"): ${CITATION_SHAPES} Never write access keys, secret keys, passwords, tokens or account credentials into the review.`,
     `When the file is written, end your reply with the same JSON in one fenced \`\`\`json block (the portal reads it from there when it cannot see your folder), then one sentence on the total and the biggest saving.`,
     'Do not change anything inside repos/ and do not create any other file.',
   ].filter(Boolean).join('\n');

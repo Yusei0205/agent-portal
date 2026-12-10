@@ -511,17 +511,17 @@ export async function failCostReviewRun(workflowId: string, reason: string): Pro
   notifyProject(r.project_id, { id: r.id });
 }
 
-/** cost-review.json in the run folder (not inside the repository copies). */
-function findCostReviewFile(workDir: string): string | null {
+/** `name` (cost-review.json by default) in the run folder (not inside the repository copies). */
+export function findRunFile(workDir: string, name = COST_REVIEW_FILE): string | null {
   if (!workDir || !fs.existsSync(workDir)) return null;
-  const direct = path.join(workDir, COST_REVIEW_FILE);
+  const direct = path.join(workDir, name);
   if (fs.existsSync(direct)) return direct;
   const walk = (dir: string, depth: number): string | null => {
     if (depth > 3) return null;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (['.git', 'node_modules', 'repos'].includes(entry.name)) continue;
       const full = path.join(dir, entry.name);
-      if (entry.isFile() && entry.name === COST_REVIEW_FILE) return full;
+      if (entry.isFile() && entry.name === name) return full;
       if (entry.isDirectory()) {
         const found = walk(full, depth + 1);
         if (found) return found;
@@ -532,12 +532,12 @@ function findCostReviewFile(workDir: string): string | null {
   return walk(workDir, 0);
 }
 
-async function runEvents(runId: string): Promise<{ type: string; payload: string }[]> {
+export async function runEvents(runId: string): Promise<{ type: string; payload: string }[]> {
   if (!runId) return [];
   return getSessionsRepository().listRunEvents(runId, 20000).catch(() => []);
 }
 
-function finalReply(evs: { type: string; payload: string }[]): string {
+export function finalReply(evs: { type: string; payload: string }[]): string {
   for (let i = evs.length - 1; i >= 0; i--) {
     if (evs[i].type !== 'run-complete') continue;
     try { return String((JSON.parse(evs[i].payload) as { result?: unknown }).result ?? ''); } catch { return ''; }
@@ -597,7 +597,7 @@ export async function processCostReviewOutput(workflowId: string, runId: string,
   if (!r) return;
   try {
     const evs = await runEvents(runId);
-    const file = findCostReviewFile(workDir);
+    const file = findRunFile(workDir);
     let source = file ? fs.readFileSync(file, 'utf8') : '';
     if (!source.trim()) source = costReviewFromReply(finalReply(evs)) ?? '';
     if (!source.trim()) {

@@ -66,6 +66,8 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
     await page.getByText('Checklist regenerated. Saved edits and reviews were preserved.', { exact: true }).waitFor();
     assert.equal(await page.getByLabel('Review notes').inputValue(), 'Updated review');
+    await page.locator('summary', { hasText: 'Generate lifecycle checklist' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Generate lifecycle checklist', exact: true }).isDisabled(), true, 'nothing chosen for the agent to read');
     await page.setViewportSize({ width: 390, height: 844 });
     const overflow = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, elements: [...document.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > innerWidth + 2).map((el) => ({ tag: el.tagName, class: el.className, width: el.getBoundingClientRect().width })).slice(0, 12) }));
     assert.ok(overflow.scroll <= overflow.width + 2, `mobile must not overflow: ${JSON.stringify(overflow)}`);
@@ -74,6 +76,7 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     assert.equal(await page.getByLabel('Review notes').isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Regenerate', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Sign off', exact: true }).count(), 0);
+    assert.equal(await page.locator('summary', { hasText: 'Generate lifecycle checklist' }).count(), 0);
     assert.equal(await page.getByLabel('Owner').isDisabled(), true);
     assert.equal(await page.getByRole('link', { name: 'Export Markdown' }).count(), 1);
     assert.deepEqual(errors, []);

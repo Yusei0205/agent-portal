@@ -48,6 +48,7 @@ across instances. Documents are limited to 280 KB, 20 targets and 600 rows.
 - `POST /api/projects/:id/checklists/generate`: `{ revision }`; creates or regenerates.
 - `PUT /api/projects/:id/checklists`: `{ revision, targets, items }`; saves edits.
 - `GET /api/projects/:id/checklists/export?format=json|markdown`: saved export.
+- `POST /api/projects/:id/checklists/lifecycle`: `{ repoIds, docIds, attachmentIds }`; starts an agent-generated lifecycle checklist (editors; 409 while one runs).
 
 The first write uses revision `0`; every successful write increments it. Deletion
 suppression, analysis and attribution are maintained by the server.
@@ -68,3 +69,17 @@ A sign-off keeps the verdict visible. Changing a row's citations resets its verd
 until it is verified again. Rows approved before verification existed stay approved
 and are labelled "approved before verification". A verdict whose source changed
 shows as stale when the checklist is opened; nothing is re-checked automatically.
+
+## Generated lifecycle checklist
+
+Editors open **Generate lifecycle checklist**, tick the repositories and Knowledge
+documents the agent reads (and attach files if needed), then press the button. An
+agent lists setup, build, deployment, security, third-party and go-live rows, each
+with an owner, what we are waiting for and citations for why it is needed. The
+citations are checked on the sign-in of the person who pressed the button.
+
+Supported rows are added as pending. Rows the cited source does not support go
+back to the agent, at most twice; rows still unsupported are then added as pending
+with their verdict, and one Inbox item lists them for a person to check or sign
+off. A row already in the checklist, or one you deleted, is not added again. The
+page shows while the agent is working; reload when it finishes.
