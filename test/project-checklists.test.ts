@@ -217,7 +217,9 @@ describe('project deployment and security checklists', () => {
     assert.equal(row.verification?.done?.status, 'supported');
     assert.equal(row.legacyApproved, undefined);
     row.doneCitations = [{ kind: 'doc', doc: 'other.md', section: 'Else' }];
-    assert.equal((await save(doc)).status, 200);
+    assert.equal((await save(doc)).status, 400, 'an approved row whose evidence is replaced is re-gated');
+    const resaved = await fetchJson(baseUrl, url(), { cookie, method: 'PUT', body: { ...doc, signOff: [{ itemId: 'life-1', statement: 'New evidence seen' }] } });
+    assert.equal(resaved.status, 200, JSON.stringify(resaved.body));
     assert.equal((await get()).checklist.items.find((i) => i.id === 'life-1')!.verification?.done?.status, 'not verified');
     const stored = (await readChecklist(projectId))!;
     const legacy = { ...stored, revision: stored.revision + 1, items: stored.items.map((i) => i.id === 'life-2' ? { ...i, status: 'approved' as const } : i) };
@@ -237,6 +239,27 @@ describe('project deployment and security checklists', () => {
     const r = await fetchJson(baseUrl, route, { method: 'POST', cookie });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(((r.body as Json).checklist.items as Json[]).find((i) => i.id === 'life-3')!.verification.done.status, 'no citation');
+  });
+
+  it('re-gates an approved row whose evidence is replaced; ignores client-sent verification and sign-off; exports label legacy and stale', async () => {
+    const seed = (await readChecklist(projectId))!;
+    const supported = { status: 'supported', reason: 'ok', checkedAt: new Date().toISOString(), key: 'k', sources: [] } as never;
+    await writeChecklist(projectId, seed, { ...seed, revision: seed.revision + 1, items: seed.items.map((i) => i.id === 'life-5' ? { ...i, status: 'approved' as const, verification: { done: supported } } : i) });
+    const doc = (await get()).checklist;
+    const row = doc.items.find((i) => i.id === 'life-5')!;
+    row.verification = { done: { status: 'supported', reason: 'forged', checkedAt: 'x', key: 'k', sources: [] } } as never;
+    row.signedOff = { by: 'forger', at: 'x', statement: 'forged' };
+    (row as Json).doneCitations = [{ kind: 'doc', doc: 'new.md', section: 'S' }];
+    assert.equal((await save(doc)).status, 400, 'voiding the verdict of an approved row needs a sign-off');
+    const ok = await fetchJson(baseUrl, url(), { cookie, method: 'PUT', body: { ...doc, signOff: [{ itemId: 'life-5', statement: 'Re-checked' }] } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const stored = (await readChecklist(projectId))!.items.find((i) => i.id === 'life-5')!;
+    assert.equal(stored.signedOff?.by === 'forger', false);
+    assert.notEqual(stored.verification?.done?.reason, 'forged');
+    const md = String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body);
+    assert.match(md, /approved before verification/);
+    const json = (await fetchJson(baseUrl, `${url()}/export?format=json`, { cookie })).body as Checklist;
+    assert.equal(json.items.find((i) => i.id === 'life-2')!.legacyApproved, true);
   });
 
   it('Markdown export lists all six kinds with owner, waiting-for and status', async () => {

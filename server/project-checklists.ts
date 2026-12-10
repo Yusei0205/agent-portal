@@ -111,7 +111,7 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
     const sign = signOffs.get(id);
     if (sign) item.signedOff = { by: userId, at: timestamp, statement: sign };
     else if (old?.signedOff) item.signedOff = old.signedOff;
-    if (item.status === 'approved' && old?.status !== 'approved' && item.verification?.done?.status !== 'supported' && !item.signedOff) throw new Error('Needs supported evidence or a sign-off');
+    if (item.status === 'approved' && (old?.status !== 'approved' || old.verification?.done?.status === 'supported') && item.verification?.done?.status !== 'supported' && !item.signedOff) throw new Error('Needs supported evidence or a sign-off');
     if (!old || ['status', 'category', 'resource', 'requirement', 'notes', 'targetId', 'kind', 'evidence', 'owner', 'waitingFor', 'needCitations', 'doneCitations', 'signedOff'].some((key) => JSON.stringify(old[key as keyof ChecklistItem]) !== JSON.stringify(item[key as keyof ChecklistItem]))) {
       item.reviewedBy = userId; item.reviewedAt = timestamp;
     }
@@ -158,7 +158,7 @@ export function registerProjectChecklistRoutes(): void {
     if (!project) return;
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {};
     if (!Number.isInteger(body.revision) || Number(body.revision) < 0) { sendJson(res, 400, { error: 'A revision is required.' }); return; }
-    try { sendJson(res, 200, { checklist: await regenerateProjectChecklist(project.id, project.slug, Number(body.revision)) }); }
+    try { sendJson(res, 200, { checklist: await present(project, await regenerateProjectChecklist(project.id, project.slug, Number(body.revision))) }); }
     catch (error) { failure(res, error); }
   });
   router.put('/api/projects/:id/checklists', async (req, res) => {
@@ -192,10 +192,11 @@ export function registerProjectChecklistRoutes(): void {
     sendJson(res, 200, { checklist: await present(project, next) });
   });
   router.get('/api/projects/:id/checklists/export', async (req, res) => {
-    if (!await access(req, res)) return;
+    const project = await access(req, res);
+    if (!project) return;
     const format = req.query.get('format') ?? 'json';
     if (!['json', 'markdown'].includes(format)) { sendJson(res, 400, { error: 'Choose json or markdown.' }); return; }
-    const doc = await readChecklist(req.params.id);
+    const doc = await present(project, await readChecklist(req.params.id));
     if (!doc) { sendJson(res, 404, { error: 'Generate a checklist first.' }); return; }
     res.setHeader('Content-Disposition', `attachment; filename="checklists.${format === 'json' ? 'json' : 'md'}"`);
     res.setHeader('Cache-Control', 'no-store');

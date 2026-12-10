@@ -161,7 +161,7 @@ export function checklistMarkdown(doc: Checklist): string {
     lines.push(`## ${KIND_LABELS[kind]}`, '');
     for (const item of doc.items.filter((i) => i.kind === kind)) {
       const target = doc.targets.find((t) => t.id === item.targetId);
-      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}${item.legacyApproved ? ' (approved before verification)' : ''}`, `  - Owner: ${item.owner ?? 'Not set'}`, `  - Waiting for: ${clean(item.waitingFor ?? '') || 'Nothing'}`, `  - Notes: ${clean(item.notes)}`, `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
+      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}${item.legacyApproved ? ' (approved before verification)' : ''}`, `  - Verification: ${item.verification?.done?.status ?? 'not verified'}${item.signedOff ? `; signed off by ${clean(item.signedOff.by)}` : ''}`, `  - Owner: ${item.owner ?? 'Not set'}`, `  - Waiting for: ${clean(item.waitingFor ?? '') || 'Nothing'}`, `  - Notes: ${clean(item.notes)}`, `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
     }
   }
   return lines.join('\n');

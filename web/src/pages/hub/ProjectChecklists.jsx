@@ -87,7 +87,7 @@ export function ProjectChecklists({ projectId, canEdit }) {
       {doc.analysis.map((repo) => <div key={repo.repoId}><h3>{repo.name}</h3><p>{repo.files} files · {repo.languages.join(', ') || 'Unclassified language'} · {repo.status}</p>{repo.warnings.map((w) => <p className="error-note" key={w}>{w}</p>)}<p>{repo.providers.length ? `Detected providers: ${repo.providers.join(', ')}` : 'No cloud provider detected; add the services you use.'}</p></div>)}
     </details>
     <div className="checklist-toolbar">
-      <label>Checklist<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="all">All checklists</option><option value="deployment">Deployment</option><option value="security">Security</option></select></label>
+      <label>Checklist<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="all">All checklists</option>{kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <label>Provider filter<select value={provider} onChange={(e) => setProvider(e.target.value)}><option value="all">All providers & shared</option><option value="">Shared requirements</option>{doc.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.provider})</option>)}</select></label>
       {canEdit && <button className="btn" disabled={busy || doc.items.length >= 600} onClick={() => change({ ...doc, items: [...doc.items, { id: newId(), kind: kind === 'all' ? 'deployment' : kind, targetId: provider === 'all' ? '' : provider, category: 'Custom', resource: 'New resource', requirement: 'Describe the required configuration or review.', evidence: [], status: 'pending', notes: '' }] })}>Add requirement</button>}
     </div>
