@@ -227,6 +227,26 @@ describe('GET /api/projects/:id/reviews', () => {
     }
   });
 
+  it('lists one PR row with the newest review and a previously recorded merge', async () => {
+    const repoId = generateId();
+    run('INSERT INTO repositories (id, project_id, name, url, provider, status, created_at) VALUES (?,?,?,?,?,?,?)',
+      repoId, projectId, 'journey-repo', 'https://github.com/owner/journey-repo.git', 'github', 'ready', now());
+    const mergedReview = makeReview(projectId, { status: 'done', pr_number: 217, repo_id: repoId });
+    const latestReview = makeReview(projectId, { status: 'done', pr_number: 217, repo_id: repoId, source_sha: 'reviewed_head' });
+    run('UPDATE p10_reviews SET created_at = ?, merged_at = ?, merge_source = ?, merge_commit_sha = ? WHERE id = ?',
+      '2026-01-01', '2026-01-02', 'mcp', 'merge_sha', mergedReview);
+    run('UPDATE p10_reviews SET created_at = ? WHERE id = ?', '2026-01-03', latestReview);
+
+    const r = await fetchJson(baseUrl, `/api/projects/${projectId}/reviews?view=pull-requests&limit=1`, { cookie });
+    const { reviews, total } = r.body as { reviews: Record<string, unknown>[]; total: number };
+    assert.equal(r.status, 200);
+    assert.equal(total, 1);
+    assert.equal(reviews[0].id, latestReview);
+    assert.equal(reviews[0].source_sha, 'reviewed_head');
+    assert.equal(reviews[0].merge_source, 'mcp');
+    assert.equal(reviews[0].merge_commit_sha, 'merge_sha');
+  });
+
   it('returns 404 for unknown project', async () => {
     const r = await fetchJson(baseUrl, '/api/projects/unknown-project/reviews', { cookie });
     assert.equal(r.status, 404);
@@ -583,8 +603,13 @@ describe('POST /api/projects/:id/reviews/:rid/merge', () => {
     assert.equal((r.body as Record<string, unknown>).ok, true);
     assert.equal((r.body as Record<string, unknown>).strategy, 'squash');
 
-    const updated = one<{ merged_at: string | null }>('SELECT merged_at FROM p10_reviews WHERE id = ?', rid);
+    const updated = one<{ merged_at: string | null; merge_source: string; merge_commit_sha: string; source_sha: string }>(
+      'SELECT merged_at, merge_source, merge_commit_sha, source_sha FROM p10_reviews WHERE id = ?', rid,
+    );
     assert.ok(updated?.merged_at, 'merged_at should be stamped');
+    assert.equal(updated.merge_source, 'portal');
+    assert.equal(updated.merge_commit_sha, 'merged_sha_result');
+    assert.equal(updated.source_sha, 'sha_mergeable');
 
     _providers.githubGetPrHead = originalGhGetHead;
     _providers.githubMerge = originalGhMerge;

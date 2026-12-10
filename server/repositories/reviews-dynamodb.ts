@@ -47,6 +47,8 @@ function itemToReview(item: Record<string, AttributeValue>): ReviewRecord {
     duration_ms: item.duration_ms?.N != null ? Number(item.duration_ms.N) : null,
     started_at: getString(item, 'started_at'), merged_at: getString(item, 'merged_at'),
     merged_by: getString(item, 'merged_by'), head_commit_sha: getString(item, 'head_commit_sha'),
+    merge_source: getString(item, 'merge_source'),
+    merge_commit_sha: getString(item, 'merge_commit_sha'),
     scan_id: getString(item, 'scan_id'),
   };
 }

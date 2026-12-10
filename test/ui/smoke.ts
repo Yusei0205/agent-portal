@@ -16,15 +16,19 @@ import * as cp from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import assert from 'node:assert/strict';
 // @ts-expect-error — plain JS module without type declarations
 import { buildSteps as buildCostReviewSteps } from '../../web/src/components/costReviewSteps.js';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-const BASE           = 'http://127.0.0.1:8788';
+const PORT = process.env.SMOKE_PORT ?? '8788';
+if (!/^\d+$/.test(PORT) || Number(PORT) < 1024 || Number(PORT) > 65535) {
+  throw new Error('SMOKE_PORT must be an unprivileged TCP port (1024–65535).');
+}
+const BASE = `http://127.0.0.1:${PORT}`;
 const DATA_DIR       = path.resolve('./data-playwright-test');
 const SECRET         = '0000000000000000000000000000000000000000000000000000000000000001';
-const PORT           = '8788';
 const ADMIN_EMAIL    = 'admin@smoketest.local';
 const ADMIN_PASSWORD = 'smokepassword99';
 const ADMIN_NAME     = 'Smoke Admin';
@@ -63,6 +67,7 @@ const SECTIONS: ReadonlyArray<{ id: string; label: string; modules: string[] }> 
   { id: '6',   label: 'Vault',                                          modules: ['vault'] },
   { id: '7',   label: 'Insights',                                       modules: ['insights'] },
   { id: '8',   label: 'Setup (ProjectHub)',                              modules: ['setup'] },
+  { id: 'checklist-persistence', label: 'Checklist review persistence', modules: ['project-checklists'] },
   { id: '8b',  label: 'Repository progress bar',                        modules: ['repos'] },
   { id: '9',   label: 'Inbox',                                          modules: ['inbox'] },
   { id: '10',  label: 'Connections',                                    modules: ['connections'] },
@@ -1774,6 +1779,32 @@ async function main() {
       }, page);
     }
     } // end §8 setup
+
+    if (sectionEnabled('project-checklists')) {
+      currentSectionId = 'checklist-persistence';
+      await test('Checklist approval and review notes survive a reload', async (p) => {
+        await goto(p, `/p/${projectId}/setup/checklists`, 0);
+        await p.getByRole('tab', { name: 'Checklists', exact: true }).click({ timeout: T.long });
+        const checklist = p.getByRole('region', { name: 'Deployment and security checklists' });
+        await checklist.getByRole('button', { name: 'Add requirement' }).click({ timeout: T.long });
+        const draft = checklist.getByRole('group', { name: /New resource/ });
+        await draft.getByLabel('Resource name').fill('Release verification');
+        const row = checklist.getByRole('group', { name: /Release verification/ });
+        await row.getByLabel('Review status').selectOption('approved');
+        const notes = 'Release checklist reviewed in the local test portal.';
+        await row.getByLabel('Review notes').fill(notes);
+        await checklist.getByRole('button', { name: 'Save changes' }).click();
+        await checklist.getByText('Checklist saved.', { exact: true }).waitFor({ timeout: T.long });
+
+        await p.reload({ waitUntil: 'domcontentloaded' });
+        assert.equal(await row.getByLabel('Review status').inputValue({ timeout: T.long }), 'approved');
+        assert.equal(await row.getByLabel('Review notes').inputValue(), notes);
+        await row.getByText('Last reviewed', { exact: false }).waitFor({ timeout: T.long });
+        if (process.env.CHECKLIST_PROOF_FILE) {
+          await row.screenshot({ path: process.env.CHECKLIST_PROOF_FILE, timeout: T.long });
+        }
+      }, page);
+    }
 
     // ── 8b. Repository progress bar ───────────────────────────────────────
     if (sectionEnabled('repos')) {
@@ -5833,6 +5864,52 @@ async function main() {
     if (sectionEnabled('dashboard')) {
       console.log('\n47. Dashboard');
       currentSectionId = '47';
+      await test('Project dashboard joins setup, PR activity and screenshot evidence', async (p) => {
+        const projectApi = `/api/projects/${projectId}`;
+        const outputs = '/api/workflows/verification-workflow/output-files';
+        const commit = 'a'.repeat(40);
+        const projectRoutes = new Map<string, object>([
+          [`${projectApi}/repos`, { repos: [{ id: 'repo', name: 'demo', url: 'https://github.com/example/demo.git', status: 'ready', default_branch: 'main_v3' }] }],
+          [`${projectApi}/reviews`, { reviews: [{ id: 'review', repo_id: 'repo', pr_number: 217, head_ref: 'feature', base_ref: 'main_v3',
+            repo_name: 'demo', status: 'done', finding_count: 0, source_sha: commit, merged_at: '2026-01-01', merge_source: 'mcp', merge_commit_sha: 'b'.repeat(40) }] }],
+          [`${projectApi}/pipelines`, { repos: [{ repoId: 'repo', runs: [{ branch: 'feature', head_sha: commit, workflow_name: 'CI', status: 'success' }] }] }],
+          [`${projectApi}/workflows`, { workflows: [{ id: 'verification-workflow' }] }],
+          [outputs, { files: [
+            { id: 'report', name: 'verification.json', path: 'proof/verification.json', run_id: 'run-a', size_bytes: 400 },
+            { id: 'screenshot', name: 'checklist.png', path: 'proof/checklist.png', run_id: 'run-a', mime_type: 'image/png' },
+          ] }],
+          [`${outputs}/report/preview`, { type: 'text', content: JSON.stringify({
+            title: 'Approval persists after reload', verdict: 'PASS', commit, expected: 'Approval persists.', observed: 'Approval remained visible.',
+            artifacts: { screenshot: 'checklist.png' },
+          }) }],
+        ]);
+        const matches = (url: URL) => projectRoutes.has(url.pathname) || url.pathname === `${outputs}/screenshot/download`;
+        await p.route(matches, (route) => {
+          const url = new URL(route.request().url());
+          const json = projectRoutes.get(url.pathname);
+          return json ? route.fulfill({ json }) : route.fulfill({
+            contentType: 'image/png',
+            body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==', 'base64'),
+          });
+        });
+        try {
+          await goto(p, '/dashboard', 0);
+          await p.getByLabel('Filter by project').selectOption(projectId, { timeout: T.long });
+          const journey = p.getByRole('region', { name: 'Project dashboard' });
+          await journey.getByText('main_v3', { exact: true }).waitFor({ timeout: T.long });
+          await journey.getByText('Merged via agent tool', { exact: true }).waitFor({ timeout: T.long });
+          await journey.getByText('CI · success', { exact: true }).waitFor({ timeout: T.long });
+          await journey.getByText('Approval persists after reload', { exact: true }).click({ timeout: T.long });
+          const screenshot = journey.getByRole('img', { name: 'Screenshot for Approval persists after reload' });
+          await screenshot.waitFor({ timeout: T.long });
+          assert.equal(await screenshot.getAttribute('src'), `${outputs}/screenshot/download?inline=1`);
+          await screenshot.evaluate((image: HTMLImageElement) => image.decode());
+        } finally {
+          await p.unroute(matches);
+          await p.getByLabel('Filter by project').selectOption('');
+        }
+      }, page);
+
 
       // Function predicate for Playwright route intercept — matches all /api/dashboard
       // requests reliably across Playwright versions (glob patterns like **/api/dashboard*

@@ -872,7 +872,8 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
           );
 
           await getReviewsRepository().update(reviewId, {
-            merged_at: now(), merged_by: uid, head_commit_sha: result.sha ?? r.head_commit_sha ?? null,
+            merged_at: now(), merged_by: uid, merge_source: 'mcp',
+            merge_commit_sha: result.sha || null,
           });
 
           return jsonResult({ ok: true, sha: result.sha });

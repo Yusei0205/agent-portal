@@ -180,16 +180,19 @@ export function registerInboxRoutes(): void {
 
     const limit = Math.min(Number(req.query.get('limit') ?? 100), 200);
     const offset = Number(req.query.get('offset') ?? 0);
+    const projectId = req.query.get('projectId');
     const inboxRepo = getInboxRepository();
 
     let result: { items: InboxRecord[]; total: number };
-    if (req.user.is_admin) {
+    if (req.user.is_admin && !projectId) {
       result = await inboxRepo.listAllUnresolved({ limit, offset });
+    } else if (req.user.is_admin && projectId) {
+      result = await inboxRepo.listUnresolvedByProjects([projectId], { limit, offset });
     } else {
       // Use projects repository to get the user's project IDs
       const projRepo = getProjectRepository();
       const myProjects = await projRepo.listMyProjects(String(req.user.id));
-      const projectIds = myProjects.map((p) => p.id);
+      const projectIds = myProjects.map((p) => p.id).filter((id) => !projectId || id === projectId);
       result = await inboxRepo.listUnresolvedByProjects(projectIds, { limit, offset });
     }
 

@@ -49,6 +49,8 @@ export interface ReviewRecord {
   started_at: string | null;
   merged_at: string | null;
   merged_by: string | null;
+  merge_source?: string | null;
+  merge_commit_sha?: string | null;
   head_commit_sha: string | null;
   /** Set when the review belongs to a full-repository scan. */
   scan_id?: string | null;
