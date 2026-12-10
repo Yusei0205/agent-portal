@@ -2200,6 +2200,16 @@
         "test/telegram-bridge.test.ts"
       ],
       "smokeIds": []
+    },
+    "evidence": {
+      "description": "Evidence and verification: citations with a mechanical resolver, so a claim is checked against its source.",
+      "sources": [
+        "server/evidence.ts"
+      ],
+      "tests": [
+        "test/evidence.test.ts"
+      ],
+      "smokeIds": []
     }
   },
   "shared": [
