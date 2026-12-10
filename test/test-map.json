@@ -1565,7 +1565,8 @@
         "kiro-runner/src/index.ts"
       ],
       "tests": [
-        "test/kiro-subagents.test.ts"
+        "test/kiro-subagents.test.ts",
+        "test/kiro-runner-tools.test.ts"
       ],
       "smokeIds": [],
       "note": "Spike B container. No unit tests yet — the container is tested end-to-end via infra/scripts/spike-b-run.mjs. Add kiro-runner-validation.test.ts if validate.ts logic grows."

@@ -24,6 +24,8 @@ arn:aws:bedrock-agentcore:ap-southeast-1:366019841051:runtime/agentPortalSpikeA-
 
 ### Spike B
 
+Recording tool input and output for Kiro runs needs a kiro-runner redeploy (rebuild and push the image). Set `KIRO_LOG_TOOL_FRAMES=1` on the runner to log every tool frame (`acp_frame`) and check that kiro-cli fills the output.
+
 - ECR repository `agent-portal/kiro-runner` (lifecycle rule: keep 3 images; kiro-cli 2.37.1 musl/arm64)
 - IAM execution role `agent-portal-spike-b-runtime-role` (logs + ECR only — no Bedrock)
 - CloudWatch Log Group `/aws/bedrock-agentcore/kiro-runner` (14-day retention)

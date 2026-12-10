@@ -512,6 +512,15 @@ if (subCommand === 'acp') {
         });
       }
 
+      // A tool call with its input, finished by an update that carries the output; a second one fails with content text only.
+      if (scenario === 'acp-tool-io') {
+        notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-1', title: 'Bash', status: 'in_progress', rawInput: { command: 'ls -la' } } });
+        notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-1', status: 'in_progress' } });
+        notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-1', status: 'completed', rawOutput: 'x'.repeat(1500) } });
+        notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'tc-2', title: 'Read', rawInput: '{"path":"/nope"}' } });
+        notification('session/update', { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'tc-2', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'no such file' } }] } });
+      }
+
       if (scenario === 'acp-permission' || scenario === 'acp-permission-deny') {
         notification('session/update', {
           sessionId,
