@@ -45,10 +45,10 @@ function Tile({ tile, status, attention, weight, active, dimmed, selected, heat,
       onClick={() => onSelect(c.id)}
       onKeyDown={onKeyDown}
     >
-      {attention && <polygon className="cr-tile-attn" points={faces.top} style={{ strokeWidth: weight }} />}
       <polygon className="cr-tile-left" points={faces.left} />
       <polygon className="cr-tile-right" points={faces.right} />
       <polygon className="cr-tile-top" points={faces.top} />
+      {attention && <polygon className="cr-tile-attn" points={faces.top} style={{ strokeWidth: weight }} />}
       {heat && <polygon className="cr-tile-heat" points={faces.top} style={{ fillOpacity: 0.08 + heat.tint * 0.5 }} />}
       <polygon className="cr-tile-status-halo" points={faces.inner} />
       <polygon className="cr-tile-status" points={faces.inner} />

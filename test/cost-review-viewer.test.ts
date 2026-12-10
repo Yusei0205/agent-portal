@@ -88,6 +88,8 @@ describe('cost review viewer: steps', () => {
     assert.equal(fixExcerpt('See [the docs](http://x.test) first'), 'See the docs first');
     assert.equal(fixExcerpt('a'.repeat(200), 20).length, 20);
     assert.equal(fixExcerpt(undefined), '');
+    assert.equal(fixExcerpt('Index my_table when latency > 200ms. Done.'), 'Index my_table when latency > 200ms.');
+    assert.equal(fixExcerpt('## Fix\n> Use *less* memory.'), 'Fix Use less memory.');
   });
 
   it('copes with an empty or missing review', () => {
