@@ -114,6 +114,23 @@ describe('evidence', () => {
     assert.ok(!no.ok);
   });
 
+  it('run citation pairs interleaved calls of one tool by toolCallId', async () => {
+    const repo = getSessionsRepository();
+    const wid = generateId();
+    const runId = generateId();
+    getDb().prepare(`INSERT INTO p6_workflows (id, project_id, goal, status, engine, trust_tools, repo_ids, iteration_count, max_iterations, kind, created_at, updated_at) VALUES (?,?,'g','done','demo',0,'[]',1,1,'chat',?,?)`).run(wid, projectId, now(), now());
+    await repo.createRun({ id: runId, workflow_id: wid, status: 'done', started_at: now(), finished_at: now(), cost_usd: 0, input_tokens: 0, output_tokens: 0, created_at: now() });
+    const add = (type: string, payload: object) => repo.appendRunEvent(runId, type, JSON.stringify(payload), now());
+    await add('tool-start', { toolCallId: 'a', toolName: 'bash', toolInput: JSON.stringify({ command: 'echo A' }) });
+    await add('tool-start', { toolCallId: 'b', toolName: 'bash', toolInput: JSON.stringify({ command: 'echo B' }) });
+    await add('tool-end', { toolCallId: 'b', toolName: 'bash', output: 'out-B' });
+    await add('tool-end', { toolCallId: 'a', toolName: 'bash', output: 'out-A' });
+    const r = await resolveCitation({ kind: 'run', command: 'echo A' }, { ...ctx, runId });
+    assert.ok(r.ok);
+    assert.match(r.excerpt, /out-A/);
+    assert.doesNotMatch(r.excerpt, /out-B/);
+  });
+
   it('run citation pairs the command with the next tool-end of the same tool', async () => {
     const repo = getSessionsRepository();
     const wid = generateId();

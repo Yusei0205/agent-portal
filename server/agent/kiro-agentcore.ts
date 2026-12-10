@@ -17,8 +17,9 @@
  * Portal event mapping (kiro-runner SSE → portal events):
  *   text       → assistant-text  { text, stream: true }
  *   thought    → agent-thought   { text }
- *   tool       → tool-start      { toolName, toolCallId:'', toolInput:'', status:'in_progress' }
- *              + tool-end        { toolName, toolCallId:'', status:'completed', output:'' }
+ *   tool       → tool-start      { toolName, toolCallId, toolInput, status:'in_progress' }
+ *              (an old runner without toolCallId also gets an empty tool-end at once)
+ *   tool-done  → tool-end        { toolName, toolCallId, status, output }
  *   status     → status          { text }
  *   error      → throws
  *   result     → end signal (carries refreshedToken if kiro-cli refreshed the token)

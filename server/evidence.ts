@@ -144,15 +144,16 @@ async function resolveRun(c: Extract<Citation, { kind: 'run' }>, ctx: ResolveCon
   const want = c.command.trim();
   for (let i = 0; i < evs.length; i++) {
     if (evs[i].type !== 'tool-start') continue;
-    let p: { toolName?: string; toolInput?: unknown };
+    let p: { toolName?: string; toolCallId?: string; toolInput?: unknown };
     try { p = JSON.parse(evs[i].payload); } catch { continue; }
     const cmd = commandOf(p.toolInput).trim();
     if (cmd !== want && redactSecrets(cmd) !== redactSecrets(want)) continue;
     for (let j = i + 1; j < evs.length; j++) {
       if (evs[j].type !== 'tool-end') continue;
-      let e: { toolName?: string; output?: unknown };
+      let e: { toolName?: string; toolCallId?: string; output?: unknown };
       try { e = JSON.parse(evs[j].payload); } catch { continue; }
-      if (e.toolName !== p.toolName) continue;
+      // The call id pairs concurrent calls of one tool; older events without one pair by name and order.
+      if (p.toolCallId ? e.toolCallId !== p.toolCallId : e.toolName !== p.toolName) continue;
       const out = typeof e.output === 'string' ? e.output : JSON.stringify(e.output ?? '');
       return done(`$ ${cmd}\n${out}`, `run:${ctx.runId}#${evs[j].id}`);
     }
