@@ -70,11 +70,12 @@ describe('project deployment and security checklists', () => {
     const row = doc.items[0];
     Object.assign(row, { category: 'Release', resource: 'Production runtime', requirement: 'Run migration before release', evidence: ['service/main.py:1', 'https://example.com/review'], status: 'approved', notes: 'Reviewed by operations' });
     doc.targets.push({ id: 'custom-service', provider: 'custom', name: 'External queue' });
-    doc.items.push({ ...row, id: 'manual', targetId: 'custom-service', kind: 'security', requirement: 'Rotate service credential' });
-    const r = await save(doc);
+    doc.items.push({ ...row, id: 'manual', status: 'pending', targetId: 'custom-service', kind: 'security', requirement: 'Rotate service credential' });
+    const r = await fetchJson(baseUrl, url(), { cookie, method: 'PUT', body: { ...doc, signOff: [{ itemId: row.id, statement: 'Checked by hand' }] } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const stored = (await get()).checklist;
     assert.equal(stored.items[0].status, 'approved');
+    assert.equal(stored.items[0].signedOff?.statement, 'Checked by hand');
     assert.ok(stored.items[0].reviewedBy);
     assert.ok(stored.items[0].reviewedAt);
     assert.equal(stored.items.at(-1)?.targetId, 'custom-service');
@@ -159,6 +160,91 @@ describe('project deployment and security checklists', () => {
     for (const input of bad) assert.equal((await fetchJson(baseUrl, url(), { cookie, method: 'PUT', body: input })).status, 400);
     assert.deepEqual((await get()).checklist, doc);
     assert.equal((await fetchJson(baseUrl, `${url()}/generate`, { cookie, body: null, method: 'POST' })).status, 400);
+  });
+
+  it('round-trips lifecycle kinds, owner, waiting-for and citations; agent-style person citations are rejected', async () => {
+    const doc = (await get()).checklist;
+    const base = { ...doc.items[1], status: 'pending' as const };
+    const cite = { kind: 'doc', doc: 'design-1a2b3c.md', section: 'Costs' };
+    const rows = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive'].map((kind, n) => ({ ...base, id: `life-${n}`, kind, owner: 'client', waitingFor: 'IAM role from client', needCitations: [cite], doneCitations: [cite] }));
+    doc.items.push(...rows as never[]);
+    const ok = await save(doc);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const stored = (await get()).checklist;
+    const row = stored.items.find((i) => i.id === 'life-4')!;
+    assert.equal(row.kind, 'third_party'); assert.equal(row.owner, 'client'); assert.equal(row.waitingFor, 'IAM role from client');
+    assert.deepEqual(row.needCitations, [cite]);
+    const person = { kind: 'person', by: 'x', at: 'now', statement: 'trust me' };
+    const bad = structuredClone(stored); (bad.items.find((i) => i.id === 'life-0') as Json).doneCitations = [person];
+    assert.equal((await save(bad)).status, 400);
+    const badKind = structuredClone(stored); (badKind.items[0] as Json).kind = 'other';
+    assert.equal((await save(badKind)).status, 400);
+    const badOwner = structuredClone(stored); (badOwner.items[0] as Json).owner = 'nobody';
+    assert.equal((await save(badOwner)).status, 400);
+  });
+
+  it('approving needs a supported verdict or a sign-off; a viewer cannot sign off; a sign-off keeps the verdict', async () => {
+    const approve = (doc: Checklist, id: string, extra: Json = {}) => {
+      const copy = structuredClone(doc); (copy.items.find((i) => i.id === id) as Json).status = 'approved';
+      return fetchJson(baseUrl, url(), { cookie, method: 'PUT', body: { ...copy, ...extra } });
+    };
+    let doc = (await get()).checklist;
+    const refused = await approve(doc, 'life-0');
+    assert.equal(refused.status, 400);
+    assert.match(JSON.stringify(refused.body), /Needs supported evidence or a sign-off/);
+    // An unsupported verdict is overridden only by a sign-off, and the verdict stays.
+    const stored = (await readChecklist(projectId))!;
+    const verdict = { status: 'unsupported', reason: 'The doc does not say so', checkedAt: new Date().toISOString(), key: 'k', sources: [] } as never;
+    const seeded = { ...stored, revision: stored.revision + 1, items: stored.items.map((i) => i.id === 'life-0' ? { ...i, verification: { done: verdict } } : i.id === 'life-1' ? { ...i, verification: { done: { ...(verdict as object), status: 'supported' } as never } } : i) };
+    await writeChecklist(projectId, stored, seeded);
+    doc = (await get()).checklist;
+    assert.equal((await approve(doc, 'life-0')).status, 400);
+    const viewer = await fetchJson(baseUrl, url(), { cookie: viewerCookie, method: 'PUT', body: { ...doc, signOff: [{ itemId: 'life-0', statement: 'ok' }] } });
+    assert.equal(viewer.status, 403);
+    const signed = await approve(doc, 'life-0', { signOff: [{ itemId: 'life-0', statement: 'Reviewed the console' }] });
+    assert.equal(signed.status, 200, JSON.stringify(signed.body));
+    const row = (await get()).checklist.items.find((i) => i.id === 'life-0')!;
+    assert.equal(row.status, 'approved'); assert.equal(row.signedOff?.statement, 'Reviewed the console'); assert.ok(row.signedOff?.by);
+    assert.equal(row.verification?.done?.status, 'unsupported');
+    assert.equal((await approve((await get()).checklist, 'life-1')).status, 200, 'supported verdict needs no sign-off');
+    const unknown = await fetchJson(baseUrl, url(), { cookie, method: 'PUT', body: { ...(await get()).checklist, signOff: [{ itemId: 'nope', statement: 'x' }] } });
+    assert.equal(unknown.status, 400);
+  });
+
+  it('changing done citations voids the verdict; approved rows without verification or sign-off are legacyApproved', async () => {
+    const doc = (await get()).checklist;
+    const row = doc.items.find((i) => i.id === 'life-1')!;
+    assert.equal(row.verification?.done?.status, 'supported');
+    assert.equal(row.legacyApproved, undefined);
+    row.doneCitations = [{ kind: 'doc', doc: 'other.md', section: 'Else' }];
+    assert.equal((await save(doc)).status, 200);
+    assert.equal((await get()).checklist.items.find((i) => i.id === 'life-1')!.verification?.done?.status, 'not verified');
+    const stored = (await readChecklist(projectId))!;
+    const legacy = { ...stored, revision: stored.revision + 1, items: stored.items.map((i) => i.id === 'life-2' ? { ...i, status: 'approved' as const } : i) };
+    await writeChecklist(projectId, stored, legacy);
+    assert.equal((await get()).checklist.items.find((i) => i.id === 'life-2')!.legacyApproved, true);
+    assert.equal((await readChecklist(projectId))!.items.find((i) => i.id === 'life-2')!.legacyApproved, undefined, 'computed, not stored');
+  });
+
+  it('verify route: editors only; an uncited row is "no citation"', async () => {
+    const route = `${url()}/items/life-3/verify`;
+    assert.equal((await fetchJson(baseUrl, route, { method: 'POST', cookie: viewerCookie })).status, 403);
+    assert.equal((await fetchJson(baseUrl, `${url()}/items/missing/verify`, { method: 'POST', cookie })).status, 404);
+    const doc = (await get()).checklist;
+    const row = doc.items.find((i) => i.id === 'life-3')!;
+    row.doneCitations = []; row.needCitations = [];
+    assert.equal((await save(doc)).status, 200);
+    const r = await fetchJson(baseUrl, route, { method: 'POST', cookie });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(((r.body as Json).checklist.items as Json[]).find((i) => i.id === 'life-3')!.verification.done.status, 'no citation');
+  });
+
+  it('Markdown export lists all six kinds with owner, waiting-for and status', async () => {
+    const md = String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body);
+    for (const heading of ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go\\-live']) assert.match(md, new RegExp(`## ${heading.replace('\\-', '-')}`));
+    assert.match(md, /Owner: client/);
+    assert.match(md, /Waiting for: IAM role from client/);
+    assert.match(md, /Status: approved/);
   });
 
   it('supports unknown languages, unreadable clones and repository statuses explicitly', async () => {

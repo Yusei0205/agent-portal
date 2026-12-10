@@ -51,3 +51,20 @@ across instances. Documents are limited to 280 KB, 20 targets and 600 rows.
 
 The first write uses revision `0`; every successful write increments it. Deletion
 suppression, analysis and attribution are maintained by the server.
+
+## Kinds, owners, citations and sign-off
+
+Rows have one of six kinds: setup, build, deployment, security, third party and
+go-live. A row may name an owner (team, client or vendor) and what it is waiting
+for. Citations record why a row is needed and the evidence that it is done
+(repository file and lines at a commit, Knowledge document section, attached file
+lines or a command a run executed). Editors click **Verify** on a saved row to
+have the cited sources checked and judged; the verdict and reason show on the row.
+Old free-text evidence is kept and counts as no citation.
+
+A row can be set to approved only when its evidence verdict is supported, or when
+an editor signs it off with a statement (type it, click **Sign off**, then save).
+A sign-off keeps the verdict visible. Changing a row's citations resets its verdict
+until it is verified again. Rows approved before verification existed stay approved
+and are labelled "approved before verification". A verdict whose source changed
+shows as stale when the checklist is opened; nothing is re-checked automatically.

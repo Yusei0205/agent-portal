@@ -1,12 +1,24 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import type { Citation } from './evidence.ts';
+import type { Verification } from './evidence-verify.ts';
 
 export const PROVIDERS = ['aws', 'azure', 'gcp', 'custom'] as const;
 export type Provider = typeof PROVIDERS[number];
 export interface ChecklistTarget { id: string; provider: Provider; name: string }
+export const KINDS = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive'] as const;
+export const KIND_LABELS: Record<typeof KINDS[number], string> = { setup: 'Setup', build: 'Build', deployment: 'Deployment', security: 'Security', third_party: 'Third party', golive: 'Go-live' };
 export interface ChecklistItem {
-  id: string; kind: 'deployment' | 'security'; targetId: string;
+  id: string; kind: typeof KINDS[number]; targetId: string;
+  owner?: 'team' | 'client' | 'vendor'; waitingFor?: string;
+  /** Why the row is needed / evidence that it is done. Old free-text `evidence` counts as no citation. */
+  needCitations?: Citation[]; doneCitations?: Citation[];
+  /** Server-set: verifier verdicts and a person's sign-off. */
+  verification?: { need?: Verification; done?: Verification };
+  signedOff?: { by: string; at: string; statement: string };
+  /** Computed on read, never stored: approved before verification existed. */
+  legacyApproved?: boolean;
   category: string; resource: string; requirement: string;
   evidence: string[]; status: 'pending' | 'in_progress' | 'approved' | 'blocked' | 'not_applicable';
   notes: string; reviewedBy: string | null; reviewedAt: string | null;
@@ -145,11 +157,11 @@ export function checklistMarkdown(doc: Checklist): string {
   const clean = (s: string) => s.replace(/[\r\n]/g, ' ').replace(/[\\`*_{}\[\]<>#|]/g, '\\$&');
   const lines = ['# Deployment and security checklist', '', `Generated: ${doc.generatedAt ?? 'Not generated'} · Revision: ${doc.revision}`, '', 'Static repository analysis provides review prompts, not a security certification.', ''];
   for (const repo of doc.analysis) lines.push(`## Repository: ${clean(repo.name)}`, '', `Languages: ${repo.languages.join(', ') || 'Unclassified'}; files: ${repo.files}`, ...repo.warnings.map((w) => `- ${clean(w)}`), '');
-  for (const kind of ['deployment', 'security']) {
-    lines.push(`## ${kind === 'deployment' ? 'Deployment' : 'Security'}`, '');
+  for (const kind of KINDS) {
+    lines.push(`## ${KIND_LABELS[kind]}`, '');
     for (const item of doc.items.filter((i) => i.kind === kind)) {
       const target = doc.targets.find((t) => t.id === item.targetId);
-      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}`, `  - Notes: ${clean(item.notes)}`, `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
+      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}${item.legacyApproved ? ' (approved before verification)' : ''}`, `  - Owner: ${item.owner ?? 'Not set'}`, `  - Waiting for: ${clean(item.waitingFor ?? '') || 'Nothing'}`, `  - Notes: ${clean(item.notes)}`, `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
     }
   }
   return lines.join('\n');

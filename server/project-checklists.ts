@@ -6,7 +6,10 @@ import { config } from './config.ts';
 import { getProjectRepository } from './repositories/projects.ts';
 import { getGitReposRepository } from './repositories/git-repos.ts';
 import { readChecklist, writeChecklist, ChecklistConflict } from './repositories/project-checklists.ts';
-import { PROVIDERS, analyzeRepository, generateChecklist, checklistMarkdown } from './project-checklist-analysis.ts';
+import { parseCitation } from './evidence.ts';
+import type { Citation, ResolveContext } from './evidence.ts';
+import { verifyClaims, checkStale } from './evidence-verify.ts';
+import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown } from './project-checklist-analysis.ts';
 import type { Checklist, ChecklistItem, ChecklistTarget, RepoAnalysis } from './project-checklist-analysis.ts';
 
 async function access(req: PortalRequest, res: PortalResponse, edit = false) {
@@ -78,28 +81,65 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
   });
   if (new Set(targets.map((t) => t.id)).size !== targets.length) throw new Error('Provider ids must be unique.');
   const timestamp = new Date().toISOString();
+  const signOffs = new Map<string, string>(body.signOff === undefined ? [] : list(body.signOff, 600).map((v) => { const s = record(v); return [identifier(s.itemId), text(s.statement, 1000)]; }));
   const items: ChecklistItem[] = list(body.items, 600).map((v) => {
     const i = record(v);
     const id = identifier(i.id);
     const old = previous?.items.find((item) => item.id === id);
     const targetId = text(i.targetId, 100, true);
     if (targetId && !targets.some((t) => t.id === targetId)) throw new Error('Item refers to an unknown provider.');
-    if (i.kind !== 'deployment' && i.kind !== 'security') throw new Error('Invalid checklist kind.');
+    if (!KINDS.includes(i.kind as ChecklistItem['kind'])) throw new Error('Invalid checklist kind.');
+    if (i.owner !== undefined && !['team', 'client', 'vendor'].includes(String(i.owner))) throw new Error('Invalid owner.');
+    const cites = (key: 'needCitations' | 'doneCitations') => i[key] === undefined ? undefined : list(i[key], 10).map((c, n) => parseCitation(c, `${key}[${n}]`));
     if (!['pending', 'in_progress', 'approved', 'blocked', 'not_applicable'].includes(String(i.status))) throw new Error('Invalid review status.');
     const item: ChecklistItem = {
-      id, targetId, kind: i.kind, category: text(i.category, 120), resource: text(i.resource, 240),
+      id, targetId, kind: i.kind as ChecklistItem['kind'], category: text(i.category, 120), resource: text(i.resource, 240),
       requirement: text(i.requirement, 4000), evidence: list(i.evidence, 80).map((e) => text(e, 500)),
       status: i.status as ChecklistItem['status'], notes: text(i.notes, 4000, true), reviewedBy: old?.reviewedBy ?? null, reviewedAt: old?.reviewedAt ?? null,
     };
-    if (!old || ['status', 'category', 'resource', 'requirement', 'notes', 'targetId', 'kind', 'evidence'].some((key) => JSON.stringify(old[key as keyof ChecklistItem]) !== JSON.stringify(item[key as keyof ChecklistItem]))) {
+    if (i.owner !== undefined) item.owner = i.owner as ChecklistItem['owner'];
+    if (i.waitingFor !== undefined && i.waitingFor !== '') item.waitingFor = text(i.waitingFor, 500);
+    const need = cites('needCitations'), done = cites('doneCitations');
+    if (need?.length) item.needCitations = need;
+    if (done?.length) item.doneCitations = done;
+    // Verdicts and sign-off are server-set; changed citations void the old verdict until it is re-verified.
+    const verification = { ...old?.verification };
+    for (const [slot, key] of [['need', 'needCitations'], ['done', 'doneCitations']] as const) {
+      if (verification[slot] && JSON.stringify(old?.[key]) !== JSON.stringify(item[key])) verification[slot] = { status: 'not verified', reason: 'Citations changed; verify again', checkedAt: timestamp, key: '', sources: [] };
+    }
+    if (verification.need || verification.done) item.verification = verification;
+    const sign = signOffs.get(id);
+    if (sign) item.signedOff = { by: userId, at: timestamp, statement: sign };
+    else if (old?.signedOff) item.signedOff = old.signedOff;
+    if (item.status === 'approved' && old?.status !== 'approved' && item.verification?.done?.status !== 'supported' && !item.signedOff) throw new Error('Needs supported evidence or a sign-off');
+    if (!old || ['status', 'category', 'resource', 'requirement', 'notes', 'targetId', 'kind', 'evidence', 'owner', 'waitingFor', 'needCitations', 'doneCitations', 'signedOff'].some((key) => JSON.stringify(old[key as keyof ChecklistItem]) !== JSON.stringify(item[key as keyof ChecklistItem]))) {
       item.reviewedBy = userId; item.reviewedAt = timestamp;
     }
     return item;
   });
   if (new Set(items.map((i) => i.id)).size !== items.length) throw new Error('Item ids must be unique.');
+  for (const id of signOffs.keys()) if (!items.some((i) => i.id === id)) throw new Error('Sign-off refers to an unknown item.');
   const deleted = previous?.items.filter((i) => !items.some((n) => n.id === i.id)).map((i) => i.id) ?? [];
   const suppressed = [...new Set([...(previous?.suppressed ?? []), ...deleted])].filter((id) => !items.some((i) => i.id === id));
   return { version: 1, revision: (previous?.revision ?? 0) + 1, generatedAt: previous?.generatedAt ?? null, updatedAt: timestamp, targets, items, suppressed, analysis: previous?.analysis ?? [] };
+}
+const evidenceContext = (project: { id: string; slug: string }): ResolveContext => ({ projectId: project.id, projectSlug: project.slug, cache: new Map() });
+const citedBy = (i: ChecklistItem, slot: 'need' | 'done'): Citation[] => (slot === 'need' ? i.needCitations : i.doneCitations) ?? [];
+
+/** What a reader sees: `stale` applied (no model call) and `legacyApproved` computed; never stored. */
+async function present(project: { id: string; slug: string }, doc: Checklist | null): Promise<Checklist | null> {
+  if (!doc) return doc;
+  const ctx = evidenceContext(project);
+  const items = await Promise.all(doc.items.map(async (i) => {
+    const out: ChecklistItem = { ...i };
+    if (i.verification) {
+      out.verification = { ...i.verification };
+      for (const slot of ['need', 'done'] as const) if (out.verification[slot]) out.verification[slot] = await checkStale(out.verification[slot]!, citedBy(i, slot), ctx);
+    }
+    if (i.status === 'approved' && !i.verification?.done && !i.signedOff) out.legacyApproved = true;
+    return out;
+  }));
+  return { ...doc, items };
 }
 function failure(res: PortalResponse, error: unknown) {
   if (error instanceof ChecklistConflict) sendJson(res, 409, { error: error.message });
@@ -109,8 +149,9 @@ function failure(res: PortalResponse, error: unknown) {
 
 export function registerProjectChecklistRoutes(): void {
   router.get('/api/projects/:id/checklists', async (req, res) => {
-    if (!await access(req, res)) return;
-    sendJson(res, 200, { checklist: await readChecklist(req.params.id) });
+    const project = await access(req, res);
+    if (!project) return;
+    sendJson(res, 200, { checklist: await present(project, await readChecklist(project.id)) });
   });
   router.post('/api/projects/:id/checklists/generate', async (req, res) => {
     const project = await access(req, res, true);
@@ -121,7 +162,8 @@ export function registerProjectChecklistRoutes(): void {
     catch (error) { failure(res, error); }
   });
   router.put('/api/projects/:id/checklists', async (req, res) => {
-    if (!await access(req, res, true)) return;
+    const project = await access(req, res, true);
+    if (!project) return;
     const previous = await readChecklist(req.params.id);
     let next: Checklist;
     try { next = editChecklist(previous, req.body, req.user!.id); }
@@ -131,7 +173,23 @@ export function registerProjectChecklistRoutes(): void {
       if ((error as Error).message.startsWith('Checklist is too large')) { sendJson(res, 400, { error: (error as Error).message }); return; }
       failure(res, error); return;
     }
-    sendJson(res, 200, { checklist: next });
+    sendJson(res, 200, { checklist: await present(project, next) });
+  });
+  router.post('/api/projects/:id/checklists/items/:itemId/verify', async (req, res) => {
+    const project = await access(req, res, true);
+    if (!project) return;
+    const previous = await readChecklist(project.id);
+    const item = previous?.items.find((i) => i.id === req.params.itemId);
+    if (!previous || !item) { sendJson(res, 404, { error: 'Checklist item not found' }); return; }
+    const ctx = evidenceContext(project);
+    const claims = [
+      { id: 'need', text: `${item.category} / ${item.resource} is needed: ${item.requirement}`, citations: citedBy(item, 'need') },
+      { id: 'done', text: `${item.category} / ${item.resource} is done: ${item.requirement}`, citations: citedBy(item, 'done') },
+    ];
+    const result = await verifyClaims(claims, { ...ctx, userId: req.user!.id, previous: item.verification as Record<string, never> | undefined });
+    const next: Checklist = { ...previous, revision: previous.revision + 1, updatedAt: new Date().toISOString(), items: previous.items.map((i) => i.id === item.id ? { ...i, verification: { need: result.need, done: result.done } } : i) };
+    try { await writeChecklist(project.id, previous, next); } catch (error) { failure(res, error); return; }
+    sendJson(res, 200, { checklist: await present(project, next) });
   });
   router.get('/api/projects/:id/checklists/export', async (req, res) => {
     if (!await access(req, res)) return;

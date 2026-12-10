@@ -4,6 +4,9 @@ import './project-checklists.css';
 
 const empty = () => ({ revision: 0, targets: [], items: [], analysis: [] });
 const newId = () => crypto.randomUUID();
+const kinds = [['setup', 'Setup'], ['build', 'Build'], ['deployment', 'Deployment'], ['security', 'Security'], ['third_party', 'Third party'], ['golive', 'Go-live']];
+const kindLabel = (k) => kinds.find(([v]) => v === k)?.[1] ?? k;
+const citeRef = (c) => c.kind === 'repo' ? `${c.repo}/${c.path}:${c.lines[0]}-${c.lines[1]}@${c.commit.slice(0, 7)}` : c.kind === 'doc' ? `${c.doc} § ${c.section}` : c.kind === 'attachment' ? `${c.name}:${c.lines[0]}-${c.lines[1]}` : c.kind === 'run' ? `run: ${c.command}` : c.kind;
 const statuses = ['pending', 'in_progress', 'approved', 'blocked', 'not_applicable'];
 
 export function ProjectChecklists({ projectId, canEdit }) {
@@ -29,9 +32,16 @@ export function ProjectChecklists({ projectId, canEdit }) {
   const change = (next) => { setDoc(next); setDirty(true); setMessage(''); };
   const itemChange = (id, field, value) => change({ ...doc, items: doc.items.map((i) => i.id === id ? { ...i, [field]: value } : i) });
   async function save() {
-    const result = await api.put(endpoint, { revision: doc.revision, targets: doc.targets, items: doc.items });
+    const signOff = doc.items.filter((i) => i.pendingSignOff).map((i) => ({ itemId: i.id, statement: i.pendingSignOff }));
+    const result = await api.put(endpoint, { revision: doc.revision, targets: doc.targets, items: doc.items, signOff });
     setDoc(result.checklist); setDirty(false);
     return result.checklist;
+  }
+  async function verify(id) {
+    setBusy(true); setError(''); setMessage('');
+    try { const result = await api.post(`${endpoint}/items/${id}/verify`, {}); setDoc(result.checklist); setMessage('Verification finished.'); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
   }
   async function run(action) {
     setBusy(true); setError(''); setMessage('');
@@ -79,13 +89,15 @@ export function ProjectChecklists({ projectId, canEdit }) {
     <div className="checklist-toolbar">
       <label>Checklist<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="all">All checklists</option><option value="deployment">Deployment</option><option value="security">Security</option></select></label>
       <label>Provider filter<select value={provider} onChange={(e) => setProvider(e.target.value)}><option value="all">All providers & shared</option><option value="">Shared requirements</option>{doc.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.provider})</option>)}</select></label>
-      {canEdit && <button className="btn" disabled={busy || doc.items.length >= 600} onClick={() => change({ ...doc, items: [...doc.items, { id: newId(), kind: kind === 'security' ? 'security' : 'deployment', targetId: provider === 'all' ? '' : provider, category: 'Custom', resource: 'New resource', requirement: 'Describe the required configuration or review.', evidence: [], status: 'pending', notes: '' }] })}>Add requirement</button>}
+      {canEdit && <button className="btn" disabled={busy || doc.items.length >= 600} onClick={() => change({ ...doc, items: [...doc.items, { id: newId(), kind: kind === 'all' ? 'deployment' : kind, targetId: provider === 'all' ? '' : provider, category: 'Custom', resource: 'New resource', requirement: 'Describe the required configuration or review.', evidence: [], status: 'pending', notes: '' }] })}>Add requirement</button>}
     </div>
     {visible.length === 0 && <p>No matching requirements. Generate checklists or add a requirement.</p>}
     {visible.map((item) => <fieldset className="checklist-item" disabled={!canEdit || busy} key={item.id}>
-      <legend>{item.kind === 'deployment' ? 'Deployment' : 'Security'} · {item.category} · {item.resource}</legend>
+      <legend>{kindLabel(item.kind)} · {item.category} · {item.resource}</legend>
       <div className="checklist-grid">
-        <label>Checklist type<select value={item.kind} onChange={(e) => itemChange(item.id, 'kind', e.target.value)}><option value="deployment">Deployment</option><option value="security">Security</option></select></label>
+        <label>Checklist type<select value={item.kind} onChange={(e) => itemChange(item.id, 'kind', e.target.value)}>{kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label>Owner<select value={item.owner || ''} onChange={(e) => itemChange(item.id, 'owner', e.target.value || undefined)}><option value="">Not set</option><option value="team">Team</option><option value="client">Client</option><option value="vendor">Vendor</option></select></label>
+        <label>Waiting for<input type="text" maxLength={500} value={item.waitingFor || ''} onChange={(e) => itemChange(item.id, 'waitingFor', e.target.value)} /></label>
         <label>Provider / service<select value={item.targetId} onChange={(e) => itemChange(item.id, 'targetId', e.target.value)}><option value="">Shared</option>{doc.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.provider})</option>)}</select></label>
         <label>Category<input type="text" maxLength={120} value={item.category} onChange={(e) => itemChange(item.id, 'category', e.target.value)} /></label>
         <label>Resource name<input type="text" maxLength={240} value={item.resource} onChange={(e) => itemChange(item.id, 'resource', e.target.value)} /></label>
@@ -93,6 +105,15 @@ export function ProjectChecklists({ projectId, canEdit }) {
       <label>Configuration / review requirement<textarea maxLength={4000} rows={2} value={item.requirement} onChange={(e) => itemChange(item.id, 'requirement', e.target.value)} /></label>
       <label>Evidence references (one file:line, URL or document reference per line)<textarea rows={2} value={item.evidence.join('\n')} onChange={(e) => itemChange(item.id, 'evidence', e.target.value.split('\n'))} onBlur={() => itemChange(item.id, 'evidence', item.evidence.map((s) => s.trim()).filter(Boolean))} /></label>
       <div className="checklist-grid"><label>Review status<select value={item.status} onChange={(e) => itemChange(item.id, 'status', e.target.value)}>{statuses.map((s) => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}</select></label><label>Review notes<textarea maxLength={4000} rows={2} value={item.notes} onChange={(e) => itemChange(item.id, 'notes', e.target.value)} /></label></div>
+      {[['need', 'Why it is needed', item.needCitations], ['done', 'Evidence it is done', item.doneCitations]].map(([slot, label, cites]) => <p className="text-muted" key={slot}>{label}: {cites?.length ? cites.map(citeRef).join('; ') : 'no citation'}{cites?.length ? <> · <span className="checklist-verdict" title={item.verification?.[slot]?.reason}>{item.verification?.[slot]?.status ?? 'not verified'}</span></> : null}</p>)}
+      {item.legacyApproved && <p className="text-muted">Approved before verification</p>}
+      {item.signedOff && <p className="text-muted">Signed off by {item.signedOff.by} on {new Date(item.signedOff.at).toLocaleString()}: {item.signedOff.statement}</p>}
+      {canEdit && <div className="checklist-grid">
+        <label>Sign-off statement<input type="text" maxLength={1000} value={item.signOffStatement || ''} onChange={(e) => itemChange(item.id, 'signOffStatement', e.target.value)} /></label>
+        <button className="btn" disabled={!item.signOffStatement?.trim()} onClick={() => change({ ...doc, items: doc.items.map((i) => i.id === item.id ? { ...i, pendingSignOff: i.signOffStatement.trim() } : i) })}>Sign off</button>
+        <button className="btn" disabled={dirty} title={dirty ? 'Save changes first' : undefined} onClick={() => verify(item.id)}>Verify</button>
+      </div>}
+      {item.pendingSignOff && <p className="text-muted">Sign-off pending: save to record it.</p>}
       {item.reviewedAt && <p className="text-muted">Last reviewed {new Date(item.reviewedAt).toLocaleString()} by {item.reviewedBy}</p>}
       {canEdit && <button className="btn" onClick={() => change({ ...doc, items: doc.items.filter((i) => i.id !== item.id) })}>Remove requirement</button>}
     </fieldset>)}
