@@ -236,14 +236,18 @@
       "sources": [
         "server/project-checklists.ts",
         "server/project-checklist-analysis.ts",
+        "server/checklist-generation.ts",
+        "server/checklist-turns.ts",
         "server/repositories/project-checklists.ts",
         "server/repositories/project-checklists-dynamodb.ts",
         "web/src/pages/hub/ProjectChecklists.jsx",
+        "web/src/components/EvidenceUsage.jsx",
         "web/src/pages/hub/project-checklists.css"
       ],
       "tests": [
         "test/project-checklists.test.ts",
-        "test/web-project-checklists.test.ts"
+        "test/web-project-checklists.test.ts",
+        "test/checklist-generation.test.ts"
       ],
       "smokeIds": [
         "project-checklists"
@@ -1568,7 +1572,8 @@
         "kiro-runner/src/index.ts"
       ],
       "tests": [
-        "test/kiro-subagents.test.ts"
+        "test/kiro-subagents.test.ts",
+        "test/kiro-runner-tools.test.ts"
       ],
       "smokeIds": [],
       "note": "Spike B container. No unit tests yet — the container is tested end-to-end via infra/scripts/spike-b-run.mjs. Add kiro-runner-validation.test.ts if validate.ts logic grows."
@@ -2201,6 +2206,18 @@
       ],
       "tests": [
         "test/telegram-bridge.test.ts"
+      ],
+      "smokeIds": []
+    },
+    "evidence": {
+      "description": "Evidence and verification: citations with a mechanical resolver, so a claim is checked against its source.",
+      "sources": [
+        "server/evidence.ts",
+        "server/evidence-verify.ts"
+      ],
+      "tests": [
+        "test/evidence.test.ts",
+        "test/evidence-verify.test.ts"
       ],
       "smokeIds": []
     }

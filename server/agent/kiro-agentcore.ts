@@ -17,8 +17,9 @@
  * Portal event mapping (kiro-runner SSE → portal events):
  *   text       → assistant-text  { text, stream: true }
  *   thought    → agent-thought   { text }
- *   tool       → tool-start      { toolName, toolCallId:'', toolInput:'', status:'in_progress' }
- *              + tool-end        { toolName, toolCallId:'', status:'completed', output:'' }
+ *   tool       → tool-start      { toolName, toolCallId, toolInput, status:'in_progress' }
+ *              (an old runner without toolCallId also gets an empty tool-end at once)
+ *   tool-done  → tool-end        { toolName, toolCallId, status, output }
  *   status     → status          { text }
  *   error      → throws
  *   result     → end signal (carries refreshedToken if kiro-cli refreshed the token)
@@ -97,7 +98,8 @@ export type AgentCoreSSEEvent =
   | { type: 'thought'; text: string; agentId?: string; agent?: string }
   | { type: 'context'; percent: number }
   | { type: 'usage'; credits: number }
-  | { type: 'tool'; name: string; agentId?: string; agent?: string }
+  | { type: 'tool'; name: string; toolCallId?: string; input?: string; agentId?: string; agent?: string }
+  | { type: 'tool-done'; name: string; toolCallId: string; output: string; status: 'completed' | 'failed'; agentId?: string; agent?: string }
   | { type: 'subagent-started' | 'subagent-finished' | 'subagent-failed'; id: string; name: string; description?: string; summary?: string; status?: string; parentId?: string; durationMs?: number }
   | { type: 'check-result'; ok: boolean; ranAt: string; steps: unknown[] }
   | { type: 'repo-changes'; repo: string; base: string; commits: number; files: number; paths?: unknown }
@@ -927,13 +929,21 @@ export async function runKiroViaAgentCore(
         }
 
         case 'tool': {
-          const toolEv = ev as { type: 'tool'; name: string; agentId?: string; agent?: string };
+          const toolEv = ev as { type: 'tool'; name: string; toolCallId?: string; input?: string; agentId?: string; agent?: string };
           const toolName = toolEv.name || 'Tool';
           const who = whoSaid(toolEv);
           // A sub-agent's tool call must not split the main agent's answer.
           if (!who && textParts.length && textParts[textParts.length - 1] !== '') textParts.push('');
-          emit('tool-start', { toolCallId: '', toolName, toolInput: '{}', status: 'in_progress', ...(who ?? {}) });
-          emit('tool-end', { toolCallId: '', toolName, status: 'completed', output: '', ...(who ?? {}) });
+          // A runner that sends the call id emits the end later, as tool-done; an older one gets the empty pair now.
+          const toolCallId = toolEv.toolCallId ?? '';
+          emit('tool-start', { toolCallId, toolName, toolInput: toolEv.input ?? '{}', status: 'in_progress', ...(who ?? {}) });
+          if (!toolCallId) emit('tool-end', { toolCallId: '', toolName, status: 'completed', output: '', ...(who ?? {}) });
+          break;
+        }
+
+        case 'tool-done': {
+          const doneEv = ev as Extract<AgentCoreSSEEvent, { type: 'tool-done' }>;
+          emit('tool-end', { toolCallId: doneEv.toolCallId, toolName: doneEv.name || 'Tool', status: doneEv.status, output: doneEv.output ?? '', ...(whoSaid(doneEv) ?? {}) });
           break;
         }
 

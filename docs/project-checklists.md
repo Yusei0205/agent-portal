@@ -48,6 +48,57 @@ across instances. Documents are limited to 280 KB, 20 targets and 600 rows.
 - `POST /api/projects/:id/checklists/generate`: `{ revision }`; creates or regenerates.
 - `PUT /api/projects/:id/checklists`: `{ revision, targets, items }`; saves edits.
 - `GET /api/projects/:id/checklists/export?format=json|markdown`: saved export.
+- `POST /api/projects/:id/checklists/lifecycle`: `{ repoIds, docIds, attachmentIds }`; starts an agent-generated lifecycle checklist (editors; 409 while one runs).
 
 The first write uses revision `0`; every successful write increments it. Deletion
 suppression, analysis and attribution are maintained by the server.
+
+## Kinds, owners, citations and sign-off
+
+Rows have one of six kinds: setup, build, deployment, security, third party and
+go-live. A row may name an owner (team, client or vendor) and what it is waiting
+for. Citations record why a row is needed and the evidence that it is done
+(repository file and lines at a commit, Knowledge document section, attached file
+lines or a command a run executed). Editors click **Verify** on a saved row to
+have the cited sources checked and judged; the verdict and reason show on the row.
+Old free-text evidence is kept and counts as no citation.
+
+Type the evidence that a row is done in **Evidence it is done**, one citation per
+line, then save and click **Verify**:
+
+    repo: <repo>/<path>:<start>-<end> @ <commit>     repo: infra/main.tf:10-20 @ 3f2a1c9
+    doc: <Knowledge file> # <section heading>         doc: design-1a2b3c.md # Deployment
+    attachment: <file>:<start>-<end>                  attachment: plan.pdf:5-9
+    run: <command>                                    run: aws sts get-caller-identity
+
+`:<line>` alone cites one line. Attachment and run lines can be checked only on
+rows the agent generated (they are read from that row's run). Your own statement
+is not a citation line: use **Sign off**. A line that does not fit is refused on
+save with its line number.
+
+Verification uses your own Claude or Codex sign-in: without one, Verify says so and
+leaves the verdicts as they were. The page shows how many verification calls the
+project used this month and its monthly limit (200 unless an editor changes it).
+
+A row can be set to approved only when its evidence verdict is supported, or when
+an editor signs it off with a statement (type it, click **Sign off**, then save).
+A sign-off keeps the verdict visible. Changing a row's citations, requirement,
+category or resource resets its verdict until it is verified again, and an approved
+row then needs supported evidence or a sign-off again. Verify on a row whose cited
+repository lines changed cites the repository's current head and judges that. Rows approved before verification existed stay approved
+and are labelled "approved before verification". A verdict whose source changed
+shows as stale when the checklist is opened; nothing is re-checked automatically.
+
+## Generated lifecycle checklist
+
+Editors open **Generate lifecycle checklist**, tick the repositories and Knowledge
+documents the agent reads (and attach files if needed), then press the button. An
+agent lists setup, build, deployment, security, third-party and go-live rows, each
+with an owner, what we are waiting for and citations for why it is needed. The
+citations are checked on the sign-in of the person who pressed the button.
+
+Supported rows are added as pending. Rows the cited source does not support go
+back to the agent, at most twice; rows still unsupported are then added as pending
+with their verdict, and one Inbox item lists them for a person to check or sign
+off. A row already in the checklist, or one you deleted, is not added again. The
+page shows while the agent is working; reload when it finishes.
