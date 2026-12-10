@@ -2204,10 +2204,12 @@
     "evidence": {
       "description": "Evidence and verification: citations with a mechanical resolver, so a claim is checked against its source.",
       "sources": [
-        "server/evidence.ts"
+        "server/evidence.ts",
+        "server/evidence-verify.ts"
       ],
       "tests": [
-        "test/evidence.test.ts"
+        "test/evidence.test.ts",
+        "test/evidence-verify.test.ts"
       ],
       "smokeIds": []
     }
