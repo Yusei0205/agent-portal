@@ -89,6 +89,8 @@ describe('cost review viewer: steps', () => {
     assert.equal(fixExcerpt('a'.repeat(200), 20).length, 20);
     assert.equal(fixExcerpt(undefined), '');
     assert.equal(fixExcerpt('Index my_table when latency > 200ms. Done.'), 'Index my_table when latency > 200ms.');
+    assert.equal(fixExcerpt('Index my_table and other_table now.'), 'Index my_table and other_table now.');
+    assert.equal(fixExcerpt('Use my_table_name for latency > 200ms.'), 'Use my_table_name for latency > 200ms.');
     assert.equal(fixExcerpt('## Fix\n> Use *less* memory.'), 'Fix Use less memory.');
   });
 
