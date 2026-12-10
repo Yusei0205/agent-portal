@@ -241,6 +241,7 @@
         "server/repositories/project-checklists.ts",
         "server/repositories/project-checklists-dynamodb.ts",
         "web/src/pages/hub/ProjectChecklists.jsx",
+        "web/src/components/EvidenceUsage.jsx",
         "web/src/pages/hub/project-checklists.css"
       ],
       "tests": [
