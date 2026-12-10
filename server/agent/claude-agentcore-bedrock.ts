@@ -19,8 +19,9 @@
  *     run, so its own microVM), and posts the child's result back to this session.
  *   - each AgentCore run is a new engine session, so a run after the first starts with a
  *     recap of earlier turns (a parent resumed by its children's results keeps its context).
- * Model calls go to Bedrock with the runtime's execution role; no portal credential
- * is sent to the microVM.
+ * Model calls go to Bedrock with the runtime's execution role (or the person's own Bedrock
+ * access). A session with the project's AWS account sends its read-only keys (awsEnv) for the
+ * agent's shells only: Claude Code keeps the role for its model calls (FR-COST-2).
  */
 
 import { randomUUID } from 'node:crypto';
@@ -232,6 +233,10 @@ export async function runClaudeViaAgentCore(ctx: RunContext, runtimeArn: string,
     ...(Object.keys(bedrockEnv).length ? { bedrockEnv } : {}),
     // A session without AWS access: the runner keeps its role for Claude Code's model calls only (sent only then).
     ...(run.runnerNoAwsRole ? { noRunnerRole: true } : {}),
+    // The project's AWS account: its keys for the agent's shells only, while Claude Code keeps its model credential.
+    // awsEnvForShell makes a runner image from before it reject the run (see invokeAgentCore), instead of running the
+    // agent as the runner's role while the agent is told it has the project's account.
+    ...(run.runnerAwsEnv && Object.keys(run.runnerAwsEnv).length ? { awsEnv: run.runnerAwsEnv, awsEnvForShell: true } : {}),
     ...(budget != null && budget > 0 ? { maxBudgetUsd: Math.min(budget, 100) } : {}),
     ...(limit.minutes != null && limit.minutes > 0 ? { maxMinutes: Math.min(limit.minutes, 480) } : {}),
     policy: { trusted: run.trusted, rules: toPolicyRules(run.permissions.rules) },

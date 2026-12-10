@@ -506,6 +506,20 @@ export class RunnerRoleNotRemovedError extends Error {
 }
 
 /**
+ * A session with the project's AWS account on the Claude Bedrock path (payload `awsEnvForShell`) was sent to an
+ * agent-runner image from before the field, which rejects it. Such an image would have run the agent as the runner's
+ * own role while the agent is told it has the project's account, so the run fails instead (never retried without it).
+ */
+export class RunnerShellAwsUnsupportedError extends Error {
+  constructor() {
+    super('This session uses the project\'s AWS account, but the cloud Claude runner image is older than the portal and cannot '
+      + 'give that account to the agent when Claude runs on Bedrock. The run was stopped. Rebuild and deploy the Claude runner '
+      + 'image, or start the session without AWS access.');
+    this.name = 'RunnerShellAwsUnsupportedError';
+  }
+}
+
+/**
  * Entry point for AgentCore invocations — uses the real HTTP path or a test override.
  *
  * With `noRunnerRole: true` in the payload the runner's first event must be `aws-role-removed` (swallowed here): any
@@ -549,6 +563,7 @@ export async function* invokeAgentCore(
       if (e instanceof RunnerRoleNotRemovedError) throw e;
       const msg = e instanceof Error ? e.message : String(e);
       if (!delivered && dropsRole && /Unknown field: \\?"noRunnerRole\\?"/.test(msg)) throw new RunnerRoleNotRemovedError(runner);
+      if (!delivered && payload.awsEnvForShell === true && /Unknown field: \\?"awsEnvForShell\\?"/.test(msg)) throw new RunnerShellAwsUnsupportedError();
       // A runner image from before a newer, optional field (e.g. the lead agent) rejects it: ask again without it,
       // so the run still works (without that feature) until the image is rebuilt.
       const unknown = /Unknown field: \\?"(agent)\\?"/.exec(msg)?.[1];

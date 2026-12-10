@@ -253,6 +253,15 @@ The same metrics are written as a structured JSON line to stdout (CloudWatch).
   **Not a security boundary** (accepted by the owner, see FR-COST-2): the role is still in
   the runner's and Claude Code's environment, readable with one command from
   `/proc/$PPID/environ`, and the metadata fallback can be turned back on by the agent.
+- **The project's AWS account on a Bedrock path** (`awsEnv` with `awsEnvForShell: true` and
+  no `auth`, the session's `aws_access` `project`): Claude Code keeps the runner's role (or
+  the person's `bedrockEnv`) for its model calls and gets the project's read-only keys only
+  as `PORTAL_SHELL_AWS_*`, which no AWS SDK reads. The same two wrappers start every shell:
+  they unset the role and export those keys as `AWS_*` (and `AWS_REGION` /
+  `AWS_DEFAULT_REGION` when given), so the agent's commands act as the project's account.
+  An image from before `awsEnvForShell` rejects the field and the portal stops the run with
+  a message to rebuild the image. With an Anthropic credential (`auth`) `awsEnv` replaces
+  the role in Claude Code's env as before.
 
 ---
 

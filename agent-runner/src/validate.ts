@@ -104,6 +104,13 @@ export interface InvocationPayload {
    * AWS role variables (see claudeRunnerAwsEnv in shared/agent/env-scrub.ts). An image from before this field rejects it.
    */
   noRunnerRole?: boolean;
+  /**
+   * true = awsEnv is for the agent's shells only (a Bedrock path: no auth): Claude Code keeps its model credential and
+   * every shell gets the project's keys through the wrappers (claudeRunnerAwsEnv). The portal sends it with awsEnv on
+   * that path so that an image from before this field, which would leave the agent on the runner's role while the
+   * agent is told it has the project's account, rejects the run instead.
+   */
+  awsEnvForShell?: boolean;
   /** Staged files to write into the work folder first (checked again by shared/runner-files.ts). */
   inputFiles?: unknown[];
   /** Presigned S3 URLs for saving / restoring the workspace (checked by shared/runner-snapshot.ts). */
@@ -160,7 +167,7 @@ const MAX_SKILL_LIBRARY_CHARS = 600_000;
 const MAX_REPO_URL_LENGTH = 1_024;
 const MAX_RUN_ID_LENGTH = 256;
 const KNOWN_FIELDS = new Set([
-  'mode', 'runId', 'prompt', 'model', 'maxTurns', 'maxBudgetUsd', 'effort', 'maxMinutes', 'repo', 'repos', 'mcpServers', 'awsEnv', 'bedrockEnv', 'noRunnerRole', 'inputFiles', 'checks', 'snapshot', 'prepareOnly', 'finalizeCheck', 'checkedReport', 'portal', 'auth', 'trustTools', 'browser', 'browserAccounts', 'browserHosts', 'browserManualSignIn', 'browserKeepOpen', 'browserResumeSession', 'policy', 'approvals',
+  'mode', 'runId', 'prompt', 'model', 'maxTurns', 'maxBudgetUsd', 'effort', 'maxMinutes', 'repo', 'repos', 'mcpServers', 'awsEnv', 'awsEnvForShell', 'bedrockEnv', 'noRunnerRole', 'inputFiles', 'checks', 'snapshot', 'prepareOnly', 'finalizeCheck', 'checkedReport', 'portal', 'auth', 'trustTools', 'browser', 'browserAccounts', 'browserHosts', 'browserManualSignIn', 'browserKeepOpen', 'browserResumeSession', 'policy', 'approvals',
   'agents', 'agent', 'delegation', 'skillLibrary',
 ]);
 const AWS_ENV_KEYS = new Set(['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_REGION', 'AWS_DEFAULT_REGION']);
@@ -240,6 +247,9 @@ export function validatePayload(raw: unknown): ValidationResult {
   }
   if (obj.noRunnerRole !== undefined && typeof obj.noRunnerRole !== 'boolean') {
     return err('"noRunnerRole" must be a boolean');
+  }
+  if (obj.awsEnvForShell !== undefined && typeof obj.awsEnvForShell !== 'boolean') {
+    return err('"awsEnvForShell" must be a boolean');
   }
   if (obj.prepareOnly === true && obj.prompt === undefined) {
     obj.prompt = 'prepare';
@@ -447,6 +457,7 @@ export function validatePayload(raw: unknown): ValidationResult {
       ...(cleanAwsEnv(obj.awsEnv) ? { awsEnv: cleanAwsEnv(obj.awsEnv) } : {}),
       ...(cleanAwsEnv(obj.bedrockEnv) ? { bedrockEnv: cleanAwsEnv(obj.bedrockEnv) } : {}),
       ...(obj.noRunnerRole === true ? { noRunnerRole: true } : {}),
+      ...(obj.awsEnvForShell === true ? { awsEnvForShell: true } : {}),
       ...(Array.isArray(obj.inputFiles) && obj.inputFiles.length <= 30 ? { inputFiles: obj.inputFiles as unknown[] } : {}),
       ...(obj.snapshot ? { snapshot: obj.snapshot } : {}),
       ...(obj.prepareOnly === true ? { prepareOnly: true } : {}),

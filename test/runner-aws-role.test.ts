@@ -9,6 +9,8 @@
  *     (Claude Code's own Bedrock calls on the machine-role path)
  *   - agent-runner's shell wrapper (CLAUDE_CODE_SHELL_PREFIX), run for real: it strips the variables and leaves the
  *     command's quoting, exit code, stdin, working folder and output as they were
+ *   - a 'project' session on a Bedrock path: Claude Code keeps its model credential, and the wrappers give every shell
+ *     the project's keys and none of the role; an image from before awsEnvForShell makes the run fail clearly
  *
  * No network: the AgentCore invoker is a stand-in, and the wrapper runs local shell commands with a made-up env.
  */
@@ -19,12 +21,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  RUNNER_ROLE_VARS, removeRunnerRole, claudeRunnerAwsEnv, kiroRunnerAwsEnv, scrubEnvForShell,
+  RUNNER_ROLE_VARS, SHELL_AWS_PREFIX, removeRunnerRole, claudeRunnerAwsEnv, kiroRunnerAwsEnv, scrubEnvForShell,
 } from '../server/agent/env-scrub.ts';
 import { validatePayload as validateClaude } from '../agent-runner/src/validate.ts';
 import { validatePayload as validateKiro } from '../kiro-runner/src/validate.ts';
 import {
-  _setAgentCoreInvokerOverride, invokeAgentCore, RunnerRoleNotRemovedError, type AgentCoreSSEEvent,
+  _setAgentCoreInvokerOverride, invokeAgentCore, RunnerRoleNotRemovedError, RunnerShellAwsUnsupportedError, type AgentCoreSSEEvent,
 } from '../server/agent/kiro-agentcore.ts';
 import { runClaudeViaAgentCore } from '../server/agent/claude-agentcore.ts';
 import type { RunContext } from '../server/agent/types.ts';
@@ -115,6 +117,33 @@ describe('agent-runner: the AWS part of Claude Code\'s env', () => {
     });
   });
 
+  describe("aws_access 'project' on a Bedrock path: the project's keys for the shells only", () => {
+    const shellKeys = (env: Record<string, string>) => Object.fromEntries(Object.entries(env).filter(([k]) => k.startsWith(SHELL_AWS_PREFIX)));
+
+    it('machine-role Bedrock: Claude Code keeps the role for its model calls, the keys wait for the wrappers', () => {
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { awsEnv }, WRAPPERS);
+      assert.equal(env.AWS_ACCESS_KEY_ID, ROLE_ENV.AWS_ACCESS_KEY_ID, 'Claude Code\'s credential chain is the role, not the project');
+      assert.equal(env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI, ROLE_ENV.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI);
+      assert.equal(env.AWS_EC2_METADATA_DISABLED, undefined, 'Claude Code itself may need the metadata fallback');
+      assert.deepEqual(shellKeys(env), { PORTAL_SHELL_AWS_ACCESS_KEY_ID: awsEnv.AWS_ACCESS_KEY_ID, PORTAL_SHELL_AWS_SECRET_ACCESS_KEY: awsEnv.AWS_SECRET_ACCESS_KEY });
+      assert.equal(env.CLAUDE_CODE_SHELL, SHELL);
+      assert.equal(env.CLAUDE_CODE_SHELL_PREFIX, WRAPPER);
+    });
+
+    it('the person\'s Bedrock access: their keys stay for Claude Code, the project\'s wait for the wrappers', () => {
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { bedrockEnv, awsEnv }, WRAPPERS);
+      assert.equal(env.AWS_ACCESS_KEY_ID, bedrockEnv.AWS_ACCESS_KEY_ID);
+      assert.equal(env.PORTAL_SHELL_AWS_ACCESS_KEY_ID, awsEnv.AWS_ACCESS_KEY_ID);
+      assert.equal(env.CLAUDE_CODE_SHELL, SHELL);
+    });
+
+    it('never with noRunnerRole: no keys at all', () => {
+      const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { awsEnv, noRunnerRole: true }, WRAPPERS);
+      assert.deepEqual(shellKeys(env), {});
+      assert.equal(env.CLAUDE_CODE_SHELL, SHELL);
+    });
+  });
+
   describe("aws_access 'none' (noRunnerRole)", () => {
     it('an Anthropic credential: no role variable at all, metadata off, and every command through the wrapper', () => {
       const env = claudeRunnerAwsEnv(scrubbed(), ROLE_ENV, { auth, noRunnerRole: true }, WRAPPERS);
@@ -185,6 +214,14 @@ describe('the runners\' validators take noRunnerRole', () => {
     const off = validateClaude({ runId: 'r', prompt: 'p' });
     assert.ok(off.ok && off.payload.noRunnerRole === undefined);
     assert.deepEqual(validateClaude({ runId: 'r', prompt: 'p', noRunnerRole: 'yes' }), { ok: false, error: '"noRunnerRole" must be a boolean' });
+  });
+
+  it('agent-runner takes awsEnvForShell', () => {
+    const on = validateClaude({ runId: 'r', prompt: 'p', awsEnv: { AWS_ACCESS_KEY_ID: 'a', AWS_SECRET_ACCESS_KEY: 'b' }, awsEnvForShell: true });
+    assert.ok(on.ok && on.payload.awsEnvForShell === true && on.payload.awsEnv?.AWS_ACCESS_KEY_ID === 'a');
+    const off = validateClaude({ runId: 'r', prompt: 'p' });
+    assert.ok(off.ok && off.payload.awsEnvForShell === undefined);
+    assert.deepEqual(validateClaude({ runId: 'r', prompt: 'p', awsEnvForShell: 1 }), { ok: false, error: '"awsEnvForShell" must be a boolean' });
   });
 
   it('kiro-runner', () => {
@@ -289,6 +326,48 @@ describe('agent-runner\'s Claude Code shell (no-aws-role/bash), run for real', (
   });
 });
 
+describe('agent-runner\'s wrappers with the project\'s keys (a Bedrock path), run for real', () => {
+  const quote = (str: string): string => `'${str.replace(/'/g, `'\\''`)}'`;
+  // The env Claude Code gets on the machine-role path with the project's account (the role kept for its model calls).
+  const env = () => ({
+    ...claudeRunnerAwsEnv({ ...scrubEnvForShell(ROLE_ENV) }, ROLE_ENV,
+      { awsEnv: { AWS_ACCESS_KEY_ID: 'AKIAPROJECTPROJECTPR', AWS_SECRET_ACCESS_KEY: 'project-secret', AWS_REGION: 'eu-west-1' } }, WRAPPERS),
+    HOME: os.tmpdir(),
+  });
+  const probe = 'env | grep ^AWS_ | sort';
+  const check = (out: string) => {
+    assert.match(out, /^AWS_ACCESS_KEY_ID=AKIAPROJECTPROJECTPR$/m);
+    assert.match(out, /^AWS_SECRET_ACCESS_KEY=project-secret$/m);
+    assert.match(out, /^AWS_REGION=eu-west-1$/m, 'the account\'s region');
+    assert.match(out, /^AWS_EC2_METADATA_DISABLED=true$/m);
+    assert.doesNotMatch(out, /role/, `none of the role is left\n${out}`);
+    for (const k of RUNNER_ROLE_VARS.filter((v) => v !== 'AWS_ACCESS_KEY_ID' && v !== 'AWS_SECRET_ACCESS_KEY')) assert.doesNotMatch(out, new RegExp(`^${k}=`, 'm'), k);
+  };
+
+  it('a Bash command (Claude Code\'s shell, then the prefix wrapper) acts as the project\'s account', () => {
+    const r = spawnSync(SHELL, ['-c', '-l', `${quote(WRAPPER)} ${quote(probe)}`], { env: env(), encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    check(r.stdout);
+  });
+
+  it('the shell snapshot and env probe (Claude Code\'s shell alone) too', () => {
+    const r = spawnSync(SHELL, ['-c', probe], { env: env(), encoding: 'utf8' });
+    check(r.stdout);
+  });
+
+  it('a value with quotes or $ is passed as it is, never run', () => {
+    const e = { ...env(), PORTAL_SHELL_AWS_SESSION_TOKEN: 'a"b$(echo x)`c`' };
+    const r = spawnSync(WRAPPER, ['printf %s "$AWS_SESSION_TOKEN"'], { env: e, encoding: 'utf8' });
+    assert.equal(r.stdout, 'a"b$(echo x)`c`');
+  });
+
+  it("'none' is unchanged: no keys reach the shell", () => {
+    const e = { ...claudeRunnerAwsEnv({ ...scrubEnvForShell(ROLE_ENV) }, ROLE_ENV, { noRunnerRole: true }, WRAPPERS), HOME: os.tmpdir() };
+    const r = spawnSync(SHELL, ['-c', '-l', `${quote(WRAPPER)} ${quote(probe)}`], { env: e, encoding: 'utf8' });
+    assert.equal(r.stdout.trim(), 'AWS_DEFAULT_REGION=ap-southeast-1\nAWS_EC2_METADATA_DISABLED=true\nAWS_REGION=ap-southeast-1');
+  });
+});
+
 describe('the portal: noRunnerRole and the runner\'s confirmation', () => {
   afterEach(() => _setAgentCoreInvokerOverride(null));
 
@@ -336,6 +415,20 @@ describe('the portal: noRunnerRole and the runner\'s confirmation', () => {
     await assert.rejects(collect({ mode: 'run', noRunnerRole: true, agent: 'lead' }), (e: Error) => {
       assert.ok(e instanceof RunnerRoleNotRemovedError);
       assert.match(e.message, /cloud Claude runner did not confirm/);
+      return true;
+    });
+    assert.equal(calls, 1);
+  });
+
+  it('a Claude image from before awsEnvForShell rejects it: a clear error, never a retry without it', async () => {
+    let calls = 0;
+    _setAgentCoreInvokerOverride(async function* () {
+      calls++;
+      throw new Error('AgentCore returned HTTP 400: {"error":"Unknown field: \\"awsEnvForShell\\""}');
+    });
+    await assert.rejects(collect({ mode: 'run', awsEnv: { AWS_ACCESS_KEY_ID: 'a', AWS_SECRET_ACCESS_KEY: 'b' }, awsEnvForShell: true }), (e: Error) => {
+      assert.ok(e instanceof RunnerShellAwsUnsupportedError);
+      assert.match(e.message, /older than the portal .* Rebuild and deploy the Claude runner image/);
       return true;
     });
     assert.equal(calls, 1);
