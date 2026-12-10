@@ -16,7 +16,7 @@ import { getInboxRepository } from '../server/repositories/inbox.ts';
 import { queuedDeps } from '../server/workflows/driver.ts';
 import { setAssistantGenerationForTest } from '../server/assistant/provider.ts';
 import { setVerifierModelForTest } from '../server/evidence-verify.ts';
-import { processChecklistGeneration, setChecklistRunStarterForTests } from '../server/checklist-generation.ts';
+import { processChecklistGeneration, failChecklistGeneration, setChecklistRunStarterForTests } from '../server/checklist-generation.ts';
 
 type J = Record<string, any>;
 
@@ -62,8 +62,8 @@ describe('agent-generated lifecycle checklist', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${docId}.md`), '# Solution design\nThe client creates the IAM role for the portal.');
     setVerifierModelForTest({ engine: 'claude-code', credentialId: null, model: 'haiku-x', label: 'x' });
-    // Claims whose text says "Unproven" are unsupported; the rest are supported.
-    setAssistantGenerationForTest(async (_s, user) => JSON.stringify(Object.fromEntries([...user.matchAll(/^Claim (\S+): (.*)$/gm)].map(([, id, text]) => [id, { status: /Unproven/.test(text) ? 'unsupported' : 'supported', reason: /Unproven/.test(text) ? 'The section does not say that' : 'Stated in the design' }]))));
+    // Claims whose text says "Unproven" are unsupported, "Unjudged" ones are left out of the reply; the rest are supported.
+    setAssistantGenerationForTest(async (_s, user) => JSON.stringify(Object.fromEntries([...user.matchAll(/^Claim (\S+): (.*)$/gm)].filter(([, , text]) => !/Unjudged/.test(text)).map(([, id, text]) => [id, { status: /Unproven/.test(text) ? 'unsupported' : 'supported', reason: /Unproven/.test(text) ? 'The section does not say that' : 'Stated in the design' }]))));
   });
   beforeEach(() => { turns.length = 0; queuedDeps.startRun = async (id: string) => { turns.push(id); return 'run'; }; });
   after(async () => {
@@ -151,5 +151,72 @@ describe('agent-generated lifecycle checklist', () => {
     const g2 = await start();
     await processChecklistGeneration(g2.workflowId, '', g2.workDir);
     assert.match((await checklist()).generation.error, /checklist-rows\.json/);
+  });
+
+  it('rows the verifier could not judge are merged with their verdict, not sent back', async () => {
+    const g = await start();
+    await turn(g, [row('Unjudged backup policy', { kind: 'setup', owner: 'team' })]);
+    const kept = (await checklist()).checklist.items.find((i: J) => i.requirement === 'Unjudged backup policy');
+    assert.equal(kept.status, 'pending');
+    assert.equal(kept.verification.need.status, 'not verified');
+    assert.deepEqual(turns, []);
+    assert.equal((await humanEvents(g.workflowId)).length, 0);
+    assert.ok((await checklist()).generation.finishedAt);
+  });
+
+  it('answers 409 until the generation is finished, even when its session is already done', async () => {
+    const g = await start();
+    await getSessionsRepository().updateWorkflow(g.workflowId, { status: 'done', last_turn_at: now(), updated_at: now() });
+    assert.equal((await fetchJson(baseUrl, `${url()}/lifecycle`, { cookie: admin, method: 'POST', body: { repoIds: [], docIds: [docId], attachmentIds: [] } })).status, 409);
+    await turn(g, [row('The client creates the IAM role')]);
+  });
+
+  it('closes out a generation whose session ended long ago without finishing it: held rows go to the Inbox', async () => {
+    const g = await start();
+    await turn(g, [row('Unproven DNS delegation', { kind: 'golive', owner: 'client' })]);
+    assert.equal(turns.length, 1, 'sent back');
+    const before = (await inbox()).length;
+    const old = new Date(Date.now() - 10 * 60_000).toISOString();
+    await getSessionsRepository().updateWorkflow(g.workflowId, { status: 'done', last_turn_at: old, updated_at: old });
+    const read = await checklist();
+    assert.ok(read.generation.finishedAt);
+    assert.match(read.generation.error, /stopped before it finished/);
+    assert.ok(read.checklist.items.some((i: J) => i.requirement === 'Unproven DNS delegation'));
+    assert.equal((await inbox()).length, before + 1);
+  });
+
+  it('a run that fails mid-round sends held rows to the Inbox and allows the next generation', async () => {
+    const g = await start();
+    await turn(g, [row('Unproven SSO setup', { kind: 'setup', owner: 'vendor' })]);
+    const before = (await inbox()).length;
+    await failChecklistGeneration(g.workflowId, 'Generation stopped: cancelled');
+    assert.equal((await inbox()).length, before + 1);
+    assert.equal((await checklist()).generation.error, 'Generation stopped: cancelled');
+    const next = await start();
+    await turn(next, []);
+  });
+
+  it('Verify on a generated row reads its run citation from the row origin', async () => {
+    queuedDeps.startRun = async () => { throw new Error('no more turns'); };
+    const g = await start();
+    const repo = getSessionsRepository();
+    const runId = generateId();
+    await repo.createRun({ id: runId, workflow_id: g.workflowId, status: 'done', started_at: now(), finished_at: now(), cost_usd: 0, input_tokens: 0, output_tokens: 0, created_at: now() });
+    await repo.appendRunEvent(runId, 'tool-start', JSON.stringify({ toolName: 'bash', toolInput: { command: 'cat vendor.md' } }), now());
+    fs.writeFileSync(path.join(g.workDir, 'checklist-rows.json'), JSON.stringify({ rows: [row('Vendor contract signed', { kind: 'third_party', owner: 'vendor', needCitations: [{ kind: 'run', command: 'cat vendor.md' }] })] }));
+    await processChecklistGeneration(g.workflowId, runId, g.workDir);
+    let item = (await checklist()).checklist.items.find((i: J) => i.requirement === 'Vendor contract signed');
+    assert.equal(item.verification.need.status, 'source missing', 'no output recorded yet');
+    assert.equal(item.origin.runId, runId);
+    await repo.appendRunEvent(runId, 'tool-end', JSON.stringify({ toolName: 'bash', output: 'Vendor contract is signed' }), now());
+    const v = await fetchJson(baseUrl, `${url()}/items/${item.id}/verify`, { cookie: admin, method: 'POST', body: {} });
+    assert.equal(v.status, 200, JSON.stringify(v.body));
+    item = (v.body as J).checklist.items.find((i: J) => i.id === item.id);
+    assert.equal(item.verification.need.status, 'supported');
+    // The client cannot set or drop the server-set origin.
+    const doc = (await checklist()).checklist;
+    const saved = await fetchJson(baseUrl, url(), { cookie: admin, method: 'PUT', body: { ...doc, items: doc.items.map((i: J) => i.id === item.id ? { ...i, origin: { runId: 'forged', attachmentIds: [] } } : i) } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal((saved.body as J).checklist.items.find((i: J) => i.id === item.id).origin.runId, runId);
   });
 });

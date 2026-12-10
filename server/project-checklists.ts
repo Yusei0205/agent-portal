@@ -10,7 +10,7 @@ import { parseCitation } from './evidence.ts';
 import type { Citation, ResolveContext } from './evidence.ts';
 import { verifyClaims, checkStale } from './evidence-verify.ts';
 import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown, claimText } from './project-checklist-analysis.ts';
-import { startChecklistGeneration, readGeneration } from './checklist-generation.ts';
+import { startChecklistGeneration, readGeneration, settleGeneration } from './checklist-generation.ts';
 import type { Checklist, ChecklistItem, ChecklistTarget, RepoAnalysis } from './project-checklist-analysis.ts';
 
 async function access(req: PortalRequest, res: PortalResponse, edit = false) {
@@ -109,6 +109,7 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
       if (verification[slot] && JSON.stringify(old?.[key]) !== JSON.stringify(item[key])) verification[slot] = { status: 'not verified', reason: 'Citations changed; verify again', checkedAt: timestamp, key: '', sources: [] };
     }
     if (verification.need || verification.done) item.verification = verification;
+    if (old?.origin) item.origin = old.origin;
     const sign = signOffs.get(id);
     if (sign) item.signedOff = { by: userId, at: timestamp, statement: sign };
     else if (old?.signedOff) item.signedOff = old.signedOff;
@@ -125,8 +126,9 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
   return { version: 1, revision: (previous?.revision ?? 0) + 1, generatedAt: previous?.generatedAt ?? null, updatedAt: timestamp, targets, items, suppressed, analysis: previous?.analysis ?? [] };
 }
 const evidenceContext = (project: { id: string; slug: string }): ResolveContext => ({ projectId: project.id, projectSlug: project.slug, cache: new Map() });
-/** A generated row cites its run and attachments: read them back from the stored source refs (`run:<id>#…`, `attachment:<id>:…`). */
+/** A generated row cites its run and attachments: its `origin`, else the stored source refs (`run:<id>#…`, `attachment:<id>:…`). */
 function itemContext(ctx: ResolveContext, i: ChecklistItem): ResolveContext {
+  if (i.origin) return { ...ctx, runId: i.origin.runId, attachmentIds: i.origin.attachmentIds };
   const refs = [i.verification?.need, i.verification?.done].flatMap((v) => v?.sources ?? []).map((s) => s.ref);
   const runId = refs.find((r) => r.startsWith('run:'))?.slice(4).split('#')[0];
   return { ...ctx, runId, attachmentIds: refs.filter((r) => r.startsWith('attachment:')).map((r) => r.split(':')[1]) };
@@ -158,7 +160,9 @@ export function registerProjectChecklistRoutes(): void {
   router.get('/api/projects/:id/checklists', async (req, res) => {
     const project = await access(req, res);
     if (!project) return;
-    sendJson(res, 200, { checklist: await present(project, await readChecklist(project.id)), generation: readGeneration(project.id) });
+    // Settle first: closing out a cut-off generation merges its held rows.
+    const generation = await settleGeneration(project.id);
+    sendJson(res, 200, { checklist: await present(project, await readChecklist(project.id)), generation });
   });
   router.post('/api/projects/:id/checklists/lifecycle', async (req, res) => {
     const project = await access(req, res, true);

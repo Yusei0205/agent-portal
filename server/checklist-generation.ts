@@ -34,6 +34,12 @@ import type { Checklist, ChecklistItem } from './project-checklist-analysis.ts';
 export const ROWS_FILE = 'checklist-rows.json';
 const MAX_ROWS = 60;
 const SEND_BACK_ROUNDS = 2;
+/** Verdicts the agent can fix with better citations (§5). `not verified` (no sign-in, cap, verifier failure) is not sent back. */
+const SEND_BACK = new Set(['unsupported', 'partly', 'source missing', 'no citation']);
+/** A session that ended this long ago without closing its generation was cut off (for example by a restart). */
+const STALL_MS = 5 * 60_000;
+/** Generations whose turn this process is verifying right now. */
+const processing = new Set<string>();
 
 interface Generation {
   workflowId: string; round: number; attachmentIds: string[];
@@ -90,13 +96,9 @@ export async function startChecklistGeneration(project: { id: string; slug: stri
   // shortcut: in-process lock; two portal instances could both start one. Upgrade to a conditional write if that matters.
   return withLock(key(project.id), async () => {
     const sessions = getSessionsRepository();
-    const gen = readGeneration(project.id);
-    if (gen && !gen.finishedAt) {
-      const wf = await sessions.getWorkflowById(gen.workflowId);
-      if (wf && (wf.status === 'pending' || wf.status === 'running' || await sessions.getActiveRun(gen.workflowId))) {
-        throw new HttpError(409, 'A lifecycle checklist is already being generated. Wait for it to finish.');
-      }
-    }
+    // Running until its state is finished, also while a finished turn is being verified.
+    const gen = await settleGeneration(project.id);
+    if (gen && !gen.finishedAt) throw new HttpError(409, 'A lifecycle checklist is already being generated. Wait for it to finish.');
     const docIds = [...new Set((Array.isArray(body.docIds) ? body.docIds : []).map(String))];
     if (docIds.length > COST_REVIEW_LIMITS.docs) throw badRequest(`Pick at most ${COST_REVIEW_LIMITS.docs} Knowledge documents`);
     const { repoIds, promptRepos } = await repoContext(project.id, Array.isArray(body.repoIds) ? body.repoIds.map(String) : [], COST_REVIEW_LIMITS.repos);
@@ -145,6 +147,21 @@ export async function startChecklistGeneration(project: { id: string; slug: stri
     }, 0);
     return workflowId;
   });
+}
+
+/**
+ * The generation state, closed out first when its session ended without closing it (a restart while a turn was being
+ * verified): held rows go to the Inbox and the state gets `finishedAt` with an error note. Called on read and before a start.
+ */
+export async function settleGeneration(projectId: string): Promise<Generation | null> {
+  const gen = readGeneration(projectId);
+  if (!gen || gen.finishedAt || processing.has(gen.workflowId)) return gen;
+  const sessions = getSessionsRepository();
+  const wf = await sessions.getWorkflowById(gen.workflowId);
+  if (wf && (wf.status === 'pending' || wf.status === 'running' || await sessions.getActiveRun(gen.workflowId))) return gen;
+  if (wf && Date.now() - Date.parse(String(wf.last_turn_at || wf.updated_at)) < STALL_MS) return gen;
+  await finish(projectId, gen, gen.held ?? [], 'The generation stopped before it finished. Generate again if rows are missing.');
+  return readGeneration(projectId);
 }
 
 /** Whether `workflowId` is the project's unfinished lifecycle checklist generation (review-lifecycle.ts). */
@@ -227,6 +244,13 @@ export async function processChecklistGeneration(workflowId: string, runId: stri
   const projectId = String(wf.project_id);
   const gen = readGeneration(projectId);
   if (!gen || gen.workflowId !== workflowId || gen.finishedAt) return;
+  processing.add(workflowId);
+  try { await processTurn(projectId, wf, gen, runId, workDir); } finally { processing.delete(workflowId); }
+}
+
+async function processTurn(projectId: string, wf: { created_by?: unknown }, gen: Generation, runId: string, workDir: string): Promise<void> {
+  const sessions = getSessionsRepository();
+  const workflowId = gen.workflowId;
   let rows: ReturnType<typeof readRows>;
   try {
     const file = findRunFile(workDir, ROWS_FILE);
@@ -247,9 +271,12 @@ export async function processChecklistGeneration(workflowId: string, runId: stri
     for (const i of rows.items) {
       const note = rows.dropped.get(i.id);
       i.verification = { need: note ? { ...result[i.id], reason: `${result[i.id].reason} (${note})` } : result[i.id] };
+      // Server-set: where the row's run and attachment citations are read from on a later Verify or open.
+      i.origin = { ...(runId ? { runId } : {}), attachmentIds: gen.attachmentIds };
     }
-    await mergeRows(projectId, rows.items.filter((i) => i.verification?.need?.status === 'supported'));
-    const rest = rows.items.filter((i) => i.verification?.need?.status !== 'supported');
+    const rest = rows.items.filter((i) => SEND_BACK.has(String(i.verification?.need?.status)));
+    // Supported rows, and rows the verifier could not judge (a person can Verify them later), are merged at once.
+    await mergeRows(projectId, rows.items.filter((i) => !rest.includes(i)));
     let current = gen;
     if (rest.length && gen.round < SEND_BACK_ROUNDS) {
       const round = gen.round + 1;

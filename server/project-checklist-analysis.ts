@@ -17,6 +17,8 @@ export interface ChecklistItem {
   /** Server-set: verifier verdicts and a person's sign-off. */
   verification?: { need?: Verification; done?: Verification };
   signedOff?: { by: string; at: string; statement: string };
+  /** Server-set on agent-generated rows: the run and attachments its citations were written against. */
+  origin?: { runId?: string; attachmentIds: string[] };
   /** Computed on read, never stored: approved before verification existed. */
   legacyApproved?: boolean;
   category: string; resource: string; requirement: string;
