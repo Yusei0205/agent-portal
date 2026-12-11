@@ -462,7 +462,8 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
   // default branch. Nothing is stored on this machine.
   if (process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.PORTAL_REPO_SYNC_MODE === 'check') {
     try {
-      const out = await spawnGit(['ls-remote', '--symref', repo.url, 'HEAD'], os.tmpdir(), cloneEnv);
+      const branchRef = repo.default_branch ? `refs/heads/${repo.default_branch}` : 'HEAD';
+      const out = await spawnGit(['ls-remote', '--exit-code', '--symref', '--', repo.url, branchRef], os.tmpdir(), cloneEnv, 30_000);
       const m = out.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD/m);
       await getGitReposRepository().updateStatus(repoId, 'ready', {
         lastSyncedAt: now(),
@@ -486,34 +487,42 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
 
   try {
     if (fs.existsSync(path.join(cloneDir, '.git'))) {
-      // Already cloned — fetch with progress
-      await spawnGitWithProgress(['fetch', '--all', '--prune', '--progress'], cloneDir, cloneEnv, onChunk);
+      // A clone interrupted before setting up origin can leave no fetch refspec.
+      const fetchSpec = '+refs/heads/*:refs/remotes/origin/*';
+      const configured = await spawnGit(['config', '--get-all', 'remote.origin.fetch'], cloneDir).catch(() => '');
+      if (!configured) await spawnGit(['config', 'remote.origin.fetch', fetchSpec], cloneDir);
+      await spawnGitWithProgress(['fetch', '--prune', '--progress', 'origin', fetchSpec], cloneDir, cloneEnv, onChunk);
     } else {
       // Fresh clone with progress.
       // -c core.longpaths=true: enables Win32 long-path API so repos with deeply-nested
       // paths (>260 chars) clone successfully on Windows.
       await fsp.mkdir(path.dirname(cloneDir), { recursive: true });
       await spawnGitWithProgress(
-        ['clone', '--progress', '-c', 'core.longpaths=true', repo.url, cloneDir],
+        ['clone', '--progress', '-c', 'core.longpaths=true', ...(repo.default_branch ? ['--branch', repo.default_branch] : []), '--', repo.url, cloneDir],
         path.dirname(cloneDir),
         cloneEnv,
         onChunk,
       );
     }
 
-    tracker.finalize();
-
-    // Detect default branch
     let defaultBranch: string | null = repo.default_branch;
-    try {
-      const ref = await spawnGit(
-        ['symbolic-ref', 'refs/remotes/origin/HEAD', '--short'],
-        cloneDir,
-      );
-      defaultBranch = ref.replace('origin/', '');
-    } catch {
-      // Fall back to existing value
+    if (!defaultBranch) {
+      const ref = await spawnGit(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], cloneDir).catch(() => '');
+      defaultBranch = ref ? ref.replace(/^origin\//, '') : null;
     }
+    if (defaultBranch) {
+      const remoteRef = `refs/remotes/origin/${defaultBranch}`;
+      const commit = await spawnGit(['rev-parse', '--verify', '--end-of-options', `${remoteRef}^{commit}`], cloneDir)
+        .catch(() => { throw new Error(`Branch "${defaultBranch}" has no commit on origin. Check the default branch and sync again.`); });
+      const head = await spawnGit(['rev-parse', '--verify', 'HEAD^{commit}'], cloneDir).catch(() => '');
+      const currentBranch = await spawnGit(['symbolic-ref', '--short', 'HEAD'], cloneDir).catch(() => '');
+      if (head !== commit || currentBranch !== defaultBranch) {
+        await spawnGit(['-c', 'core.longpaths=true', 'checkout', '-B', defaultBranch, commit, '--'], cloneDir);
+      }
+    }
+    await spawnGit(['rev-parse', '--verify', 'HEAD^{commit}'], cloneDir)
+      .catch(() => { throw new Error('No commit is checked out. Set a valid default branch and sync again.'); });
+    tracker.finalize();
 
     await getGitReposRepository().updateStatus(repoId, 'ready', {
       lastSyncedAt: now(),

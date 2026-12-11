@@ -9,7 +9,7 @@
  *   - checkoutRepoToWorkDir creates workDir/repos/<name>/.git
  *   - checkoutRepoToWorkDir is idempotent (second call is a no-op, no error)
  *   - checkoutRepoToWorkDir skips if refCloneDir has no .git (caller handles not-ready repos)
- *   - populateRepoWorkDirs via the runner: not-ready repo → status event, run continues
+ *   - checkoutRepoToWorkDir refuses empty repositories and missing requested branches
  *   - populateRepoWorkDirs: repo from another project is silently ignored
  *   - repoRefDir and repoDir (path helper consistency): raw name not slugified
  */
@@ -99,6 +99,29 @@ describe('checkoutRepoToWorkDir', () => {
     await checkoutRepoToWorkDir(refCloneDir, workDir, 'my.repo', bareDir, null);
     const gitDir = path.join(workDir, 'repos', 'my.repo', '.git');
     assert.ok(fs.existsSync(gitDir), '.git should exist after checkout');
+  });
+
+  it('rejects an unborn HEAD and leaves no checkout', async () => {
+    const emptyRef = path.join(tmpRoot, 'empty-ref');
+    await fsp.mkdir(emptyRef);
+    await spawnGitSync(['init'], emptyRef);
+    await assert.rejects(() => checkoutRepoToWorkDir(emptyRef, workDir, 'empty-copy', bareDir, null), /HEAD/);
+    assert.ok(!fs.existsSync(path.join(workDir, 'repos', 'empty-copy')));
+  });
+
+  it('checks out a requested branch that exists only as a remote-tracking ref', async () => {
+    await spawnGitSync(['update-ref', 'refs/remotes/origin/remote-only', 'HEAD'], refCloneDir);
+    await checkoutRepoToWorkDir(refCloneDir, workDir, 'remote-branch-copy', bareDir, 'remote-only');
+    const dest = path.join(workDir, 'repos', 'remote-branch-copy');
+    assert.equal((await fsp.readFile(path.join(dest, '.git', 'HEAD'), 'utf8')).trim(), 'ref: refs/heads/remote-only');
+  });
+
+  it('rejects a missing requested branch instead of opening the repository default', async () => {
+    await assert.rejects(
+      () => checkoutRepoToWorkDir(refCloneDir, workDir, 'missing-branch-copy', bareDir, 'missing-branch'),
+      /Branch "missing-branch" has no commit/,
+    );
+    assert.ok(!fs.existsSync(path.join(workDir, 'repos', 'missing-branch-copy')));
   });
 
   it('is idempotent — second call does not throw and leaves the copy intact', async () => {

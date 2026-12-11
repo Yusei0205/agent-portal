@@ -626,7 +626,12 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
   const payload     = event.payload;
   const inputId     = payload.inputId || payload.id || event.id;
   const inputHash   = payload.inputHash || null;
+  const approvalRunId = event.run_id ?? runId;
   const description = payload.description || payload.command || payload.tool || payload.toolName || 'Approval required';
+  let input = payload.input ?? payload.toolInput;
+  if (typeof input === 'string') {
+    try { input = JSON.parse(input); } catch { input = null; }
+  }
   const [busy, setBusy]           = useState(false);
   const [resolved, setResolved]   = useState(false);
   const [resolutionLabel, setResolutionLabel] = useState('');
@@ -638,7 +643,7 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
     setBusy(true);
     setError('');
     try {
-      await api.post(`/api/projects/${projectId}/workflows/${workflowId}/runs/${runId}/input`, {
+      await api.post(`/api/projects/${projectId}/workflows/${workflowId}/runs/${approvalRunId}/input`, {
         inputId,
         response,
         allowAll,
@@ -663,7 +668,7 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
   }
 
   // Answered earlier (here, in the Inbox, or by someone else), expired, or its turn is over: no buttons.
-  if (saved || endedRuns.has(String(runId))) {
+  if (saved || endedRuns.has(String(approvalRunId))) {
     const status = saved?.status ?? 'closed';
     const label = status === 'approved' ? (saved.allowAll ? 'Approved all' : 'Approved')
       : status === 'denied' ? 'Denied'
@@ -682,11 +687,14 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
   }
 
   return (
-    <div className="live-event live-approval-card" role="group" aria-label="Approval request">
+    <div className="live-event live-approval-card" role="group" aria-label="Approval request" aria-busy={busy} tabIndex={-1} data-pending-approval>
       <div className="live-approval-desc">
         <Icon name="warning" size={14} />
         <strong>Approval required:</strong> {description}
       </div>
+      {typeof input?.command === 'string' && <pre className="live-approval-command">{input.command}</pre>}
+      {typeof input?.cwd === 'string' && <div className="live-approval-cwd">Working directory: <code>{input.cwd}</code></div>}
+      {busy && <div role="status">Submitting decision…</div>}
       {error && (
         <div className="live-approval-error" role="alert">
           {error}

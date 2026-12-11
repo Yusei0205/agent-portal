@@ -1088,8 +1088,7 @@ function parseJsonArray(s: string): string[] {
  *
  * Rules:
  *  - Repos from a different project are silently ignored.
- *  - Repos whose status is not 'ready' or whose reference clone is missing emit a
- *    visible status event and are skipped; the run continues.
+ *  - A selected repository that cannot be checked out blocks the run.
  *  - Already-checked-out repos are skipped (idempotent across runs).
  *
  * Returns the names of repos that are now available in workDir/repos/.
@@ -1117,10 +1116,7 @@ async function populateRepoWorkDirs(
     const refCloneDir = repoRefDir(slug, repoName);
 
     if (String(repo.status) !== 'ready' || !fs.existsSync(path.join(refCloneDir, '.git'))) {
-      emitEvent('status', {
-        text: `Repository "${repoName}" is not ready yet (status: ${repo.status}); the session started without it.`,
-      });
-      continue;
+      throw new Error(`Repository "${repoName}" is not ready (status: ${repo.status}). Sync it in Workspaces → Repositories, then try again.`);
     }
 
     try {
@@ -1139,9 +1135,7 @@ async function populateRepoWorkDirs(
       // earlier lines are just progress ("Cloning into...", "done.").
       const lines = fullMsg.split('\n').map((l) => l.trim()).filter(Boolean);
       const errorSnippet = (lines[lines.length - 1] ?? fullMsg).slice(0, 500);
-      emitEvent('status', {
-        text: `Could not create working copy of "${repoName}": ${errorSnippet}`,
-      });
+      throw new Error(`Could not create a working copy of "${repoName}": ${errorSnippet}`);
     }
   }
 
