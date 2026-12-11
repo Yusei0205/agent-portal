@@ -1569,7 +1569,14 @@ export function IdeWorkspace({ id, project }) {
       />
 
       {/* Body */}
-      <SessionCommandBar mode={workspaceMode} onMode={selectMode} focus={focusMode} onFocus={() => setFocusMode((value) => !value)} onDecision={() => setFocusMode(true)} workflow={workflow} telemetry={telemetry} git={gitStatus} gitError={gitError} outputs={outputFiles}
+      <SessionCommandBar mode={workspaceMode} onMode={selectMode} focus={focusMode} onFocus={() => setFocusMode((value) => !value)} onDecision={() => {
+        setFocusMode(true);
+        requestAnimationFrame(() => {
+          const card = workspaceRef.current?.querySelector('[data-pending-approval]');
+          card?.scrollIntoView({ block: 'center' });
+          card?.focus({ preventScroll: true });
+        });
+      }} workflow={workflow} telemetry={telemetry} git={gitStatus} gitError={gitError} outputs={outputFiles}
         onFiles={() => { setFocusMode(false); setSidebarPanel('explorer'); }}
         onTerminal={() => { setFocusMode(false); setTerminalOpen((value) => focusMode ? true : !value); }} terminalOpen={terminalOpen}
         onOpenFile={openWorkspaceFile} onOutputs={() => { setFocusMode(false); setSidebarPanel('outputs'); }} onPreview={setPreviewOutputFile} />

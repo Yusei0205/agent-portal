@@ -467,6 +467,13 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+.live-approval-command,
+.live-approval-cwd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+}
 .live-approval-resolved {
   display: flex;
   align-items: center;
