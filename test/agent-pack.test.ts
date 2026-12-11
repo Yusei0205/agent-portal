@@ -257,7 +257,7 @@ describe('agent pack for Claude Code', () => {
     }
     const be = files.find((f) => f.path === 'agents/backend-engineer.md')!.content;
     assert.match(be, /^skills: \[maintainable-code, requirements-clarification, agent-notes\]$/m);
-    assert.match(be, /^on-demand-skills: \[backend-python, backend-java, backend-node-typescript, api-design, service-boundaries\]$/m);
+    assert.match(be, /^on-demand-skills: \[backend-python, backend-java, backend-node-typescript, api-design, service-boundaries, architect, no-comments, verify-behavior, benchmark-checklist\]$/m);
   });
 
   it('the portal lists them with their names (front matter)', () => {
