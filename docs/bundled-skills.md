@@ -19,7 +19,7 @@ never overwritten and one they deleted does not come back. A skill folder that a
 | `review-and-fix` | adapted from `mattpocock/skills`, `skills/engineering/code-review` | MIT | Fresh-context review on two axes (Standards from `code_standard.md` plus a code-smell baseline, and Spec); the reviewer fixes what it finds, removes tests that duplicate the implementation, and reports only decisions for a person. Autonomous delivery's review uses the same instructions |
 | `security-guidance` | adapted from `anthropics/claude-plugins-official`, `plugins/security-guidance` | Apache-2.0 | Security checks for code that runs commands, evaluates code, renders HTML, loads serialized data, configures crypto/TLS or edits GitHub Actions workflows |
 
-`security-guidance` is different from the other two: the plugin is a Claude Code **hook** that warns while a file is being
+`security-guidance` is different from the others: the plugin is a Claude Code **hook** that warns while a file is being
 edited (about 600 KB of Python with a model-based review). A runner cannot run Claude Code hooks, so the skill carries the
 checks of the plugin's pattern list (`hooks/patterns.py`) as instructions the agent follows itself. It does not block or
 warn automatically.

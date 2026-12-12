@@ -12,7 +12,7 @@ import type { PortalRequest, PortalResponse } from './http.ts';
 import { resolveRepos, createPullRequestForSession } from './session-pr.ts';
 import { inspectWorkspace } from './agent/runner-inspect.ts';
 import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.ts';
-import { createReview, computeMergeVerdict, getMergeThreshold } from './review.ts';
+import { createReview, computeMergeVerdict, getMergeThreshold, prDeliveryStatusKey } from './review.ts';
 import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, commitCheckResults, scrubSecrets } from './pull-requests.ts';
 import { credentialIdForEngine } from './create-ai.ts';
 import { getPullRequestSettings } from './project-settings-pr.ts';
@@ -71,13 +71,10 @@ const defaults = {
 let deps = { ...defaults };
 export function _setSessionDeliveryDeps(over: Partial<typeof defaults> = {}): void { deps = { ...defaults, ...over }; }
 
-/** The PR-level delivery status the Reviews list (and so the Dashboard) shows next to the pull request. */
-export const prStatusKey = (repoId: string, prNumber: number) => `delivery-status:${repoId}:${prNumber}`;
-
 async function save(record: DeliveryRecord): Promise<void> {
   record.updatedAt = now();
   await setSetting(getDb(), recordKey(record.sessionId, record.repoId), JSON.stringify(record));
-  if (record.prNumber != null) await setSetting(getDb(), prStatusKey(record.repoId, record.prNumber), JSON.stringify({ state: record.state, message: record.message, proof: record.proof ?? null, updatedAt: record.updatedAt }));
+  if (record.prNumber != null) await setSetting(getDb(), prDeliveryStatusKey(record.repoId, record.prNumber), JSON.stringify({ state: record.state, message: record.message, proof: record.proof ?? null, updatedAt: record.updatedAt }));
   emit(record.projectId, { type: 'delivery.updated', workflowId: record.sessionId });
   emitGlobal({ type: 'dashboard.changed' });
 }
@@ -130,7 +127,7 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
         if (review?.source_sha !== pr.sourceSha || review.pr_number !== pr.number) review = null;
         if (!review) review = (await getReviewsRepository().listByProject(w.project_id!, { limit: 200, offset: 0 })).items.find((v) => v.repo_id === record.repoId && v.pr_number === pr!.number && v.source_sha === pr!.sourceSha) || null;
         if (!review && !pr.mergedAt && sessionAutoMerge(id)) {
-          const rounds = (await getReviewsRepository().listByProject(w.project_id!, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === record.repoId && v.pr_number === pr!.number).length;
+          const rounds = (await prReviewRounds(w.project_id!, record.repoId, pr.number)).count;
           if (rounds >= MAX_REVIEW_ROUNDS) {
             await save({ ...record, reviewId: prior?.reviewId, state: 'needs-decision', message: `${rounds} review rounds ran on PR #${pr.number} without settling, so the portal stopped. A person must check the latest commit and merge it or ask for changes.` });
             continue;
@@ -169,6 +166,13 @@ async function requestFix(w: WorkflowRecord, record: DeliveryRecord, explanation
   catch (error) { await getSessionsRepository().updateWorkflow(w.id, { status: 'failed', updated_at: now() }); throw error; }
 }
 
+/** Every review round on one PR, and what the fix-mode reviewer fixed and verified across them: the reviewer half of the merge proof. */
+async function prReviewRounds(projectId: string, repoId: string, prNumber: number | null) {
+  const rounds = (await getReviewsRepository().listByProject(projectId, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === repoId && v.pr_number === prNumber);
+  const fixes = rounds.map((v) => getReviewFixResult(v.id)).filter((f) => f !== null);
+  return { count: rounds.length, fixed: fixes.flatMap((f) => f.fixed).slice(0, 50), reviewerChecks: fixes.flatMap((f) => f.verification).slice(0, 30) };
+}
+
 const backfillTried = new Set<string>();
 /** A PR the agent merged before merge proof was stored: record what GitHub still shows for the reviewed commit, marked as backfilled. */
 async function backfillProof(record: DeliveryRecord): Promise<void> {
@@ -180,11 +184,10 @@ async function backfillProof(record: DeliveryRecord): Promise<void> {
     const ciChecks = await deps.commitChecks(repo as any, review.source_sha);
     if (!ciChecks) return;
     const findings = await getReviewsRepository().listFindings(review.id);
-    const rounds = (await getReviewsRepository().listByProject(record.projectId, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === record.repoId && v.pr_number === review.pr_number);
-    const fixes = rounds.map((v) => getReviewFixResult(v.id)).filter(Boolean);
+    const rounds = await prReviewRounds(record.projectId, record.repoId, review.pr_number);
     const proof: MergeProof = {
-      reviewId: review.id, reviewedSha: review.source_sha, reviewRound: rounds.length, threshold: getMergeThreshold(), openFindings: findings.filter((f) => f.accepted !== -1).length,
-      fixed: fixes.flatMap((f) => f!.fixed), reviewerChecks: fixes.flatMap((f) => f!.verification), ciChecks, verifiedAt: now(), mergeCommitSha: review.merge_commit_sha, backfilled: true,
+      reviewId: review.id, reviewedSha: review.source_sha, reviewRound: rounds.count, threshold: getMergeThreshold(), openFindings: findings.filter((f) => f.accepted !== -1).length,
+      fixed: rounds.fixed, reviewerChecks: rounds.reviewerChecks, ciChecks, verifiedAt: now(), mergeCommitSha: review.merge_commit_sha, backfilled: true,
     };
     await save({ ...record, proof });
   } catch (error) { console.warn('[session-delivery] proof backfill failed:', error instanceof Error ? error.message : error); }
@@ -255,11 +258,10 @@ export async function processPendingSessionMerges(): Promise<void> {
         await save({ ...record, state: 'needs-decision', message: 'The portal could not record passing CI on the reviewed commit, so it will not merge. A person must verify the PR.' });
         continue;
       }
-      const rounds = (await getReviewsRepository().listByProject(record.projectId, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === record.repoId && v.pr_number === review.pr_number);
-      const fixes = rounds.map((v) => getReviewFixResult(v.id)).filter(Boolean);
+      const rounds = await prReviewRounds(record.projectId, record.repoId, review.pr_number);
       const proof: MergeProof = {
-        reviewId: review.id, reviewedSha: review.source_sha, reviewRound: rounds.length, threshold, openFindings: open.length,
-        fixed: fixes.flatMap((f) => f!.fixed).slice(0, 50), reviewerChecks: fixes.flatMap((f) => f!.verification).slice(0, 30), ciChecks, verifiedAt: now(),
+        reviewId: review.id, reviewedSha: review.source_sha, reviewRound: rounds.count, threshold, openFindings: open.length,
+        fixed: rounds.fixed, reviewerChecks: rounds.reviewerChecks, ciChecks, verifiedAt: now(),
       };
       await refreshSnapshotIfStale();
       if (!sessionAutoMerge(w.id) || !await canDeliver(w)) continue; // Consent/permissions may have changed during host checks.

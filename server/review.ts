@@ -1259,15 +1259,17 @@ export const REVIEW_REPORT_INSTRUCTIONS = [
   '```',
 ].join('\n');
 
+/** Settings key of autonomous delivery's status for one PR (written by session-delivery.ts, shown in the Reviews list). */
+export const prDeliveryStatusKey = (repoId: string, prNumber: number) => `delivery-status:${repoId}:${prNumber}`;
+
+function readDeliveryStatus(repoId: string, prNumber: number): unknown {
+  try { return JSON.parse(getSetting(getDb(), prDeliveryStatusKey(repoId, prNumber)) || 'null'); } catch { return null; }
+}
 
 /**
  * A fix-mode review, after the code-review skill of mattpocock/skills (MIT): implementation made the change work, this review
  * makes it good. Standards and Spec are judged separately; the reviewer fixes instead of handing comments to a person.
  */
-function readDeliveryStatus(repoId: string, prNumber: number): unknown {
-  try { return JSON.parse(getSetting(getDb(), `delivery-status:${repoId}:${prNumber}`) || 'null'); } catch { return null; }
-}
-
 export function reviewFixInstructions(spec: string): string {
   return [
     REVIEW_FIX_MARKER,

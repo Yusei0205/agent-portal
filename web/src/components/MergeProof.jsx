@@ -16,7 +16,7 @@ export function MergeProof({ delivery, merged }) {
       <dt>Review</dt>
       <dd>Commit <code>{proof.reviewedSha.slice(0, 8)}</code>, {proof.openFindings} open finding{proof.openFindings === 1 ? '' : 's'} (merge threshold {proof.threshold}).</dd>
       <dt>CI on the reviewed commit</dt>
-      <dd><ul>{proof.ciChecks.map((c) => <li key={c.name}>
+      <dd><ul>{proof.ciChecks.map((c, i) => <li key={i}>
         {c.url ? <a href={c.url} target="_blank" rel="noreferrer">{c.name}</a> : c.name}: {c.conclusion}
       </li>)}</ul></dd>
       {proof.fixed.length > 0 && <><dt>Fixed by the reviewer</dt>
