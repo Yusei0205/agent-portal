@@ -67,11 +67,14 @@
         "scripts/test-pool.mjs",
         ".github/workflows/ci.yml",
         "scripts/qa-report.mjs",
+        "scripts/deps-update.mjs",
+        "scripts/deps-pinned.json",
         ".claude/skills"
       ],
       "tests": [
         "test/test-pool.test.ts",
         "test/qa-report.test.ts",
+        "test/deps-update.test.ts",
         "test/repo-claude-skills.test.ts"
       ],
       "smokeIds": []
