@@ -880,3 +880,12 @@
   .db-journey-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "decisions" "readiness" "reviews" "evidence"; }
   .db-journey-setup-first { grid-template-areas: "readiness" "decisions" "reviews" "evidence"; }
 }
+
+/* Autonomous delivery's merge evidence, on the Dashboard PR rows and the session delivery panel. */
+.merge-proof { flex: 1 1 100%; margin: 6px 0 0; overflow-wrap: anywhere; }
+.merge-proof summary { cursor: pointer; }
+.merge-proof dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+.merge-proof dt { color: var(--ink-3); }
+.merge-proof dd { margin: 0; }
+.merge-proof ul { margin: 0; padding-left: 1.1rem; }
+.merge-proof-decision { border-left: 3px solid var(--warn); padding: 4px 8px; background: color-mix(in srgb, var(--warn) 8%, transparent); }

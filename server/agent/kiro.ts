@@ -23,6 +23,7 @@
  *   session/request_permission → approval flow → option response
  */
 
+import { isFixModeReview } from '../review-fix-mode.ts';
 import { getCredentialsRepository } from '../repositories/credentials.ts';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -1001,7 +1002,7 @@ async function runKiroViaAgentCoreAdapter(
 
   // Build prompt (same logic as the local path)
   let prompt = run.goal;
-  if (run.kind === 'review') {
+  if (run.kind === 'review' && !isFixModeReview(run.goal)) {
     prompt = `${run.goal}\n\n${REVIEW_INSTRUCTIONS}`;
   }
   // Every AgentCore session starts fresh, so earlier turns are passed along as a recap.
@@ -1313,7 +1314,7 @@ export async function runKiro(ctx: RunContext): Promise<string> {
 
   // ── Build prompt ───────────────────────────────────────────────────────────
   let prompt = run.goal;
-  if (run.kind === 'review') {
+  if (run.kind === 'review' && !isFixModeReview(run.goal)) {
     prompt = `${run.goal}\n\n${REVIEW_INSTRUCTIONS}`;
   }
 

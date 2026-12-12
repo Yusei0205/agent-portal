@@ -529,7 +529,7 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     const permissions = await loadRunPermissions(workflow.project_id ? String(workflow.project_id) : null);
 
     if (sessionAutoMerge(workflowId) && workflow.kind !== 'review') {
-      prompt += '\n\nAutonomous delivery is enabled for this session. Complete the task and relevant tests without waiting for routine tool approvals. Commit changes on a feature branch and push it when possible. The portal handles PR publication, a separate code review, CI checks, bounded fixes and merging. Do not merge the PR yourself, bypass branch protection, or report delivery complete before the host confirms the merge. Finish this run when the implementation or requested fix is ready so the portal can continue delivery. Report concrete blockers with evidence.';
+      prompt += '\n\nAutonomous delivery is enabled for this session. Complete the task and relevant tests without waiting for routine tool approvals. Commit changes on a feature branch and push it when possible. The portal handles PR publication, a separate code review, CI checks, bounded fixes and merging. Do not merge the PR yourself, bypass branch protection, or report delivery complete before the host confirms the merge. Finish this run when the implementation or requested fix is ready so the portal can continue delivery. Report concrete blockers with evidence. Your job is to make the change work: follow the repository\'s code_standard.md if it has one, and write tests that target the module\'s interface (what callers can observe), never tests that duplicate the internal implementation. A separate reviewer then makes it good and fixes what it finds.';
     }
 
     // Build the AgentRun descriptor
@@ -678,7 +678,8 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
           remoteUrl: reviewRepo.url, baseRef: review.base_ref, headRef: review.head_ref, baseSha: review.dest_sha, headSha: review.source_sha,
           fetchEnv: await _getCloneEnv(reviewRepo as any), signal: ctrl.signal });
         await getReviewsRepository().update(review.id, { source_sha: evidence.headSha, dest_sha: evidence.baseSha, head_commit_sha: evidence.headSha });
-        agentRun.goal += `\n\nReview evidence is prepared in diff.patch and review-context.json. The repository is checked out at reviewed head ${evidence.headSha}; base ${evidence.baseSha}; merge base ${evidence.mergeBaseSha}. Read that pinned patch and its ${evidence.files.length} changed files. Do not substitute another revision or claim a review if this evidence cannot be inspected.`;
+        // Absolute paths: the agent works inside repos/<name>, one level below where these files are written.
+        agentRun.goal += `\n\nReview evidence is prepared in ${path.join(workDir, 'diff.patch')} and ${path.join(workDir, 'review-context.json')}. The repository is checked out at reviewed head ${evidence.headSha}; base ${evidence.baseSha}; merge base ${evidence.mergeBaseSha}. Read that pinned patch and its ${evidence.files.length} changed files. Do not substitute another revision or claim a review if this evidence cannot be inspected.`;
         emitRunEvent(runId, agentRun.projectId, workflowId, 'status', { text: `Prepared ${evidence.files.length} review files at ${evidence.headSha.slice(0, 12)} (patch SHA-256 ${evidence.patchSha256}).` });
       }
     }

@@ -44,6 +44,7 @@ import { normalizeReviewFindings } from './review-result.ts';
 
 import { getMemberRow, getProjectRow, getRepoInfo } from './project-access.ts';
 import { getProjectRepository } from './repositories/projects.ts';
+import { REVIEW_FIX_MARKER } from './review-fix-mode.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface Review {
@@ -1239,6 +1240,10 @@ export interface CreateReviewParams {
   /** The person's own sign-in (or 'codex-account') and model for the review, like a session's; without them the portal's provider is used. */
   credentialId?: string | null;
   model?: string | null;
+  /** Autonomous delivery: the reviewer fixes what it finds and commits; the portal pushes the commits (review-lifecycle.ts). */
+  fixMode?: boolean;
+  /** The task the change was made for, checked on the Spec axis of a fix-mode review. */
+  spec?: string | null;
 }
 
 /** Validate, resolve context, and create a review (and its workflow). Shared by the route and automatic pull requests. */
@@ -1253,6 +1258,60 @@ export const REVIEW_REPORT_INSTRUCTIONS = [
   '{"summary": "<one or two sentences>", "findings": [{"file": "<path>", "line": <number or null>, "severity": "critical|high|medium|low|info", "title": "<short>", "body": "<what is wrong and how to fix it>"}]}',
   '```',
 ].join('\n');
+
+
+/**
+ * A fix-mode review, after the code-review skill of mattpocock/skills (MIT): implementation made the change work, this review
+ * makes it good. Standards and Spec are judged separately; the reviewer fixes instead of handing comments to a person.
+ */
+function readDeliveryStatus(repoId: string, prNumber: number): unknown {
+  try { return JSON.parse(getSetting(getDb(), `delivery-status:${repoId}:${prNumber}`) || 'null'); } catch { return null; }
+}
+
+export function reviewFixInstructions(spec: string): string {
+  return [
+    REVIEW_FIX_MARKER,
+    'You are an independent reviewer in a fresh context. The implementation made the change work; your job is to make it good, so that a person reviewing the PR afterwards finds good-quality work, not a list of comments.',
+    '',
+    'Judge two axes separately:',
+    '1. Standards: read the repository\'s code_standard.md (and CODING_STANDARDS.md or CONTRIBUTING.md if present) and apply it. Also apply these code smells as judgement calls; a documented repository rule always wins: Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man, Refused Bequest. Check correctness, security and error handling too.',
+    '2. Spec: does the change do what the task below asked? Look for missing or partial requirements, behaviour nobody asked for, and requirements implemented wrongly.',
+    '',
+    'Tests must target the module\'s interface: drive exported functions, routes or rendered UI and assert what a caller can observe. Delete any test that only duplicates the internal implementation (asserts private helper calls, internal call order or intermediate data, or computes its expected value with the code under test), and add an interface test when that behaviour is then uncovered.',
+    '',
+    'Fix every problem you can, directly in the checked-out repository. Keep fixes within the intent of the change; do not redesign it. After fixing, run the relevant typecheck and tests. Commit only fixes that pass, with clear messages (git add, git commit). Do not push, switch branches, amend, rebase or reset: the portal pushes your commits to the PR branch. Discard a fix you cannot verify and report it instead.',
+    '',
+    'Report as findings ONLY problems that need a human decision: an unclear or conflicting requirement, a product, security or data trade-off, a change outside this PR\'s scope, or a fix you could not make or verify. Never report what you fixed as a finding.',
+    '',
+    'Task the change was made for (the spec):',
+    spec.trim().slice(0, 6000) || '(no task text available: skip the Spec axis and say so in the summary)',
+    '',
+    'End your reply with one JSON block in this form:',
+    '```json',
+    '{"summary": "<one or two sentences>", "fixed": [{"file": "<path>", "title": "<what you fixed>"}], "verification": [{"command": "<command you ran>", "result": "pass|fail", "detail": "<short result>"}], "findings": [{"file": "<path>", "line": <number or null>, "severity": "critical|high|medium|low|info", "title": "<short>", "body": "<the decision a person must make>"}]}',
+    '```',
+  ].join('\n');
+}
+
+export interface ReviewFixReport {
+  fixed: Array<{ file: string; title: string }>;
+  verification: Array<{ command: string; result: 'pass' | 'fail'; detail: string }>;
+}
+
+/** The "fixed" and "verification" lists of a fix-mode review's JSON block (empty when absent or unreadable). */
+export function readReviewFixReport(text: string): ReviewFixReport {
+  const out: ReviewFixReport = { fixed: [], verification: [] };
+  const block = [...String(text ?? '').matchAll(/```json\s*([\s\S]*?)```/gi)].pop();
+  if (!block) return out;
+  try {
+    const parsed = JSON.parse(block[1]);
+    const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+    if (Array.isArray(parsed?.fixed)) out.fixed = parsed.fixed.slice(0, 100).map((f: any) => ({ file: str(f?.file, 500), title: str(f?.title, 300) }));
+    if (Array.isArray(parsed?.verification)) out.verification = parsed.verification.slice(0, 50)
+      .map((v: any) => ({ command: str(v?.command, 300), result: v?.result === 'pass' ? 'pass' as const : 'fail' as const, detail: str(v?.detail, 500) }));
+  } catch { /* not a report */ }
+  return out;
+}
 
 /** Start the review's session. A start that fails marks the review failed, so it never sits "pending" with nothing running. */
 async function startReviewRun(workflowId: string | null, reviewId: string): Promise<void> {
@@ -1325,7 +1384,7 @@ export async function createReview(input: CreateReviewParams): Promise<ReviewRec
     goal += `\n\nJira ticket: ${jiraCtx.key} — ${jiraCtx.summary}`;
     if (jiraCtx.description) goal += `\n\nBackground: ${jiraCtx.description.slice(0, 1000)}`;
   }
-  goal += `\n\n${REVIEW_REPORT_INSTRUCTIONS}`;
+  goal += `\n\n${input.fixMode ? reviewFixInstructions(input.spec ?? '') : REVIEW_REPORT_INSTRUCTIONS}`;
 
   // A sign-in and model chosen for this review (the engine follows the sign-in, as in a session). Checked before anything is created.
   const chosenAi = input.credentialId || input.model
@@ -1645,6 +1704,8 @@ export function registerReviewRoutes(): void {
         ...rest,
         finding_count: findings.length,
         ...(grouped && { verdict: computeMergeVerdict(r as Review, findings as Finding[], threshold) }),
+        // Autonomous delivery's status for this PR: the merge proof, or the decision it left for a person (session-delivery.ts).
+        ...(grouped && r.repo_id && r.pr_number != null && { delivery: readDeliveryStatus(r.repo_id, r.pr_number) }),
         repo_name: r.repo_id ? repoNames.get(r.repo_id) ?? null : null,
       };
     }));

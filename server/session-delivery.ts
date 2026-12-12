@@ -13,7 +13,7 @@ import { resolveRepos, createPullRequestForSession } from './session-pr.ts';
 import { inspectWorkspace } from './agent/runner-inspect.ts';
 import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.ts';
 import { createReview, computeMergeVerdict, getMergeThreshold } from './review.ts';
-import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, scrubSecrets } from './pull-requests.ts';
+import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, commitCheckResults, scrubSecrets } from './pull-requests.ts';
 import { credentialIdForEngine } from './create-ai.ts';
 import { getPullRequestSettings } from './project-settings-pr.ts';
 import { sessionAutoMerge } from './session-delivery-settings.ts';
@@ -23,18 +23,44 @@ import { now } from './util.ts';
 import type { WorkflowRecord } from './repositories/sessions.ts';
 import type { ReviewEngine } from './project-settings-pr.ts';
 import { addRunLifecycleHook } from './agent/runner.ts';
+import { getReviewFixResult } from './review-lifecycle.ts';
+import { isFixModeReview } from './review-fix-mode.ts';
+import type { VerifiedCheck } from './pull-requests.ts';
 
 export interface DeliveryRecord {
   sessionId: string; projectId: string; repoId: string; repo: string; branch: string;
   prNumber?: number; url?: string; reviewId?: string; state: string; message: string; updatedAt: string;
   mergedAt?: string | null; mergeCommitSha?: string | null;
+  /** When CI was first seen missing on the reviewed commit (no check run or status at all). */
+  noChecksSince?: string | null;
+  /** The evidence a merge was verified, recorded right before the merge. No merge happens without it. */
+  proof?: MergeProof | null;
 }
+
+/** What was verified before an autonomous merge: the review on the merged commit and the CI that passed on that same commit. */
+export interface MergeProof {
+  reviewId: string; reviewedSha: string; reviewRound: number; threshold: string;
+  /** Findings left open for a person (none when merged: open findings block the merge). */
+  openFindings: number;
+  /** What the fix-mode reviewer fixed and verified, across its rounds on this PR. */
+  fixed: Array<{ file: string; title: string }>;
+  reviewerChecks: Array<{ command: string; result: 'pass' | 'fail'; detail: string }>;
+  ciChecks: VerifiedCheck[];
+  verifiedAt: string;
+  mergeCommitSha?: string | null;
+  /** Recorded after the merge, for a PR merged before proof was stored: read back from GitHub, not checked before merging. */
+  backfilled?: boolean;
+}
+/** Review rounds on one PR before the portal stops and asks a person (each reviewer push starts a fresh round). */
+export const MAX_REVIEW_ROUNDS = 4;
+/** How long a reviewed commit may have no CI at all before the portal asks a person instead of waiting. */
+export const NO_CI_GRACE_MS = 15 * 60_000;
 const prefix = 'session-delivery:record:';
 const recordKey = (id: string, repoId: string) => `${prefix}${id}:${repoId}`;
 const locks = new Set<string>();
 const defaults = {
   discover: findPullRequestForBranch, review: createReview, publish: createPullRequestForSession,
-  checks: sessionMergeReadiness, merge: mergeSessionPullRequest,
+  checks: sessionMergeReadiness, merge: mergeSessionPullRequest, commitChecks: commitCheckResults,
   inspect: async (w: WorkflowRecord): Promise<any> => {
     const result = isCloudSession(w.engine) ? await inspectViaRunner(w.id, w.engine, { op: 'git-status' }) : await inspectWorkspace(w.work_dir ? [w.work_dir] : [], { op: 'git-status' });
     if (!result.ok) throw new Error(result.error);
@@ -45,9 +71,13 @@ const defaults = {
 let deps = { ...defaults };
 export function _setSessionDeliveryDeps(over: Partial<typeof defaults> = {}): void { deps = { ...defaults, ...over }; }
 
+/** The PR-level delivery status the Reviews list (and so the Dashboard) shows next to the pull request. */
+export const prStatusKey = (repoId: string, prNumber: number) => `delivery-status:${repoId}:${prNumber}`;
+
 async function save(record: DeliveryRecord): Promise<void> {
   record.updatedAt = now();
   await setSetting(getDb(), recordKey(record.sessionId, record.repoId), JSON.stringify(record));
+  if (record.prNumber != null) await setSetting(getDb(), prStatusKey(record.repoId, record.prNumber), JSON.stringify({ state: record.state, message: record.message, proof: record.proof ?? null, updatedAt: record.updatedAt }));
   emit(record.projectId, { type: 'delivery.updated', workflowId: record.sessionId });
   emitGlobal({ type: 'dashboard.changed' });
 }
@@ -99,6 +129,13 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
         let review = prior?.reviewId ? await getReviewsRepository().getById(prior.reviewId) : null;
         if (review?.source_sha !== pr.sourceSha || review.pr_number !== pr.number) review = null;
         if (!review) review = (await getReviewsRepository().listByProject(w.project_id!, { limit: 200, offset: 0 })).items.find((v) => v.repo_id === record.repoId && v.pr_number === pr!.number && v.source_sha === pr!.sourceSha) || null;
+        if (!review && !pr.mergedAt && sessionAutoMerge(id)) {
+          const rounds = (await getReviewsRepository().listByProject(w.project_id!, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === record.repoId && v.pr_number === pr!.number).length;
+          if (rounds >= MAX_REVIEW_ROUNDS) {
+            await save({ ...record, reviewId: prior?.reviewId, state: 'needs-decision', message: `${rounds} review rounds ran on PR #${pr.number} without settling, so the portal stopped. A person must check the latest commit and merge it or ask for changes.` });
+            continue;
+          }
+        }
         if (!review) {
           const settings = getPullRequestSettings(w.project_id!);
           const engine = settings.reviewEngine || w.engine as ReviewEngine;
@@ -106,10 +143,10 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
           if (!credentialId) throw new Error(`Connect a ${engine} review sign-in under Agent setup, or choose a configured review engine in Project settings.`);
           const retrospectiveBase = pr.mergedAt && /^[a-f0-9]{40}$/i.test(entry.base || '') ? entry.base : null;
           review = await deps.review({ projectId: w.project_id!, userId: w.created_by!, repoId: record.repoId, baseRef: retrospectiveBase || pr.base, headRef: pr.head, prNumber: pr.number,
-            sourceSha: pr.sourceSha, destSha: retrospectiveBase || pr.destSha, headCommitSha: pr.sourceSha, credentialId, model: settings.reviewModel || w.model || null, postMode: 'draft', trustTools: sessionAutoMerge(id) });
+            sourceSha: pr.sourceSha, destSha: retrospectiveBase || pr.destSha, headCommitSha: pr.sourceSha, credentialId, model: settings.reviewModel || w.model || null, postMode: 'draft', trustTools: sessionAutoMerge(id), fixMode: sessionAutoMerge(id) && !pr.mergedAt, spec: String(w.goal ?? '') });
         }
         if (pr.mergedAt) await getReviewsRepository().update(review.id, { merged_at: pr.mergedAt, merge_commit_sha: pr.mergeCommitSha, merge_source: review.merge_source || 'external' });
-        record = { ...record, reviewId: review.id, state: pr.mergedAt ? 'merged' : 'reviewing', message: pr.mergedAt ? 'GitHub confirms this PR was already merged. Review history is linked below.' : 'PR is in Reviews. Waiting for the review and checks.' };
+        record = { ...record, proof: prior?.proof ?? null, reviewId: review.id, state: pr.mergedAt ? 'merged' : 'reviewing', message: pr.mergedAt ? 'GitHub confirms this PR was already merged. Review history is linked below.' : 'PR is in Reviews. Waiting for the review and checks.' };
         const { emitRunEvent } = await import('./agent/runner.ts');
         emitRunEvent(run.id, w.project_id, id, 'pull-request', { type: 'pull-request', repoId: record.repoId, repo: record.repo, branch: pr.head, base: pr.base, number: pr.number, url: pr.url, reviewId: review.id, state: 'review-started' });
         await save(record);
@@ -132,12 +169,34 @@ async function requestFix(w: WorkflowRecord, record: DeliveryRecord, explanation
   catch (error) { await getSessionsRepository().updateWorkflow(w.id, { status: 'failed', updated_at: now() }); throw error; }
 }
 
+const backfillTried = new Set<string>();
+/** A PR the agent merged before merge proof was stored: record what GitHub still shows for the reviewed commit, marked as backfilled. */
+async function backfillProof(record: DeliveryRecord): Promise<void> {
+  backfillTried.add(record.reviewId!);
+  try {
+    const review = await getReviewsRepository().getById(record.reviewId!);
+    const repo = await getGitReposRepository().getById(record.repoId);
+    if (!review?.source_sha || review.merge_source !== 'agent' || !repo) return;
+    const ciChecks = await deps.commitChecks(repo as any, review.source_sha);
+    if (!ciChecks) return;
+    const findings = await getReviewsRepository().listFindings(review.id);
+    const rounds = (await getReviewsRepository().listByProject(record.projectId, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === record.repoId && v.pr_number === review.pr_number);
+    const fixes = rounds.map((v) => getReviewFixResult(v.id)).filter(Boolean);
+    const proof: MergeProof = {
+      reviewId: review.id, reviewedSha: review.source_sha, reviewRound: rounds.length, threshold: getMergeThreshold(), openFindings: findings.filter((f) => f.accepted !== -1).length,
+      fixed: fixes.flatMap((f) => f!.fixed), reviewerChecks: fixes.flatMap((f) => f!.verification), ciChecks, verifiedAt: now(), mergeCommitSha: review.merge_commit_sha, backfilled: true,
+    };
+    await save({ ...record, proof });
+  } catch (error) { console.warn('[session-delivery] proof backfill failed:', error instanceof Error ? error.message : error); }
+}
+
 export async function processPendingSessionMerges(): Promise<void> {
   if (!getSettingsRepository()) return;
   await refreshSnapshotIfStale();
   const records = await sessionDeliveries();
   const staleSessions = new Set<string>();
   for (const record of records) {
+    if (record.mergedAt && record.reviewId && !record.proof && !backfillTried.has(record.reviewId)) await backfillProof(record);
     if (!record.reviewId || record.mergedAt || locks.has(record.sessionId)) continue;
     locks.add(record.sessionId);
     try {
@@ -150,22 +209,66 @@ export async function processPendingSessionMerges(): Promise<void> {
       if (await getSessionsRepository().getActiveRun(w.id)) continue;
       if (review.status === 'failed') { await save({ ...record, state: 'blocked', message: review.summary || 'The review failed. Fix its sign-in or runtime and re-run it in Reviews.' }); continue; }
       if (review.status !== 'done') continue;
+      // Fix mode: implementation made it work; the reviewer makes it good and pushes its fixes. Its findings are decisions for a person.
+      const reviewWorkflow = review.workflow_id ? await getSessionsRepository().getWorkflowById(review.workflow_id) : null;
+      const fixMode = isFixModeReview(reviewWorkflow?.goal);
+      const fix = fixMode ? getReviewFixResult(review.id) : null;
+      if (fixMode && !fix) { await save({ ...record, state: 'reviewing', message: 'The reviewer is finishing its fixes.' }); continue; }
+      if (fix?.error) { await save({ ...record, state: 'needs-decision', message: `The reviewer's fixes could not be pushed: ${fix.error} A person must check the PR.` }); continue; }
+      if (fix?.pushedSha) {
+        staleSessions.add(w.id);
+        await save({ ...record, state: 'reviewing', message: `The reviewer pushed ${fix.fixed.length || 'its'} fix${fix.fixed.length === 1 ? '' : 'es'} (${fix.pushedSha.slice(0, 8)}). A fresh review round checks them.` });
+        continue;
+      }
       const findings = await getReviewsRepository().listFindings(review.id);
-      const verdict = computeMergeVerdict(review as any, findings as any, getMergeThreshold());
-      if (!verdict.mergeable) { await requestFix(w, record, JSON.stringify(findings.filter((f) => f.accepted !== -1).map((f) => ({ severity: f.severity, file: f.file_path, title: f.title, detail: f.body })))); continue; }
+      const threshold = getMergeThreshold();
+      const verdict = computeMergeVerdict(review as any, findings as any, threshold);
+      const open = findings.filter((f) => f.accepted !== -1);
+      if (!verdict.mergeable) {
+        if (fixMode) {
+          const list = open.slice(0, 5).map((f) => `${f.severity}: ${f.title}${f.file_path ? ` (${f.file_path})` : ''}`).join('; ');
+          await save({ ...record, state: 'needs-decision', message: `The reviewer fixed what it could and left ${open.length} decision${open.length === 1 ? '' : 's'} for a person: ${list}. Resolve or dismiss them in Reviews; delivery then continues.` });
+        } else await requestFix(w, record, JSON.stringify(open.map((f) => ({ severity: f.severity, file: f.file_path, title: f.title, detail: f.body }))));
+        continue;
+      }
       const repo = await getGitReposRepository().getById(record.repoId);
       if (!repo || !review.source_sha || review.pr_number == null) { await save({ ...record, state: 'blocked', message: 'Missing repository, PR identity or reviewed commit.' }); continue; }
       const readiness = await deps.checks(repo as any, review.pr_number, review.source_sha);
       if (readiness.state === 'stale') { staleSessions.add(w.id); await save({ ...record, state: 'reviewing', message: readiness.reason }); continue; }
       if (readiness.state === 'failed') { await requestFix(w, record, `${readiness.reason}\nInspect the logs at ${record.url}/checks`); continue; }
-      if (readiness.state === 'waiting') { await save({ ...record, state: 'checking', message: readiness.reason }); continue; }
+      if (readiness.state === 'needs-decision') { await save({ ...record, state: 'needs-decision', message: readiness.reason }); continue; }
+      if (readiness.state === 'waiting') {
+        const since = readiness.noChecks ? record.noChecksSince || now() : null;
+        if (since && Date.now() - Date.parse(since) > NO_CI_GRACE_MS) {
+          await save({ ...record, noChecksSince: since, state: 'needs-decision', message: `No CI check ran on the reviewed commit ${review.source_sha.slice(0, 8)}. Without passing CI there is no proof the change works, so the portal will not merge it. Add CI to the repository, or verify and merge it yourself.` });
+        } else await save({ ...record, noChecksSince: since, state: 'checking', message: readiness.reason });
+        continue;
+      }
+      if (readiness.state === 'merged') {
+        await getReviewsRepository().update(review.id, { merged_at: readiness.mergedAt || now(), merged_by: null, merge_source: 'external', merge_commit_sha: readiness.mergeCommitSha || null });
+        await save({ ...record, state: 'merged', message: 'Merged outside the portal before its checks were verified here.', mergedAt: readiness.mergedAt || now(), mergeCommitSha: readiness.mergeCommitSha || null });
+        continue;
+      }
+      // No merge without proof: a finished review of this exact commit with no open findings, and passing CI on that same commit.
+      const ciChecks = readiness.checks ?? [];
+      if (!ciChecks.length || ciChecks.some((c) => !['success', 'neutral', 'skipped'].includes(c.conclusion))) {
+        await save({ ...record, state: 'needs-decision', message: 'The portal could not record passing CI on the reviewed commit, so it will not merge. A person must verify the PR.' });
+        continue;
+      }
+      const rounds = (await getReviewsRepository().listByProject(record.projectId, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === record.repoId && v.pr_number === review.pr_number);
+      const fixes = rounds.map((v) => getReviewFixResult(v.id)).filter(Boolean);
+      const proof: MergeProof = {
+        reviewId: review.id, reviewedSha: review.source_sha, reviewRound: rounds.length, threshold, openFindings: open.length,
+        fixed: fixes.flatMap((f) => f!.fixed).slice(0, 50), reviewerChecks: fixes.flatMap((f) => f!.verification).slice(0, 30), ciChecks, verifiedAt: now(),
+      };
       await refreshSnapshotIfStale();
       if (!sessionAutoMerge(w.id) || !await canDeliver(w)) continue; // Consent/permissions may have changed during host checks.
-      const mergedAt = readiness.mergedAt || now();
-      const sha = readiness.mergeCommitSha || await deps.merge(repo as any, review.pr_number, review.source_sha);
-      await getReviewsRepository().update(review.id, { merged_at: mergedAt, merged_by: w.created_by, merge_source: readiness.state === 'merged' ? 'external' : 'agent', merge_commit_sha: sha });
-      appendAudit(getDb(), w.created_by!, 'session.delivery.merge', `review:${review.id}`, { workflowId: w.id, prNumber: review.pr_number, reviewedSha: review.source_sha, mergeCommitSha: sha }, null);
-      await save({ ...record, state: 'merged', message: 'PR merged after review and GitHub checks. Open the Dashboard for the result.', mergedAt, mergeCommitSha: sha });
+      const mergedAt = now();
+      const sha = await deps.merge(repo as any, review.pr_number, review.source_sha);
+      proof.mergeCommitSha = sha;
+      await getReviewsRepository().update(review.id, { merged_at: mergedAt, merged_by: w.created_by, merge_source: 'agent', merge_commit_sha: sha });
+      appendAudit(getDb(), w.created_by!, 'session.delivery.merge', `review:${review.id}`, { workflowId: w.id, prNumber: review.pr_number, reviewedSha: review.source_sha, mergeCommitSha: sha, ciChecks: ciChecks.map((c) => `${c.name}:${c.conclusion}`) }, null);
+      await save({ ...record, state: 'merged', message: `PR merged after review and ${ciChecks.length} passing CI check${ciChecks.length === 1 ? '' : 's'} on ${review.source_sha.slice(0, 8)}.`, mergedAt, mergeCommitSha: sha, proof });
     } catch (error) { await save({ ...record, state: 'blocked', message: scrubSecrets(error instanceof Error ? error.message : String(error)).slice(0, 800) }); }
     finally { locks.delete(record.sessionId); }
   }

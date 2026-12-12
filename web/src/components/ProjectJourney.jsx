@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { href } from '../lib/router.js';
 import { InboxItem } from '../pages/Inbox.jsx';
+import { MergeProof } from './MergeProof.jsx';
 
 const decisionTypes = new Set(['approval', 'question', 'push', 'blocked']);
 const reviewStatus = { pending: 'Queued', running: 'Reviewing', done: 'Reviewed by agent', failed: 'Review failed' };
@@ -95,6 +96,7 @@ export function RecentPullRequests({ projects, refreshKey }) {
             {base && <p><a href={`${base}/pull/${review.pr_number}`}>Open PR #{review.pr_number} on GitHub</a></p>}
             {base && review.merge_commit_sha && <p><a href={`${base}/commit/${encodeURIComponent(review.merge_commit_sha)}`}>Merge commit {review.merge_commit_sha.slice(0, 8)}</a></p>}
           </div>
+          <MergeProof delivery={review.delivery} merged={review.merge_source === 'agent'} />
         </li>;
       })}</ul>}
     </section>
@@ -117,6 +119,7 @@ function PullRequest({ review, repo, pipelineRuns, projectId }) {
           {reviewedCommit && <> · <code>{reviewedCommit.slice(0, 8)}</code></>}
         </p>
         {review.verdict && review.status === 'done' && !review.merged_at && <p className="muted">{review.verdict.reason}</p>}
+        <MergeProof delivery={review.delivery} merged={review.merge_source === 'agent'} />
       </div>
       <div>
         <span className={`badge ${review.merged_at ? 'badge-ok' : 'badge-neutral'}`}>{merge}</span>

@@ -62,7 +62,7 @@ export const HELP_TOPICS = [
         'Read the tool results and inspect changed files in **Explorer**. Open **Source Control** to review the diff, and **Terminal** when you need to inspect the workspace directly.',
         'Use **Browser** to watch browser work and **Agents Activity** to inspect delegated work. Ask for the tests run, observed results and remaining limitations.',
         'If the work is going in the wrong direction, send a precise correction or press **Stop**. For a stopped session, use **Resume** when offered before sending the next request; resuming alone does not request more work.',
-        'Open **PR delivery → Deliver the result** to follow PR publication, review, checks and merge. Autonomous delivery sends findings and failed CI back to the agent, up to three fix attempts. Committed and uncommitted changes stay visible against the session comparison commit.',
+        'Open **PR delivery → Deliver the result** to follow PR publication, review, checks and merge. The agent makes the change work; a separate reviewer in a fresh context makes it good, fixes what it finds and pushes the fixes, and a fresh review round checks them. Failed CI goes back to the agent (up to three fix attempts). Anything that needs a person (a decision the reviewer left, no CI, branch protection, conflicts) shows **Needs a person** with the reason. Each merge shows its proof: the reviewed commit and the CI checks that passed on it. Committed and uncommitted changes stay visible against the session comparison commit.',
         'Checkpoint: you can explain what changed and point to a diff and test evidence. A completed agent run by itself does not show that the change is verified or deployed.',
       ], topics: ['sessions', 'delegation', 'reviews'] },
       { heading: '6. Review and verify a change', steps: true, items: [
@@ -399,7 +399,7 @@ export const HELP_TOPICS = [
           ['Lead agent / Model', 'An agent from **Agent setup** and a model from your sign-in, or the engine defaults. **Runs as** shows which sign-in pays for it.'],
           ['AI review and merge by default', 'In Workspaces, edit a workspace to preselect AI review and merge for new sessions. This also selects Trust all tools. Clear either permission before creating a session to prevent automatic merging.'],
           ['Trust all tools', 'The agent may run commands and write files without asking you first.'],
-          ['AI may review, fix, verify and merge', 'Optional session checkbox. Allows tool calls and continues through PR publication, separate code review, fixes and GitHub checks to merge, without routine human approval. Up to 3 fix attempts. Also available in session settings and Review.'],
+          ['AI may review, fix, verify and merge', 'Optional session checkbox. Allows tool calls and continues through PR publication, separate code review, fixes and GitHub checks to merge, without routine human approval. The reviewer fixes its own findings; no merge without recorded CI proof. Also available in session settings and Review.'],
           ['Max iterations', 'Hard limit on agent turns (1–100, default 10).'],
         ],
       },
@@ -431,7 +431,7 @@ export const HELP_TOPICS = [
         heading: 'Pull requests from sessions',
         items: [
           'Sessions started from a Jira ticket open a pull request on their own when they finish and start a draft code review.',
-          'Enable **AI may review, fix, verify and merge** for autonomous delivery. The portal publishes the PR, adds it to **Reviews**, sends blocking findings or failed CI back to the agent, reviews new commits, and merges only the reviewed commit after passing GitHub checks and host branch rules. Missing credentials, host requirements or three unsuccessful fix attempts appear as blockers.',
+          'Enable **AI may review, fix, verify and merge** for autonomous delivery. The portal publishes the PR and adds it to **Reviews**. A fresh reviewer checks Standards (`code_standard.md`) and Spec (the task), fixes what it finds and pushes the fixes; it reports only decisions for a person. Failed CI goes back to the agent. The portal merges only the reviewed commit after passing CI on that commit, and records that proof on the session and the Dashboard. Anything that needs a person shows **Needs a person** with the reason.',
           'In **PR delivery → Deliver the result**, use **Sync PR & review** to link an agent-created PR, or **Create PR & start review** to publish completed work. Already merged PRs are recorded as external merges. Project settings can also enable PR creation and review for sessions without Jira; this alone does not authorize automatic merging.',
           'Follow the delivery state and PR/review links in the session. Open **View result on Dashboard** for the confirmed merge. An empty session is **Ready**, not running; Mission control lists active sessions separately from agents inside the selected session.',
           'Nothing is pushed if nothing changed, the portal never force-pushes, and protected branches (`main`, `master`, `develop`, `release/*` by default) are never pushed to. Change these in **Project settings › Pull requests**.',
