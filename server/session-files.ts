@@ -41,7 +41,6 @@ import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.
 import type { InspectRequest } from './agent/runner-inspect.ts';
 import { reviewBase } from './agent/runner-inspect.ts';
 
-import { getSessionsRepository } from './repositories/sessions.ts';
 import { getLatestRunRow, getMemberRow, getProjectRow, getWorkflowRow } from './project-access.ts';
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -1071,14 +1070,6 @@ export function registerSessionFileRoutes(): void {
       );
 
       savedFiles.push({ path: relPath, size: stat.size, name: safeFilename, mtime: stat.mtimeMs });
-    }
-
-    // A receipt belongs in history, never in the next agent prompt.
-    if (savedFiles.length) {
-      await getSessionsRepository().appendWorkflowEvent({
-        workflow_id: req.params.id, kind: 'session-upload', body: 'Uploaded to session files', created_at: now(),
-        data: JSON.stringify({ attachments: savedFiles.map(f => ({ name: f.path, size: f.size })) }),
-      }).catch(error => console.warn('[ide] Could not record upload receipt', error));
     }
 
     // Return new contract { files: [{path, size}] } plus backward-compat { ok, file }
