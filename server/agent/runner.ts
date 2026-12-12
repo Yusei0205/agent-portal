@@ -183,7 +183,7 @@ const fireHook = fireRunLifecycleHook;
 
 // ── Fingerprinting (FR-GUARD-8) ───────────────────────────────────────────────
 // The helpers live in tool-policy.ts so the AgentCore runners use the same code.
-import { inputFingerprint, rememberKey, approvalView } from './tool-policy.ts';
+import { inputFingerprint, rememberKey, approvalView, trustCovers } from './tool-policy.ts';
 export { inputFingerprint, rememberKey, MAX_REVIEWABLE_COMMAND } from './tool-policy.ts';
 
 /**
@@ -495,6 +495,7 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     }).catch(() => { /* retry the durable flag on the next poll */ }).finally(() => { checkingAutomationStop = false; });
   }, 2000) : null;
   automationStopTimer?.unref();
+  let trustWatch: ReturnType<typeof setInterval> | null = null;
   // Set when a limit (not a person) aborts the run; read on both the success and abort paths.
   let _stopReason: string | null = null;
 
@@ -559,6 +560,11 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     // Set up the run's approval map
     const runApprovals = new Map<string, PendingApproval>();
     pendingApprovals.set(runId, runApprovals);
+    // "Trust tools" can change while a turn runs (the session settings, /tools): follow it, so it applies at once.
+    trustWatch = setInterval(() => {
+      void repo.getWorkflowById(workflowId).then((current) => { if (current) agentRun.trusted = Number(current.trust_tools) === 1; }).catch(() => undefined);
+    }, 2000);
+    trustWatch.unref?.();
 
     const runContext: RunContext = {
       run: agentRun,
@@ -920,6 +926,7 @@ ${portalToolsBriefing({
   } finally {
     // Clean up pending approvals
     if (automationStopTimer) clearInterval(automationStopTimer);
+    if (trustWatch) clearInterval(trustWatch);
     const runApprovals = pendingApprovals.get(runId);
     if (runApprovals) {
       for (const p of runApprovals.values()) {
@@ -1036,6 +1043,17 @@ async function awaitApproval(
     // database: look for it there as well.
     const poll = setInterval(() => {
       if (runApprovals.get(inputId) !== pending) { clearInterval(poll); return; }
+      // Trust tools turned on while this waited: release a call it covers, as if it had been trusted from the start.
+      if (run.trusted && trustCovers({ toolName, input: toolInput, workDir: run.workDir, rules: run.permissions.rules, planMode: run.planMode })) {
+        void repo.updateInputConditional(inputId, 'pending', { status: 'answered', response: JSON.stringify('approve'), allow_all: 0, answered_by: null, answered_at: now(), run_id: runId }).then((claimed) => {
+          if (!claimed || runApprovals.get(inputId) !== pending) return;
+          clearInterval(poll);
+          resolveApproval(runId, inputId, 'allow', { remember: false, message: '' });
+          emitRunEvent(runId, run.projectId, workflowId, 'approval-resolved', { inputId, status: 'approved', allowAll: false, by: 'Trust tools' });
+          if (run.projectId) emit(run.projectId, { type: 'input.resolved', inputId, status: 'answered' });
+        }).catch(() => { /* try again on the next tick */ });
+        return;
+      }
       repo.getInputByRunAndId(runId, inputId).then((row) => {
         if (!row || row.status !== 'answered' || runApprovals.get(inputId) !== pending) return;
         clearInterval(poll);
