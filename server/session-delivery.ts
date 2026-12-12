@@ -33,6 +33,8 @@ export interface DeliveryRecord {
   mergedAt?: string | null; mergeCommitSha?: string | null;
   /** When CI was first seen missing on the reviewed commit (no check run or status at all). */
   noChecksSince?: string | null;
+  /** When a finished fix-mode review was first seen without its fix record (the portal may have stopped mid-push). */
+  fixWaitSince?: string | null;
   /** The evidence a merge was verified, recorded right before the merge. No merge happens without it. */
   proof?: MergeProof | null;
 }
@@ -53,7 +55,7 @@ export interface MergeProof {
 }
 /** Review rounds on one PR before the portal stops and asks a person (each reviewer push starts a fresh round). */
 export const MAX_REVIEW_ROUNDS = 4;
-/** How long a reviewed commit may have no CI at all before the portal asks a person instead of waiting. */
+/** How long a reviewed commit may have no CI at all, or a finished fix-mode review no fix record, before the portal asks a person instead of waiting. */
 export const NO_CI_GRACE_MS = 15 * 60_000;
 const prefix = 'session-delivery:record:';
 const recordKey = (id: string, repoId: string) => `${prefix}${id}:${repoId}`;
@@ -216,7 +218,12 @@ export async function processPendingSessionMerges(): Promise<void> {
       const reviewWorkflow = review.workflow_id ? await getSessionsRepository().getWorkflowById(review.workflow_id) : null;
       const fixMode = isFixModeReview(reviewWorkflow?.goal);
       const fix = fixMode ? getReviewFixResult(review.id) : null;
-      if (fixMode && !fix) { await save({ ...record, state: 'reviewing', message: 'The reviewer is finishing its fixes.' }); continue; }
+      if (fixMode && !fix) {
+        const since = record.fixWaitSince || now();
+        if (Date.now() - Date.parse(since) > NO_CI_GRACE_MS) await save({ ...record, fixWaitSince: since, state: 'needs-decision', message: 'The review finished but its fixes were never recorded (the portal may have stopped while pushing them). A person must check the PR, then re-run the review.' });
+        else await save({ ...record, fixWaitSince: since, state: 'reviewing', message: 'The reviewer is finishing its fixes.' });
+        continue;
+      }
       if (fix?.error) { await save({ ...record, state: 'needs-decision', message: `The reviewer's fixes could not be pushed: ${fix.error} A person must check the PR.` }); continue; }
       if (fix?.pushedSha) {
         staleSessions.add(w.id);

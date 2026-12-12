@@ -274,6 +274,20 @@ test('fix mode: waits for the reviewer fix record, and a failed fix push asks a 
   assert.match(after.message, /non-fast-forward/);
 });
 
+test('fix mode: a fix record that never arrives asks a person after the grace period', async () => {
+  await setSessionAutoMerge(session, true);
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => { reviews++; return (await getReviewsRepository().getById(fixModeReview(input.sourceSha!)))!; }, merge: async () => { throw new Error('must not merge'); } });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  const waiting = (await sessionDeliveries(session))[0];
+  assert.equal(waiting.state, 'reviewing');
+  run('UPDATE settings SET value=? WHERE key=?', JSON.stringify({ ...waiting, fixWaitSince: new Date(Date.now() - NO_CI_GRACE_MS - 1000).toISOString() }), `session-delivery:record:${session}:${repo}`);
+  await processPendingSessionMerges();
+  const after = (await sessionDeliveries(session))[0];
+  assert.equal(after.state, 'needs-decision');
+  assert.match(after.message, /never recorded/);
+});
+
 test('review rounds are capped: a PR that keeps changing stops and asks a person', async () => {
   await setSessionAutoMerge(session, true);
   for (let i = 0; i < MAX_REVIEW_ROUNDS; i++) fixModeReview(String(i).repeat(40));
