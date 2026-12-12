@@ -825,6 +825,34 @@ export const HELP_TOPICS = [
     ],
   },
 
+  {
+    id: 'architecture',
+    group: 'portal',
+    title: 'Architecture',
+    icon: 'layout-dashboard',
+    page: { tab: 'architecture' },
+    summary: 'How Kyuubit is built, for developers who want to contribute: the server, sessions and runs, engines, data layer, cloud mode, front end and where to change things.',
+    sections: [
+      {
+        heading: 'What is on the page',
+        rows: [
+          ['The picture', 'The browser, the server, the data layer, the engines and the cloud runners, with diagrams you can zoom.'],
+          ['Sessions and runs', 'How a goal becomes agent runs, how tool calls are checked and approved, and how loops continue.'],
+          ['Local and cloud', 'The same code on SQLite and DynamoDB, disk and S3, SSE and AppSync, timers and EventBridge.'],
+          ['Where do I change X?', 'A table that points from a task (new endpoint, new page, new engine) to the files to open first.'],
+        ],
+      },
+      {
+        heading: 'Using it',
+        items: [
+          'Use the list on the left to jump to a section; the address is `#/architecture/<section>`, so you can link a teammate to one.',
+          'The page is rendered from `docs/architecture.md` in the repository. To correct it, edit that file in a pull request; it is also readable on GitHub.',
+        ],
+      },
+    ],
+    tips: ['Read **Architecture** first, then follow **Dev onboarding** for the general skills (Git, debugging, CI/CD).'],
+  },
+
   // ── Reference ───────────────────────────────────────────────────────────────
   {
     id: 'shortcuts',
