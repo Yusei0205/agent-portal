@@ -2659,7 +2659,9 @@ MIGRATIONS.push(`
   ALTER TABLE p10_reviews ADD COLUMN merge_commit_sha TEXT;
 `);
 
-export const SCHEMA_VERSION = MIGRATIONS.length; // = 42
+MIGRATIONS.push(`ALTER TABLE workspaces_v2 ADD COLUMN default_auto_merge INTEGER NOT NULL DEFAULT 0;`);
+
+export const SCHEMA_VERSION = MIGRATIONS.length;
 
 // ── Database singleton ─────────────────────────────────────────────────────────
 

@@ -4,6 +4,8 @@ Kyuubit ("Lucky agents. Nine lives.") is the name of this portal, with a pixel c
 
 ## Table of contents
 
+Start with the [Full portal tutorial](#full-portal-tutorial), or use the reference below.
+
 1. [Getting started](#1-getting-started)
 2. [Sessions](#2-sessions)
 3. [Delegated sessions](#3-delegated-sessions)
@@ -19,6 +21,131 @@ Kyuubit ("Lucky agents. Nine lives.") is the name of this portal, with a pixel c
 13. [Troubleshooting](#13-troubleshooting)
 14. [Auto-fix](#14-auto-fix)
 15. [Pipelines](#15-pipelines)
+
+---
+
+## Full portal tutorial
+
+Open **Help > Start the portal tutorial** in the portal (`#/help/portal-tutorial`).
+
+### Interactive walkthrough
+
+Help opens a visual walkthrough with one short lesson at a time. Pick a lesson,
+then click a numbered control in the practice preview to reveal what it does.
+Use **Next step** and **Back** to move through the three steps. **Finish lesson &
+continue** marks the lesson explored and opens the next one. Progress stays in
+this browser; **Reset progress** clears it.
+
+Practice controls are illustrations: clicking them does not change project data.
+**Try in the portal** opens the real feature (choose a project first for project
+features). **Need more detail?** opens the relevant reference links. **Feature
+guide** and search show short topic summaries, and each opens its own detailed
+page. The written reference below remains available to the Kyu assistant.
+
+Follow this complete learning path from your first sign-in to a verified change, repeatable workflows and shared project knowledge. Use the links after each lesson for detailed controls and options.
+
+### 1. Sign in and find your project
+
+1. Sign in with your account or accept your project invitation. If two-step sign-in is enabled, enter the code from your authenticator app or a recovery code.
+2. Open the project picker at the top of the left rail. Choose a project, or use **New project** to create one. Project pages use the selected project; portal pages such as Inbox and Settings span the portal.
+3. Use **Simple** mode for the core pages. Choose **Advanced** in the rail to reveal Workspaces, Connections, Agent setup, Tests, Tickets, Mail and the other advanced controls. Admin pages also require an admin role.
+4. Try **Ctrl+K**, type Sessions and choose the result. On a phone, open the menu drawer first. Return to **Help** whenever you need this tutorial.
+5. Checkpoint: the project picker shows the intended project and you can open its Sessions page.
+
+Detailed Help topics: **Getting started** (`#/help/getting-started`), **Finding your way around** (`#/help/navigation`), **Your account** (`#/help/account`).
+
+### 2. Connect an agent and your code
+
+1. In **Advanced** mode, open **Agent setup › Sign-ins**. Add a sign-in for the engine you intend to use, and follow its sign-in instructions. The available engines and models depend on your deployment and credentials; the portal AI provider may also supply a fallback.
+2. Open **Connections › Git connections**, connect your Git host and give it access to the repository. An agent sign-in and a code-host connection serve different purposes; you need both to work on private code.
+3. Open **Workspaces › Repositories**, add the repository, select the branch you want and wait until it is ready. Resolve any connection or clone error shown before starting work.
+4. Under **Workspaces**, create a named workspace containing the repositories the task needs. If the task needs AWS, ask an owner to configure the project account under **Workspaces › AWS**.
+5. Checkpoint: a repository is ready and your intended engine has a usable sign-in. For a task without code, you can use **Playground** instead.
+
+Detailed Help topics: **Agent setup** (`#/help/agent-setup`), **Connections** (`#/help/connections`), **Workspaces** (`#/help/workspaces`), **Code map** (`#/help/code-map`).
+
+### 3. Give the agent useful context
+
+1. Open **Knowledge › Documents** and upload requirements, architecture notes or team decisions. Use **Build from repositories** to generate a system overview, architecture, API reference or runbook from the selected code.
+2. Use **Knowledge › Search** to find a phrase and **Ask** to ask a question with sources. Add agreed answers to **Decisions** so the team can reuse them.
+3. Put reusable files in the project **Vault**. Attach task-specific files in your session; explain which files matter and what the agent should do with them.
+4. Checkpoint: you can find a requirement in Knowledge or open the relevant file in Vault before asking the agent to implement it.
+
+Detailed Help topics: **Knowledge** (`#/help/knowledge`), **Vault** (`#/help/vault`), **Project memory** (`#/help/project-memory`).
+
+### 4. Run your first session
+
+1. Open **Sessions** and start a new session (**Alt+N**). Choose your workspace, engine, sign-in, agent and model from the available options.
+2. Give a concrete goal, for example: "Read the login flow, explain why invalid email is accepted, add validation using the existing pattern, and run the relevant tests. Report the changed files and evidence." Include acceptance criteria and any restrictions.
+3. For autonomous delivery, tick **AI may review, fix, verify and merge this session’s PR**. This allows tool calls and continues through PR creation, separate review, fixes, GitHub checks and merge. Leave it off when you want to control merging. Set iteration limits for the task.
+4. Start the session and follow the conversation. Send clarifications with **Ctrl+Enter**; use the **Inbox** if the agent is waiting for approval or an answer.
+5. Checkpoint: the agent describes the task and either starts work or clearly explains what is blocking it. **Demo** simulates a run when available; it does not perform real work.
+
+Detailed Help topics: **Sessions** (`#/help/sessions`), **Inbox** (`#/help/inbox`).
+
+### 5. Inspect, steer and finish the work
+
+1. Read the tool results and inspect changed files in **Explorer**. Open **Source Control** to review the diff, and **Terminal** when you need to inspect the workspace directly.
+2. Use **Browser** to watch browser work and **Agents Activity** to inspect delegated work. Ask for the tests run, observed results and remaining limitations.
+3. If the work is going in the wrong direction, send a precise correction or press **Stop**. For a stopped session, use **Resume** when offered before sending the next request; resuming alone does not request more work.
+4. Open **PR delivery → Deliver the result** to follow PR publication, review, checks and merge. Autonomous delivery sends findings and failed CI back to the agent, up to three fix attempts. Committed and uncommitted changes stay visible against the session comparison commit.
+5. Checkpoint: you can explain what changed and point to a diff and test evidence. A completed agent run by itself does not show that the change is verified or deployed.
+
+Detailed Help topics: **Sessions** (`#/help/sessions`), **Delegated sessions and loop specs** (`#/help/delegation`), **Reviews** (`#/help/reviews`).
+
+### 6. Review and verify a change
+
+1. Open **Reviews › Code reviews**, create a review for the repository and base/head branches or pull request, and use **Draft** mode if you want to approve findings before posting them.
+2. Read each finding, inspect the relevant code, accept or dismiss it, and ask for fixes where needed. Re-run the review after changes.
+3. Open **Tests** in Advanced mode. Choose a test project, set its application URL, create or generate scripts, then run a script or group. Inspect results, logs and screenshots, including failed cases.
+4. For delivery status, use the project settings **Pipelines** tab and the project view on **Dashboard**. Check that pipeline results refer to the reviewed commit. An absent result means the portal has no matching evidence.
+5. Checkpoint: the reviewed commit has the checks you require and you have examined the results before merging or deploying.
+
+Detailed Help topics: **Reviews** (`#/help/reviews`), **Tests** (`#/help/tests`), **API simulation** (`#/help/api-simulation`), **Pipelines and delivery** (`#/help/pipelines`), **Project journey** (`#/help/project-journey`).
+
+On the main **Dashboard**, keep **All projects** selected to see **Recent pull requests**. Open a portal review, its GitHub PR or its recorded merge commit. Select a project for its pull requests and pipeline results.
+
+### 7. Turn repeat work into a workflow
+
+1. Open **Workflows › New workflow**. Start from a template, or describe the process and generate a draft. Read the assumptions and requested confirmations.
+2. Name the workflow, inspect each agent task, condition and human approval, and set its engine, repositories, instructions and verification checks.
+3. Choose **Save draft**, then **Publish version**. Open **Runs**, supply a request such as a Jira key and choose **Run published workflow**.
+4. Follow the step timeline, answer human approval steps and use **Open session, logs & artifacts** for evidence. Cancel a run if its request or configuration is wrong.
+5. For a schedule or webhook trigger, use **Loop specs**. Workflows themselves start on demand or through the API.
+6. Checkpoint: one published workflow completes with the intended checks and outputs before you reuse it for more work.
+
+Detailed Help topics: **Workflows** (`#/help/automations`), **Delegated sessions and loop specs** (`#/help/delegation`), **Tickets** (`#/help/tickets`).
+
+### 8. Create explanations, documents and cost reviews
+
+1. Open **Create** and choose **Diagrams**, **Documents**, **Decks**, **Blueprints** or **Cost review** for the output you need.
+2. Select the repositories and Knowledge documents to read, describe the audience and purpose, and choose a usable sign-in and model. Check the generated result before sharing it.
+3. For a **Blueprint**, choose whether to explain an existing system or design a change. Read its summary, component map, flows, decisions and tasks.
+4. For a **Cost review**, supply workload and region, examine the assumptions and recommendations, then correct and re-run when the inputs are wrong. Optional AWS inspection needs a supported cloud sign-in and the project account.
+5. For a screenshot user guide, choose **User guide**, enable the cloud browser and supply a reachable system URL. Configure test accounts or use live-browser sign-in when required.
+6. Checkpoint: download and open the result, check its sources and assumptions, and keep the useful output in the project knowledge or Vault.
+
+Detailed Help topics: **Create** (`#/help/create`), **Blueprints** (`#/help/blueprints`), **Cost and architecture reviews** (`#/help/cost-reviews`).
+
+### 9. Use tickets, mail and external tools
+
+1. Connect the needed service under **Connections › Tools & services**. For Jira, check that the connection belongs to the intended project; then use **Tickets** to read a ticket and start a session from it.
+2. For Gmail, open **Mail**, read the messages and use **Summarise mail** to start a session. If drafting is enabled, refresh **Follow-up drafts**, review recipients and content, then explicitly send the draft.
+3. Configure additional MCP tools in **Agent setup**, complete their authentication and enable the integrations the task needs. Check which operations permit writes.
+4. For scripts or other clients, create an API token under **API access** with the required access. Store it as a secret in the client.
+5. Checkpoint: the agent can read the intended service and you understand which actions need an approval or explicit send.
+
+Detailed Help topics: **Tickets** (`#/help/tickets`), **Mail** (`#/help/mail`), **Connections** (`#/help/connections`), **Agent setup** (`#/help/agent-setup`), **API access and MCP** (`#/help/api-access`).
+
+### 10. Manage your team and keep the portal healthy
+
+1. Use **Project settings** from the picker to manage the team, permissions, pull request policy and deployment/security checklists. Portal admins manage users and portal-wide policy.
+2. Check **Inbox** for approvals, questions and blocked sessions. Use **Usage** to review consumption in each engine's unit; do not add dollars, credits and tokens together.
+3. Ask the Kyu cat assistant how to find a feature or explain project status. It answers from the user guide and available project context; it does not carry out changes for you.
+4. If something fails, read the error and session logs, check the engine sign-in and repository connection, then use **Feedback** with the failed action and reproducible steps.
+5. Checkpoint: the next team member can find the project, its reference documents and the evidence for the last change.
+
+Detailed Help topics: **Settings** (`#/help/settings`), **Users** (`#/help/users`), **AgentCore** (`#/help/agentcore`), **Usage** (`#/help/usage`), **Feedback** (`#/help/feedback`), **Troubleshooting** (`#/help/troubleshooting`).
 
 ---
 
@@ -167,13 +294,25 @@ Scroll up to read earlier output. If there are more turns than the initial page,
 Use the composer bar at the bottom to send messages. Press **Ctrl+Enter** to send. Any message starting with `/` is treated as a command and forwarded to the engine on the next turn. `/clear` is handled by the portal itself — it drops any pending messages so the next turn starts fresh.
 
 **Source Control panel**
-Shows a diff of uncommitted changes in the session workspace. Use this to commit and push.
+Shows committed and uncommitted changes against the session comparison commit, so a clean working tree still shows the task's changes. Use this to commit and push.
 
 **Agents Activity panel**
 Lists sub-agents and delegated child sessions. Each entry shows a status dot, name, source (delegated or internal), and a link to open the child session.
 
 **Session panel**
-Three tabs: **Activity** (timeline of session events), **Context** (attached context items), **Settings** (edit the goal, trust-tools toggle, and max iterations for the session — takes effect on the next iteration).
+Three tabs: **Activity** (timeline of session events), **Context** (attached context items), **Settings** (goal, tool trust, iteration limits and autonomous delivery).
+
+**Autonomous delivery**
+
+To preselect autonomous delivery, edit a workspace in **Workspaces** and save **AI review and merge by default**. Selecting that workspace in **New session** also selects **Trust all tools**. Clear AI review and merge to keep tool access with manual merging, or clear tool trust to turn both off. Existing sessions keep their settings.
+
+Enable **AI may review, fix, verify and merge this session’s PR** when creating the session, in its settings, or under **PR delivery → Deliver the result**. The session creator controls this checkbox; it starts off. Enabling it allows tool calls without routine approval. The portal publishes a PR or finds one the agent opened, creates a separate code review in **Reviews**, sends blocking findings and failed CI back to the agent (up to three fix attempts), reviews changed commits, and merges only the reviewed commit after passing GitHub checks and host branch requirements. Missing credentials, unavailable checks or unresolved failures show their reason in delivery status. The dashboard records the confirmed merge, not a claim from chat.
+
+For completed work, **Sync PR & review** links an existing PR; **Create PR & start review** publishes changes. Already merged PRs are marked as external merges, with any subsequent review recorded retrospectively. Project settings can enable publication and review for non-Jira sessions; automatic merging still requires the session checkbox. Automatic merging currently supports GitHub.
+
+**Mission control** lists running/starting sessions separately from agents in one session. Empty drafts are **Ready**. The inspector shows recorded text, tools/results, runtime, model, tokens and errors when available.
+
+Local code reviews fetch their pinned revisions and prepare the actual patch and head files before the reviewer starts. Missing commits, an empty diff or an unavailable checkout fail the review; they cannot authorize automatic merging.
 
 **Status bar**
 Shows the current agent, model, token counts for this turn and session total, cost for this turn and total, and the tool approval mode (Trust all tools or Ask before tool use).
@@ -214,6 +353,8 @@ When a session changes code in a project repository, the portal can push the wor
 ### Idle stop and resuming
 
 A session that has had no activity for the portal-configured idle timeout (default 30 minutes) is automatically stopped. A banner appears in the composer bar: "Session stopped — idle for N minutes. Send a message to resume." Send any message to resume it. You can also dismiss the banner without sending a message.
+
+Stopped and paused sessions keep their transcript without a live activity timer. A historical tool call without an end event shows **No result recorded**.
 
 ---
 
@@ -968,6 +1109,19 @@ The Kiro CLI panel shows whether the CLI is installed on the server and the curr
 #### Tools tab
 
 Manage installed tool packs (MCP extensions) available to agent sessions.
+
+Availability is checked on the **portal server**. The Kiro desktop editor
+(`kiro`) does not provide the `kiro-cli` executable required for agent runs.
+On Windows, detection also checks the standard MSI/user installation folders and
+the versioned executables under `%LOCALAPPDATA%\kiro-cli\run`, so a missing PATH
+launcher does not hide an installed CLI. A custom executable can be configured
+with `PORTAL_KIRO_CLI_PATH`. The portal shows manual setup instructions instead
+of an unsupported Kiro Install button. Restart the portal after changing its
+environment, then press **Refresh status**.
+
+Install logs show success only after the server confirms a successful job.
+Failures show the error and allow retry. A disconnected log reports an unconfirmed
+result; use **Refresh status** rather than assuming installation succeeded.
 
 #### Permissions tab
 

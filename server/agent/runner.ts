@@ -15,6 +15,8 @@
  */
 
 import { refreshSnapshotIfStale } from '../repositories/settings.ts';
+import { sessionAutoMerge } from '../session-delivery-settings.ts';
+import { preparePinnedReviewWorkspace } from './review-workspace.ts';
 import { portalDataLocalSpec } from '../portal-data-mcp.ts';
 import { portalToolsBriefing } from './portal-tools-guidance.ts';
 import { stageChatAttachments, stagePriorAttachments } from '../session-attachments.ts';
@@ -526,6 +528,10 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     // Load permissions
     const permissions = await loadRunPermissions(workflow.project_id ? String(workflow.project_id) : null);
 
+    if (sessionAutoMerge(workflowId) && workflow.kind !== 'review') {
+      prompt += '\n\nAutonomous delivery is enabled for this session. Complete the task and relevant tests without waiting for routine tool approvals. Commit changes on a feature branch and push it when possible. The portal handles PR publication, a separate code review, CI checks, bounded fixes and merging. Do not merge the PR yourself, bypass branch protection, or report delivery complete before the host confirms the merge. Finish this run when the implementation or requested fix is ready so the portal can continue delivery. Report concrete blockers with evidence.';
+    }
+
     // Build the AgentRun descriptor
     const agentRun: AgentRun = {
       runId,
@@ -563,7 +569,7 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     };
 
     // Prepare review work directory (write diff.patch so real engines can read it)
-    if (agentRun.kind === 'review' && agentRun.engine !== 'demo') {
+    if (agentRun.kind === 'review' && agentRun.engine !== 'demo' && runsOnAgentCore(agentRun.engine)) {
       await prepareReviewWorkDir(agentRun, workDir).catch((e) => {
         // Non-fatal: log but continue; the engine may still work from the goal text
         console.warn(`[runner] Review workDir prep failed for ${runId}:`, e);
@@ -663,6 +669,18 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
         workDir,
         (type, payload) => emitRunEvent(runId, agentRun.projectId, workflowId, type, payload),
       );
+      if (agentRun.kind === 'review' && agentRun.engine !== 'demo') {
+        const review = await getReviewsRepository().getByWorkflowId(workflowId);
+        const reviewRepo = review?.repo_id ? await getGitReposRepository().getById(review.repo_id) : null;
+        if (!review || !reviewRepo || !availableRepoNames.includes(reviewRepo.name)) throw new Error('The review repository is unavailable. No review was performed.');
+        const { _getCloneEnv } = await import('../repos.ts');
+        const evidence = await preparePinnedReviewWorkspace({ repoDir: path.join(workDir, 'repos', reviewRepo.name), workDir,
+          remoteUrl: reviewRepo.url, baseRef: review.base_ref, headRef: review.head_ref, baseSha: review.dest_sha, headSha: review.source_sha,
+          fetchEnv: await _getCloneEnv(reviewRepo as any), signal: ctrl.signal });
+        await getReviewsRepository().update(review.id, { source_sha: evidence.headSha, dest_sha: evidence.baseSha, head_commit_sha: evidence.headSha });
+        agentRun.goal += `\n\nReview evidence is prepared in diff.patch and review-context.json. The repository is checked out at reviewed head ${evidence.headSha}; base ${evidence.baseSha}; merge base ${evidence.mergeBaseSha}. Read that pinned patch and its ${evidence.files.length} changed files. Do not substitute another revision or claim a review if this evidence cannot be inspected.`;
+        emitRunEvent(runId, agentRun.projectId, workflowId, 'status', { text: `Prepared ${evidence.files.length} review files at ${evidence.headSha.slice(0, 12)} (patch SHA-256 ${evidence.patchSha256}).` });
+      }
     }
 
     outputBaseline = snapshotWorkDir(workDir);

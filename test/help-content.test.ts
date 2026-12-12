@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 // @ts-expect-error — plain JS module without type declarations
 import { HELP_GROUPS, HELP_TOPICS, searchHelp, pageHref, plainText } from '../web/src/lib/help-content.js';
+// @ts-expect-error — plain JS module without type declarations
+import { TUTORIAL_LESSONS } from '../web/src/lib/portal-tutorial.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -58,6 +60,37 @@ describe('help content', () => {
     assert.equal(pageHref({ tab: 'reviews', sub: 'code', project: true }, 'p 1'), '#/p/p%201/reviews/code');
     assert.equal(pageHref({ tab: 'sessions', project: true }, ''), null);
     assert.equal(pageHref(undefined, 'p1'), null);
+  });
+
+  it('visual lessons link to real reference topics and app routes', () => {
+    const ids = new Set(HELP_TOPICS.map((t: any) => t.id));
+    assert.equal(new Set(TUTORIAL_LESSONS.map((l: any) => l.id)).size, TUTORIAL_LESSONS.length);
+    const app = read('web/src/App.jsx');
+    for (const lesson of TUTORIAL_LESSONS) {
+      for (const id of lesson.topics) assert.ok(ids.has(id), `${lesson.id}: broken reference ${id}`);
+      const scope = lesson.page.project ? 'route.projectId &&' : '!route.projectId &&';
+      assert.ok(app.includes(`${scope} route.tab === '${lesson.page.tab}'`), `${lesson.id}: invalid destination`);
+    }
+  });
+
+  it('resolves every tutorial reference to a detailed topic', () => {
+    const ids = new Set(HELP_TOPICS.map((t: any) => t.id));
+    const tutorial = HELP_TOPICS.find((t: any) => t.id === 'portal-tutorial');
+    assert.ok(tutorial, 'the Help tutorial entry point must exist');
+    for (const topic of HELP_TOPICS) {
+      for (const section of topic.sections) {
+        for (const id of section.topics || []) {
+          assert.ok(ids.has(id), `${topic.id}: broken Help reference ${id}`);
+          assert.notEqual(id, topic.id, `${topic.id}: circular self-link`);
+        }
+      }
+    }
+    const guide = read('docs/user-guide.md');
+    for (const section of tutorial.sections) {
+      assert.ok(section.steps && section.items.length > 0, `${section.heading}: expected a procedure`);
+      assert.ok(section.topics?.length, `${section.heading}: missing detailed instructions`);
+      for (const item of section.items) assert.ok(guide.includes(item), `${section.heading}: keep the assistant guide aligned`);
+    }
   });
 
   it('searches every word, case-insensitively', () => {

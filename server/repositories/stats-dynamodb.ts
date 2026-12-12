@@ -465,8 +465,9 @@ export class DynamoDbStatsRepository implements StatsRepository {
     } else {
       workflows = await getSessionsRepository().listPendingWorkflows();
     }
-    if (scope === null) return workflows.length;
-    return workflows.filter((w) => w.project_id && scope.includes(w.project_id)).length;
+    const visible = scope === null ? workflows : workflows.filter((w) => w.project_id && scope.includes(w.project_id));
+    if (status === 'pending') return (await Promise.all(visible.map((w) => getSessionsRepository().getActiveRun(w.id)))).filter(Boolean).length;
+    return visible.length;
   }
 
   // ── G4: completed today/yesterday ───────────────────────────────────────────
@@ -795,12 +796,18 @@ export class DynamoDbStatsRepository implements StatsRepository {
     projectId: string | null,
     userId: string,
     isAdmin: boolean,
+    activeOnly = false,
   ): Promise<RecentSession[]> {
     const projectIds = await resolveProjectIds(projectId, userId, isAdmin);
     const repo = getSessionsRepository();
 
     const allWorkflows = [];
-    if (projectIds === null) {
+    if (activeOnly) {
+      const [running, pending] = await Promise.all([repo.listRunningWorkflows(), repo.listPendingWorkflows()]);
+      const visible = [...running, ...pending].filter((w) => projectIds === null || (w.project_id && projectIds.includes(w.project_id)));
+      const confirmed = await Promise.all(visible.map(async (w) => w.status !== 'pending' || await repo.getActiveRun(w.id) ? w : null));
+      allWorkflows.push(...confirmed.filter((w): w is NonNullable<typeof w> => w !== null));
+    } else if (projectIds === null) {
       // Admin with no project filter: query all accessible projects
       const projs = await getProjectRepository().listProjects();
       for (const p of projs) {
@@ -844,6 +851,7 @@ export class DynamoDbStatsRepository implements StatsRepository {
     // Fetch child agents for each recent session
     return await Promise.all(
       recent.map(async (w) => {
+        const ready = w.status === 'pending' && !(await repo.getActiveRun(w.id));
         const children = await repo.listChildWorkflows(w.id);
         const childAgents = [...new Set(children.map((c) => agentName(c.lead_agent)))];
         return {
@@ -852,7 +860,7 @@ export class DynamoDbStatsRepository implements StatsRepository {
           projectName: w.project_id ? (projectNameMap.get(w.project_id) ?? '') : '',
           title: w.title || w.goal.slice(0, 100),
           agent: agentName(w.lead_agent),
-          status: w.status,
+          status: ready ? 'ready' : w.status,
           childAgents,
           updatedAt: w.updated_at,
         };

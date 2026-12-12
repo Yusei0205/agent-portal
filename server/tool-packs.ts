@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveKiroCmd } from './kiro-cmd.ts';
 import { usesDynamoDb } from './repositories/backend.ts';
 import { router, sendJson, requireAuth } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
@@ -162,12 +163,13 @@ const currentPlatform = (): string => _platformOverride ?? process.platform;
  *
  * On Windows:
  *  - 'powershell' → 'powershell.exe' directly (it is a real .exe, no wrapper needed).
- *  - All other commands → 'cmd.exe' /d /c <cmd>.cmd [args...]
+ *  - Other commands → 'cmd.exe' /d /c <cmd> [args...]
  *    .cmd scripts cannot be spawned directly with shell:false on current Node versions
  *    (EINVAL); cmd.exe /d /c is the safe wrapper.  /d disables AutoRun registry entries
  *    which prevents injection through the registry.  All arguments are fixed strings from
  *    the installer, never user-supplied input.
- *  - Commands already ending in .cmd or .exe are used as-is inside the cmd.exe wrapper.
+ *  - Only npm/npx get a .cmd suffix. Leave native executables such as kiro-cli,
+ *    uvx and curl bare so Windows can find their .exe or .cmd on PATH.
  *
  * On non-Windows: command and args are returned unchanged.
  *
@@ -186,33 +188,33 @@ function resolveSpawnArgs(
     return { spawnCmd: 'powershell.exe', spawnArgs: args };
   }
   // All other Windows commands: wrap with cmd.exe.
-  // If the caller already passed 'npm.cmd', use it as-is; bare names get .cmd appended.
-  const resolved =
-    cmd.endsWith('.cmd') || cmd.endsWith('.exe') ? cmd : `${cmd}.cmd`;
+  const resolved = cmd === 'npm' || cmd === 'npx' ? `${cmd}.cmd` : cmd;
   return { spawnCmd: 'cmd.exe', spawnArgs: ['/d', '/c', resolved, ...args] };
 }
 
-function spawnCheck(cmd: string, args: string[]): Promise<boolean> {
+function spawnCheck(cmd: string, args: string[], native = false): Promise<boolean> {
   return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (ok: boolean) => { clearTimeout(timer); resolve(ok); };
     try {
-      const { spawnCmd, spawnArgs } = resolveSpawnArgs(cmd, args);
-      const child = _spawnImpl(spawnCmd, spawnArgs, { stdio: 'ignore', shell: false });
-      child.on('error', () => resolve(false));
-      child.on('close', (code) => resolve(code === 0));
+      const { spawnCmd, spawnArgs } = native ? { spawnCmd: cmd, spawnArgs: args } : resolveSpawnArgs(cmd, args);
+      const child = _spawnImpl(spawnCmd, spawnArgs, { stdio: 'ignore', shell: false, windowsHide: true });
+      child.on('error', () => finish(false));
+      child.on('close', (code) => finish(code === 0));
       // Timeout after 5 seconds
-      setTimeout(() => {
+      timer = setTimeout(() => {
         try { child.kill(); } catch { /* ignore */ }
-        resolve(false);
+        finish(false);
       }, 5000);
     } catch {
-      resolve(false);
+      finish(false);
     }
   });
 }
 
 async function probeUrl(url: string, timeoutMs = 2000): Promise<boolean> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await _fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
     return res.ok || res.status < 500;
   } catch {
     return false;
@@ -226,7 +228,8 @@ async function detectUv(): Promise<'available' | 'not-available'> {
 }
 
 async function detectKiro(): Promise<'available' | 'not-available'> {
-  const ok = await spawnCheck('kiro-cli', ['--version']);
+  const { cmd, fullArgs } = resolveKiroCmd(['--version']);
+  const ok = await spawnCheck(cmd, fullArgs, true);
   return ok ? 'available' : 'not-available';
 }
 
@@ -313,7 +316,10 @@ export async function getToolPacks(): Promise<ToolPack[]> {
       name: 'Kiro CLI',
       description: 'Kiro engine for agent runs',
       status: jobStatus('kiro') ?? kiroStatus,
-      installable: true,
+      installable: currentPlatform() !== 'win32',
+      detail: kiroStatus === 'available'
+        ? `Kiro CLI detected: ${resolveKiroCmd([]).cmd}. Manage sign-ins under Agent setup.`
+        : 'Kiro CLI was not found on PATH or in standard Windows installation folders. The Kiro desktop editor (kiro) is a separate app. For a custom installation, set PORTAL_KIRO_CLI_PATH and restart the portal.',
     },
     {
       id: 'browser',
@@ -851,7 +857,8 @@ function requireAdmin(req: PortalRequest, res: PortalResponse): boolean {
 
 export function registerToolPackRoutes(): void {
   // GET /api/settings/packs — list all packs with current status
-  router.get('/api/settings/packs', requireAuth(async (_req, res) => {
+  router.get('/api/settings/packs', requireAuth(async (req, res) => {
+    if (new URL(req.url ?? '/', 'http://localhost').searchParams.get('refresh') === '1') clearPackCache();
     const packs = await getToolPacks();
     sendJson(res, 200, { packs });
   }));
@@ -861,6 +868,10 @@ export function registerToolPackRoutes(): void {
     if (!requireAdmin(req, res)) return;
 
     const packId = req.params.id;
+
+    if (packId === 'kiro' && currentPlatform() === 'win32' && !usesDynamoDb()) {
+      throw new HttpError(400, 'Automatic Kiro CLI installation is not supported on Windows. Install kiro-cli manually on the portal server; the Kiro desktop editor is a separate app. Restart the portal if PATH changed.');
+    }
 
     if (!INSTALLABLE_PACK_IDS.includes(packId)) {
       throw new HttpError(
@@ -927,6 +938,10 @@ export function registerToolPackRoutes(): void {
       return;
     }
 
+    const sendResult = () => {
+      res.write(`event: result\ndata: ${JSON.stringify({ status: job.status, error: job.error })}\n\n`);
+    };
+
     // Send existing log lines
     for (const line of job.log) {
       sendEvent(line);
@@ -934,6 +949,7 @@ export function registerToolPackRoutes(): void {
 
     // If already done, end immediately
     if (job.status === 'done' || job.status === 'failed') {
+      sendResult();
       sendEvent('\x00done');
       res.end();
       return;
@@ -942,6 +958,8 @@ export function registerToolPackRoutes(): void {
     // Subscribe for new lines
     const subscriber = (line: string) => {
       if (line === '\x00done') {
+        sendResult();
+        sendEvent(line);
         res.end();
         return;
       }

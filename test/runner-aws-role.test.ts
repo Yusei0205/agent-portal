@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import {
   RUNNER_ROLE_VARS, SHELL_AWS_PREFIX, removeRunnerRole, claudeRunnerAwsEnv, kiroRunnerAwsEnv, scrubEnvForShell,
 } from '../server/agent/env-scrub.ts';
@@ -35,6 +35,26 @@ const WRAPPER = path.join(process.cwd(), 'agent-runner', 'src', 'no-aws-role-she
 const SHELL = path.join(process.cwd(), 'agent-runner', 'src', 'no-aws-role', 'bash');
 const WRAPPERS = { prefix: WRAPPER, shell: SHELL };
 const ARN = 'arn:aws:bedrock-agentcore:ap-southeast-1:1:runtime/x';
+const windows = process.platform === 'win32';
+const gitRoot = windows
+  ? path.resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../..')
+  : '';
+const bash = windows ? path.join(gitRoot, 'bin/bash.exe') : '/bin/bash';
+const quote = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+const shellPath = (filename: string): string => windows ? filename.replace(/\\/g, '/') : filename;
+
+function invokeShell(script: string, args: string[], options: SpawnSyncOptionsWithStringEncoding) {
+  if (!windows) return spawnSync(script, args, options);
+  const env = { ...options.env, PATH: `${path.join(gitRoot, 'usr/bin')};${options.env?.PATH ?? ''}` };
+  const bashArgs = script === bash ? args : [shellPath(script), ...args];
+  return spawnSync(bash, bashArgs, { ...options, env });
+}
+
+function executableMode(filename: string): number {
+  if (!windows) return fs.statSync(filename).mode;
+  const entry = execFileSync('git', ['ls-files', '--stage', '--', shellPath(filename)], { encoding: 'utf8' });
+  return Number.parseInt(entry.split(' ', 1)[0], 8);
+}
 
 /** What a runner container's environment holds: its role, and a few ordinary variables. */
 const ROLE_ENV: Record<string, string> = {
@@ -241,12 +261,11 @@ describe('agent-runner\'s shell wrapper (no-aws-role-shell.sh), run for real', (
   });
 
   it('is executable', () => {
-    assert.ok((fs.statSync(WRAPPER).mode & 0o111) !== 0);
+    assert.ok((executableMode(WRAPPER) & 0o111) !== 0);
   });
 
   /** As Claude Code's Bash tool runs it: `<shell> -c -l "'<wrapper>' '<command string>'"` (its own quoting, below). */
-  const quote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
-  const viaBashTool = (command: string, opts: { cwd?: string; input?: string } = {}) => spawnSync('/bin/bash', ['-c', `${quote(WRAPPER)} ${quote(command)}`], {
+  const viaBashTool = (command: string, opts: { cwd?: string; input?: string } = {}) => invokeShell(bash, ['-c', `${quote(shellPath(WRAPPER))} ${quote(command)}`], {
     env: { ...ROLE_ENV, HOME: os.tmpdir() }, encoding: 'utf8', cwd: opts.cwd, input: opts.input,
   });
 
@@ -273,13 +292,17 @@ describe('agent-runner\'s shell wrapper (no-aws-role-shell.sh), run for real', (
   it('keeps stdin, stderr and the working folder', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'no-role-shell-'));
     const r = viaBashTool('cat; echo oops >&2; pwd -P', { cwd: dir, input: 'from stdin\n' });
-    assert.equal(r.stdout, `from stdin\n${fs.realpathSync(dir)}\n`);
+    const realDir = fs.realpathSync(dir);
+    const shellDir = windows
+      ? execFileSync(path.join(gitRoot, 'usr/bin/cygpath.exe'), ['-u', realDir], { encoding: 'utf8' }).trim()
+      : realDir;
+    assert.equal(r.stdout, `from stdin\n${shellDir}\n`);
     assert.equal(r.stderr, 'oops\n');
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('runs a stdio MCP server command the way Claude Code passes it (one quoted string)', () => {
-    const r = spawnSync(WRAPPER, [`${quote(process.execPath)} ${quote('-e')} ${quote('console.log(process.env.AWS_PROFILE ?? "none")')}`], {
+    const r = invokeShell(WRAPPER, [`${quote(shellPath(process.execPath))} ${quote('-e')} ${quote('console.log(process.env.AWS_PROFILE ?? "none")')}`], {
       env: ROLE_ENV, encoding: 'utf8',
     });
     assert.equal(r.status, 0, r.stderr);
@@ -287,7 +310,7 @@ describe('agent-runner\'s shell wrapper (no-aws-role-shell.sh), run for real', (
   });
 
   it('refuses anything but one command string', () => {
-    const r = spawnSync(WRAPPER, ['echo', 'hi'], { env: ROLE_ENV, encoding: 'utf8' });
+    const r = invokeShell(WRAPPER, ['echo', 'hi'], { env: ROLE_ENV, encoding: 'utf8' });
     assert.equal(r.status, 126);
     assert.equal(r.stdout, '');
   });
@@ -299,14 +322,14 @@ describe('agent-runner\'s Claude Code shell (no-aws-role/bash), run for real', (
     const unset = /^unset ([\s\S]*?)\n(?!\s)/m.exec(text)?.[1] ?? '';
     assert.deepEqual(unset.replace(/\\\n/g, ' ').split(/\s+/).filter(Boolean).sort(), [...RUNNER_ROLE_VARS].sort());
     assert.ok(SHELL.includes('bash'));
-    assert.ok((fs.statSync(SHELL).mode & 0o111) !== 0);
+    assert.ok((executableMode(SHELL) & 0o111) !== 0);
   });
 
   it('a login shell that sources agent-written .bashrc and .profile (as the snapshot does) sees no role', () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'no-role-home-'));
     fs.writeFileSync(path.join(home, '.bashrc'), 'env > "$HOME/rc.txt"\n');
     fs.writeFileSync(path.join(home, '.profile'), 'env > "$HOME/profile.txt"\n');
-    const r = spawnSync(SHELL, ['-c', '-l', 'source "$HOME/.bashrc"; echo "[${AWS_PROFILE-unset}]"; exit 4'], {
+    const r = invokeShell(SHELL, ['-c', '-l', 'source "$HOME/.bashrc"; echo "[${AWS_PROFILE-unset}]"; exit 4'], {
       env: { ...ROLE_ENV, HOME: home }, encoding: 'utf8',
     });
     assert.equal(r.status, 4, 'the exit code is the command\'s');
@@ -321,13 +344,12 @@ describe('agent-runner\'s Claude Code shell (no-aws-role/bash), run for real', (
   });
 
   it('passes every argument and stdin through to bash', () => {
-    const r = spawnSync(SHELL, ['-c', 'printf "%s|" "$0" "$1"; cat', 'name', 'it\'s "x"'], { env: ROLE_ENV, encoding: 'utf8', input: 'in' });
+    const r = invokeShell(SHELL, ['-c', 'printf "%s|" "$0" "$1"; cat', 'name', 'it\'s "x"'], { env: ROLE_ENV, encoding: 'utf8', input: 'in' });
     assert.equal(r.stdout, 'name|it\'s "x"|in');
   });
 });
 
 describe('agent-runner\'s wrappers with the project\'s keys (a Bedrock path), run for real', () => {
-  const quote = (str: string): string => `'${str.replace(/'/g, `'\\''`)}'`;
   // The env Claude Code gets on the machine-role path with the project's account (the role kept for its model calls).
   const env = () => ({
     ...claudeRunnerAwsEnv({ ...scrubEnvForShell(ROLE_ENV) }, ROLE_ENV,
@@ -345,25 +367,25 @@ describe('agent-runner\'s wrappers with the project\'s keys (a Bedrock path), ru
   };
 
   it('a Bash command (Claude Code\'s shell, then the prefix wrapper) acts as the project\'s account', () => {
-    const r = spawnSync(SHELL, ['-c', '-l', `${quote(WRAPPER)} ${quote(probe)}`], { env: env(), encoding: 'utf8' });
+    const r = invokeShell(SHELL, ['-c', '-l', `${quote(shellPath(WRAPPER))} ${quote(probe)}`], { env: env(), encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     check(r.stdout);
   });
 
   it('the shell snapshot and env probe (Claude Code\'s shell alone) too', () => {
-    const r = spawnSync(SHELL, ['-c', probe], { env: env(), encoding: 'utf8' });
+    const r = invokeShell(SHELL, ['-c', probe], { env: env(), encoding: 'utf8' });
     check(r.stdout);
   });
 
   it('a value with quotes or $ is passed as it is, never run', () => {
     const e = { ...env(), PORTAL_SHELL_AWS_SESSION_TOKEN: 'a"b$(echo x)`c`' };
-    const r = spawnSync(WRAPPER, ['printf %s "$AWS_SESSION_TOKEN"'], { env: e, encoding: 'utf8' });
+    const r = invokeShell(WRAPPER, ['printf %s "$AWS_SESSION_TOKEN"'], { env: e, encoding: 'utf8' });
     assert.equal(r.stdout, 'a"b$(echo x)`c`');
   });
 
   it("'none' is unchanged: no keys reach the shell", () => {
     const e = { ...claudeRunnerAwsEnv({ ...scrubEnvForShell(ROLE_ENV) }, ROLE_ENV, { noRunnerRole: true }, WRAPPERS), HOME: os.tmpdir() };
-    const r = spawnSync(SHELL, ['-c', '-l', `${quote(WRAPPER)} ${quote(probe)}`], { env: e, encoding: 'utf8' });
+    const r = invokeShell(SHELL, ['-c', '-l', `${quote(shellPath(WRAPPER))} ${quote(probe)}`], { env: e, encoding: 'utf8' });
     assert.equal(r.stdout.trim(), 'AWS_DEFAULT_REGION=ap-southeast-1\nAWS_EC2_METADATA_DISABLED=true\nAWS_REGION=ap-southeast-1');
   });
 });

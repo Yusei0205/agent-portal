@@ -2373,13 +2373,12 @@ describe('Item 2: workflow kind=review set on create and rerun; rerun produces f
       reviewId, pid, wid, now(),
     );
 
-    // Simulate assistant-text event with a findings block (as the demo engine would emit)
-    run(
+    // Real Codex streams can split inside JSON keys and emit whitespace-only deltas.
+    const report = '## Review Findings\n\n```json\n[{"file":"src/auth.ts","line":5,"severity":"high","title":"SQL injection","body":"Concatenated SQL","confidence":0.9}]\n```\n';
+    for (const text of report) run(
       `INSERT INTO p6_events (run_id, type, payload, created_at) VALUES (?,?,?,?)`,
       runId, 'assistant-text',
-      JSON.stringify({
-        text: '## Review Findings\n\n```json\n[{"file":"src/auth.ts","line":5,"severity":"high","title":"SQL injection","body":"Concatenated SQL","confidence":0.9}]\n```\n',
-      }),
+      JSON.stringify({ text, stream: true }),
       now(),
     );
 

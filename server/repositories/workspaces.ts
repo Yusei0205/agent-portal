@@ -20,6 +20,7 @@ export interface WorkspaceRecord {
   default_model: string;
   /** 1 when new sessions from this workspace start with "Trust all tools" ticked. */
   default_trust_tools: number;
+  default_auto_merge: number;
 }
 
 export interface CreateWorkspaceInput {
@@ -32,6 +33,7 @@ export interface CreateWorkspaceInput {
   default_agent: string;
   default_model: string;
   default_trust_tools?: number;
+  default_auto_merge?: number;
 }
 
 export interface WorkspacesRepository {

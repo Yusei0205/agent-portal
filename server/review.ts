@@ -157,7 +157,7 @@ const DEFAULT_RATE_CARD: RateCard = {
 
 // ── Settings helpers ──────────────────────────────────────────────────────────
 
-function getMergeThreshold(): MergeThreshold {
+export function getMergeThreshold(): MergeThreshold {
   const raw = getSetting(getDb(), 'review.mergeThreshold');
   if (raw) {
     try {
@@ -1219,6 +1219,8 @@ export class ReviewCreateError extends Error {
 }
 
 export interface CreateReviewParams {
+  /** Internal autonomous-delivery consent; public review routes do not forward this. */
+  trustTools?: boolean;
   projectId: string;
   userId: string;
   repoId?: string | null;
@@ -1352,7 +1354,7 @@ export async function createReview(input: CreateReviewParams): Promise<ReviewRec
       goal,
       status: 'pending',
       engine: reviewEngine,
-      trust_tools: 0,
+      trust_tools: input.trustTools === true ? 1 : 0,
       lead_agent: input.leadAgent ?? null,
       workspace_id: null,
       output_files_enabled: 0,

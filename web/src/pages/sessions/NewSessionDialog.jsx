@@ -274,6 +274,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
   );
   const [engine, setEngine] = useState('demo');
   const [trustTools, setTrustTools] = useState(false);
+  const [autoMerge, setAutoMerge] = useState(false);
   // Terse (caveman) replies for a Claude, Kiro or Codex session; the choice is remembered on this browser.
   const [caveman, setCaveman] = useState(() => { try { return localStorage.getItem('portal.newSession.caveman') === '1'; } catch { return false; } });
   // Lean code (ponytail): the smallest change that solves the task; also remembered on this browser.
@@ -370,14 +371,15 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
   }, [onClose]);
 
   // Apply workspace defaults when the selected workspace changes.
-  // Playground (workspaceId='') keeps the current choices unchanged.
+  // Never carry workspace permissions into Playground.
   // Re-applies every time the workspace picker changes, even if the user
   // already modified a field.
   useEffect(() => {
-    if (!workspaceId) { setWsDefaultNote(''); return; }
+    if (!workspaceId) { setAutoMerge(false); setTrustTools(false); setWsDefaultNote(''); return; }
     const ws = workspaces.find((w) => w.id === workspaceId);
     if (!ws) { setWsDefaultNote(''); return; }
-    setTrustTools(Boolean(ws.default_trust_tools));
+    setAutoMerge(Boolean(ws.default_auto_merge));
+    setTrustTools(Boolean(ws.default_trust_tools || ws.default_auto_merge));
     const defEngine = ws.default_engine || '';
     if (!defEngine) { setWsDefaultNote(''); return; }
     const available = isEngineAvailable(defEngine);
@@ -452,6 +454,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
         goal: draft ? '' : goal.trim(),
         engine,
         trustTools: engine !== 'demo' ? trustTools : false,
+        autoMerge: engine !== 'demo' ? autoMerge : false,
         ...(engine !== 'demo' && caveman ? { caveman: true } : {}),
         ...(engine !== 'demo' && ponytail ? { ponytail: true } : {}),
         leadAgent: leadAgent.trim() || undefined,
@@ -665,7 +668,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
                 <input
                   type="checkbox"
                   checked={trustTools}
-                  onChange={(e) => setTrustTools(e.target.checked)}
+                  onChange={(e) => { setTrustTools(e.target.checked); if (!e.target.checked) setAutoMerge(false); }}
                 />
                 <span>
                   <strong>Trust all tools</strong>{' '}
@@ -678,6 +681,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
           )}
 
           {/* Simple mode uses the defaults for model, reply style and iterations */}
+          {engine !== 'demo' && <label className="choice"><input type="checkbox" checked={autoMerge} onChange={(event) => { setAutoMerge(event.target.checked); if (event.target.checked) setTrustTools(true); }} /><span><strong>AI may review, fix, verify and merge this session’s PR</strong><span className="muted"> Allows delivery tool calls without approvals. Merges only after a completed review and passing GitHub checks. Up to 3 fix attempts.</span></span></label>}
           <Advanced>
           <details className="launch-advanced">
             <summary>Advanced options · model, reply style, iterations</summary>

@@ -38,6 +38,7 @@ import { getDb } from './db.ts';
 import { persistFile, forgetFile, restoreFile, restoreTree, forgetTree, persistTree } from './durable-files.ts';
 import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.ts';
 import type { InspectRequest } from './agent/runner-inspect.ts';
+import { reviewBase } from './agent/runner-inspect.ts';
 
 import { getLatestRunRow, getMemberRow, getProjectRow, getWorkflowRow } from './project-access.ts';
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -1134,6 +1135,8 @@ export function registerSessionFileRoutes(): void {
       name: string;
       branch: string;
       base: string | null;
+      headSha: string;
+      dirty: boolean;
       files: Array<{ path: string; status: 'A' | 'M' | 'D' | 'R' | '?'; oldPath?: string }>;
     }> = [];
 
@@ -1142,20 +1145,10 @@ export function registerSessionFileRoutes(): void {
       try {
         // Get current branch name
         const branch = await spawnGit(['rev-parse', '--abbrev-ref', 'HEAD'], repoDir).catch(() => 'HEAD');
+        const headSha = await spawnGit(['rev-parse', 'HEAD'], repoDir).catch(() => '');
 
         // Determine base branch: try upstream tracking, then common refs
-        let base: string | null = null;
-        try {
-          base = await spawnGit(['rev-parse', '--abbrev-ref', '@{u}'], repoDir);
-        } catch {
-          for (const candidate of ['origin/main', 'origin/master', 'main', 'master']) {
-            try {
-              await spawnGit(['rev-parse', '--verify', candidate], repoDir);
-              base = candidate;
-              break;
-            } catch { /* continue */ }
-          }
-        }
+        const base = await reviewBase(repoDir);
 
         const files: Array<{ path: string; status: 'A' | 'M' | 'D' | 'R' | '?'; oldPath?: string }> = [];
 
@@ -1228,7 +1221,7 @@ export function registerSessionFileRoutes(): void {
           }
         }
 
-        repos.push({ name: repoName, branch, base, files });
+        repos.push({ name: repoName, branch, base, headSha, dirty: Boolean(statusOut.trim()), files });
       } catch {
         // git not available or not a repo — skip
       }
@@ -1303,10 +1296,11 @@ export function registerSessionFileRoutes(): void {
     const MAX_DIFF_BYTES = 512 * 1024; // 512 KB cap
 
     try {
+      const base = await reviewBase(repoDir) || 'HEAD';
       // Check if file is binary
       let binary = false;
       try {
-        const numstatOut = await spawnGit(['diff', 'HEAD', '--numstat', '--', fileInRepo || '.'], repoDir);
+        const numstatOut = await spawnGit(['diff', base, '--numstat', '--', fileInRepo || '.'], repoDir);
         if (numstatOut.startsWith('-\t-')) binary = true;
       } catch { /* ignore */ }
 
@@ -1318,7 +1312,7 @@ export function registerSessionFileRoutes(): void {
       // Try staged+unstaged diff vs HEAD first
       let diff = '';
       try {
-        diff = await spawnGit(['diff', 'HEAD', '--', fileInRepo || '.'], repoDir);
+        diff = await spawnGit(['diff', base, '--', fileInRepo || '.'], repoDir);
       } catch {
         try {
           diff = await spawnGit(['diff', '--', fileInRepo || '.'], repoDir);

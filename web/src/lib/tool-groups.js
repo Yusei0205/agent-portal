@@ -19,7 +19,7 @@ export function planOf(event) {
  *   { type: 'tool-group', id, calls: [tool-start events], created_at }
  *   and a task-list update by { ...event, _plan: { items, done, total } }.
  */
-export function groupToolRuns(events) {
+export function groupToolRuns(events, { active = true } = {}) {
   const out = [];
   let run = [];
   const flush = () => {
@@ -30,7 +30,10 @@ export function groupToolRuns(events) {
   for (const e of events) {
     const plan = planOf(e);
     if (plan) { flush(); out.push({ ...e, _plan: plan }); continue; }
-    if (e.type === 'tool-start') { run.push(e); continue; }
+    if (e.type === 'tool-start') {
+      run.push(active || e._end ? e : { ...e, _interrupted: true });
+      continue;
+    }
     flush();
     out.push(e);
   }
@@ -54,8 +57,8 @@ export function groupStats(calls) {
   for (const c of calls) {
     const t = Date.parse(c.created_at);
     if (Number.isFinite(t)) first = Math.min(first, t);
-    if (!c._end) running += 1;
-    else if (c._end.payload?.status === 'failed') failed += 1;
+    if (!c._end && !c._interrupted) running += 1;
+    else if (c._end?.payload?.status === 'failed') failed += 1;
     const end = c._end ? Date.parse(c._end.created_at) : t;
     if (Number.isFinite(end)) last = Math.max(last, end);
     const name = c.payload?.toolName || c.payload?.tool || c.payload?.name || 'Tool';

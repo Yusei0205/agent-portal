@@ -19,6 +19,7 @@ import { getMemberRow, getProjectRow } from './project-access.ts';
 
 export interface PullRequestSettings {
   openPullRequests: boolean;
+  reviewAllSessions: boolean;
   protectedBranches: string[];
   /** The engine that reviews pull requests a session opens (null: the portal's provider), and its model (null: the engine's default). */
   reviewEngine: ReviewEngine | null;
@@ -57,6 +58,7 @@ export function getPullRequestSettings(projectId: string): PullRequestSettings {
     reviewEngine: typeof engine === 'string' && (REVIEW_ENGINES as readonly string[]).includes(engine) ? engine as ReviewEngine : null,
     reviewModel: typeof model === 'string' && MODEL_RE.test(model) ? model : null,
     openPullRequests: typeof open === 'boolean' ? open : true,
+    reviewAllSessions: readJson(`project:${projectId}:reviewAllSessions`) === true,
     protectedBranches: Array.isArray(branches) && branches.every((b) => typeof b === 'string')
       ? (branches as string[])
       : [...DEFAULT_PROTECTED_BRANCHES],
@@ -86,8 +88,9 @@ function cleanBranches(v: unknown): string[] {
  */
 export async function setPullRequestSettings(
   projectId: string,
-  patch: { openPullRequests?: unknown; protectedBranches?: unknown; reviewEngine?: unknown; reviewModel?: unknown },
+  patch: { openPullRequests?: unknown; protectedBranches?: unknown; reviewEngine?: unknown; reviewModel?: unknown; reviewAllSessions?: unknown },
 ): Promise<PullRequestSettings> {
+  if (patch.reviewAllSessions !== undefined && typeof patch.reviewAllSessions !== 'boolean') throw new Error('reviewAllSessions must be true or false');
   let open: boolean | undefined;
   let branches: string[] | undefined;
   let engine: ReviewEngine | null | undefined;
@@ -110,6 +113,7 @@ export async function setPullRequestSettings(
   // A model belongs to an engine: choosing the portal's provider (or another engine) clears the old one unless a new one is sent.
   if (engine !== undefined && model === undefined && engine !== getPullRequestSettings(projectId).reviewEngine) model = null;
   if (open !== undefined) await setSetting(getDb(), openKey(projectId), JSON.stringify(open));
+  if (patch.reviewAllSessions !== undefined) await setSetting(getDb(), `project:${projectId}:reviewAllSessions`, JSON.stringify(patch.reviewAllSessions));
   if (branches !== undefined) await setSetting(getDb(), protectedKey(projectId), JSON.stringify(branches));
   if (engine !== undefined) await setSetting(getDb(), reviewEngineKey(projectId), JSON.stringify(engine));
   if (model !== undefined) await setSetting(getDb(), reviewModelKey(projectId), JSON.stringify(model));

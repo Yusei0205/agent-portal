@@ -26,6 +26,71 @@ export interface CreatePrInput {
   labels?: string[];
 }
 export interface CreatedPr { number: number; url: string; existing: boolean }
+export interface ExistingPr {
+  number: number; url: string; title: string; base: string; head: string;
+  sourceSha: string; destSha: string; mergedAt: string | null; mergeCommitSha: string | null;
+}
+
+/** Find an authoritative PR for the session's branch, including work already merged by an external tool. */
+export async function findPullRequestForBranch(repo: Repository, branch: string): Promise<ExistingPr | null> {
+  if (hostKind(repo) !== 'github' || !branch || branch === repo.default_branch) return null;
+  const slug = parseGitHubOwnerRepo(repo.url);
+  if (!slug) return null;
+  const creds = await clients.credentials(repo, 'github');
+  if (creds?.kind !== 'github') throw noPermission(repo);
+  const query = new URLSearchParams({ head: `${slug.owner}:${branch}`, state: 'all', sort: 'updated', direction: 'desc', per_page: '20' });
+  const response = await clients.fetch(`https://api.github.com/repos/${encodeURIComponent(slug.owner)}/${encodeURIComponent(slug.repo)}/pulls?${query}`, {
+    headers: { Authorization: `Bearer ${creds.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw failed(`Could not check existing pull requests (${response.status}). Nothing was published.`);
+  const list: any = await response.json();
+  if (!Array.isArray(list)) throw failed('GitHub returned an invalid pull request list.');
+  const hit = list.find((pr: any) => pr.head?.ref === branch && pr.base?.repo?.full_name?.toLowerCase() === `${slug.owner}/${slug.repo}`.toLowerCase()
+    && pr.head?.repo?.full_name?.toLowerCase() === `${slug.owner}/${slug.repo}`.toLowerCase() && (pr.state === 'open' || pr.merged_at));
+  if (!hit) return null;
+  if (!Number.isSafeInteger(hit.number) || !/^[a-f0-9]{40}$/i.test(hit.head?.sha || '') || !/^[a-f0-9]{40}$/i.test(hit.base?.sha || '')) throw failed('GitHub returned an incomplete PR identity.');
+  return { number: hit.number, url: hit.html_url, title: hit.title || branch, base: hit.base.ref, head: hit.head.ref, sourceSha: hit.head.sha, destSha: hit.base.sha, mergedAt: hit.merged_at || null, mergeCommitSha: hit.merge_commit_sha || null };
+}
+
+export interface DeliveryReadiness { state: 'ready' | 'waiting' | 'stale' | 'failed' | 'merged'; reason: string; mergedAt?: string; mergeCommitSha?: string }
+/** Fail closed: no auto-merge without an exact reviewed head, observed successful CI and a mergeable host state. */
+export async function sessionMergeReadiness(repo: Repository, number: number, expectedSha: string): Promise<DeliveryReadiness> {
+  const slug = parseGitHubOwnerRepo(repo.url);
+  const creds = await clients.credentials(repo, 'github');
+  if (!slug || creds?.kind !== 'github') return { state: 'waiting', reason: 'A GitHub connection with merge access is required.' };
+  const api = `https://api.github.com/repos/${encodeURIComponent(slug.owner)}/${encodeURIComponent(slug.repo)}`;
+  const read = async (suffix: string) => {
+    const res = await clients.fetch(`${api}/${suffix}`, { headers: { Authorization: `Bearer ${creds.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw failed(`GitHub readiness lookup failed (${res.status}).`);
+    return res.json();
+  };
+  const pr: any = await read(`pulls/${number}`);
+  if (pr.head?.sha !== expectedSha) return { state: 'stale', reason: 'The PR head changed. A new review is required.' };
+  if (pr.merged_at) return { state: 'merged', reason: 'Already merged on GitHub.', mergedAt: pr.merged_at, mergeCommitSha: pr.merge_commit_sha };
+  if (pr.state !== 'open' || pr.draft) return { state: 'waiting', reason: 'The PR must be open and ready for review.' };
+  const [checks, status]: any[] = await Promise.all([read(`commits/${expectedSha}/check-runs?per_page=100`), read(`commits/${expectedSha}/status?per_page=100`)]);
+  if (!Array.isArray(checks.check_runs) || !Array.isArray(status.statuses) || checks.total_count > 100 || status.total_count > 100) return { state: 'waiting', reason: 'The complete CI result could not be verified.' };
+  // GitHub can retain superseded attempts: only the newest check with each name counts.
+  const latest = [...new Map([...checks.check_runs].sort((a: any, b: any) => a.id - b.id).map((c: any) => [`${c.app?.id || ''}:${c.name}`, c])).values()] as any[];
+  if (latest.some((c) => c.status === 'completed' && !['success', 'neutral', 'skipped'].includes(c.conclusion)) || status.state === 'failure' || status.state === 'error') return { state: 'failed', reason: 'GitHub CI reported a failure. Inspect the PR checks and fix the cause.' };
+  if ((!latest.length && !status.total_count) || latest.some((c) => c.status !== 'completed') || (status.total_count && status.state !== 'success')) return { state: 'waiting', reason: 'Waiting for passing CI on the reviewed commit.' };
+  if (pr.mergeable !== true || pr.mergeable_state !== 'clean') return { state: 'waiting', reason: 'GitHub merge requirements are not satisfied (approvals, branch protection or conflicts).' };
+  return { state: 'ready', reason: 'Review and GitHub checks passed on the same commit.' };
+}
+
+/** The host also enforces branch protection; SHA pinning refuses a concurrent head change. */
+export async function mergeSessionPullRequest(repo: Repository, number: number, sha: string): Promise<string> {
+  const slug = parseGitHubOwnerRepo(repo.url);
+  const creds = await clients.credentials(repo, 'github');
+  if (!slug || creds?.kind !== 'github') throw noPermission(repo);
+  const response = await clients.fetch(`https://api.github.com/repos/${encodeURIComponent(slug.owner)}/${encodeURIComponent(slug.repo)}/pulls/${number}/merge`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${creds.token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+    body: JSON.stringify({ sha, merge_method: 'squash' }), signal: AbortSignal.timeout(20000),
+  });
+  const result: any = await response.json().catch(() => null);
+  if (!response.ok || result?.merged !== true || !/^[a-f0-9]{40}$/i.test(result.sha || '')) throw failed(`GitHub did not confirm the merge (${response.status}).`);
+  return result.sha;
+}
 
 export type PullRequestErrorCode = 'no-permission' | 'unsupported' | 'failed';
 

@@ -36,6 +36,7 @@ function itemToRecord(item: Record<string, AttributeValue>): WorkspaceRecord {
     default_agent: getString(item, 'default_agent') ?? '',
     default_model: getString(item, 'default_model') ?? '',
     default_trust_tools: getNumber(item, 'default_trust_tools'),
+    default_auto_merge: getNumber(item, 'default_auto_merge'),
   };
 }
 
@@ -88,7 +89,8 @@ export class DynamoDbWorkspacesRepository implements WorkspacesRepository {
       ...marshalItem({ project_id: input.project_id, name: input.name, repo_ids: input.repo_ids,
         created_at: input.created_at, default_engine: input.default_engine,
         default_agent: input.default_agent, default_model: input.default_model,
-        default_trust_tools: input.default_trust_tools ?? 0 }),
+        default_trust_tools: input.default_trust_tools ?? 0,
+        default_auto_merge: input.default_auto_merge ?? 0 }),
     };
     await this.client.send(new PutItemCommand({ TableName: table(), Item: item, ConditionExpression: 'attribute_not_exists(PK)' }));
     return itemToRecord(item);

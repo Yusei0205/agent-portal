@@ -386,6 +386,7 @@
         "server/workflows/working-copies.ts",
         "server/tool-packs.ts",
         "server/review-lifecycle.ts",
+        "server/agent/review-workspace.ts",
         "server/repositories/sessions.ts",
         "server/repositories/sessions-sqlite.ts",
         "server/repositories/sessions-dynamodb.ts"
@@ -1083,6 +1084,9 @@
         "server/review-lifecycle.ts",
         "server/pull-requests.ts",
         "server/session-pr.ts",
+        "server/session-delivery.ts",
+        "server/session-delivery-settings.ts",
+        "web/src/pages/sessions/SessionDelivery.jsx",
         "server/control-plane.ts",
         "server/repositories/reviews.ts",
         "server/repositories/reviews-sqlite.ts",
@@ -1100,7 +1104,10 @@
         "test/reviews-repo.test.ts",
         "test/pull-requests.test.ts",
         "test/session-pr.test.ts",
+        "test/session-delivery.test.ts",
+        "test/web-session-delivery.test.ts",
         "test/review-create.test.ts",
+        "test/review-workspace.test.ts",
         "test/branch-select-ui.test.ts"
       ],
       "smokeIds": [
@@ -1344,11 +1351,14 @@
       "description": "Help page: the in-portal user guide to every feature",
       "sources": [
         "web/src/pages/Help.jsx",
+        "web/src/components/PortalTutorial.jsx",
+        "web/src/lib/portal-tutorial.js",
         "web/src/lib/help-content.js",
         "web/src/styles/help.css"
       ],
       "tests": [
-        "test/help-content.test.ts"
+        "test/help-content.test.ts",
+        "test/web-portal-tutorial.test.ts"
       ],
       "smokeIds": []
     },
@@ -1577,13 +1587,16 @@
       "description": "Tool-pack installer logic — uv, kiro-cli, and draw.io install, detection, and verification",
       "sources": [
         "server/tool-packs.ts",
+        "web/src/pages/settings/Secrets.jsx",
         "server/drawio-pack.ts"
       ],
       "tests": [
-        "test/tool-packs.test.ts"
+        "test/tool-packs.test.ts",
+        "test/tool-pack-events.test.ts",
+        "test/web-tool-packs.test.ts"
       ],
       "smokeIds": [],
-      "note": "Backend-only. Tests exercise the installer logic (spawn mocks, path resolution, verification) without a running server."
+      "note": "Installer/detection regressions, HTTP/SSE final results and browser failure/success states. External tools and downloads are mocked."
     },
     "agent-runner-browser": {
       "description": "Tests in agent-runner-browser.test.ts",

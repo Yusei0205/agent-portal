@@ -912,15 +912,18 @@ describe('GET /api/dashboard – summary live counts', () => {
     seedWorkflowWithStatus(projCounts, 'counter-agent', 'running');
     seedWorkflowWithStatus(projCounts, 'counter-agent', 'running');
     // 3 pending (queued) workflows
-    seedWorkflowWithStatus(projCounts, 'counter-agent', 'pending');
-    seedWorkflowWithStatus(projCounts, 'counter-agent', 'pending');
-    seedWorkflowWithStatus(projCounts, 'counter-agent', 'pending');
+    for (let i = 0; i < 3; i++) seedRunFor(seedWorkflowWithStatus(projCounts, 'counter-agent', 'pending'), 'pending');
+    const draft = seedWorkflowWithStatus(projCounts, 'empty-draft', 'pending');
 
     const r = await fetchJson(baseUrl, `/api/dashboard?projectId=${projCounts}`, { cookie: adminCookie });
     assert.equal(r.status, 200);
     const summary = (r.body as Record<string, unknown>).summary as Record<string, unknown>;
     assert.equal(Number(summary.runningSessions), 2, 'runningSessions should be 2');
     assert.equal(Number(summary.queuedSessions), 3, 'queuedSessions should be 3');
+    const active = (r.body as { activeSessions: Array<{ id: string; status: string }> }).activeSessions;
+    assert.equal(active.filter((session) => session.status === 'running').length, 2);
+    assert.equal(active.filter((session) => session.status === 'pending').length, 3);
+    assert.ok(!active.some((session) => session.id === draft), 'a draft with no run is not an active session');
   });
 
   test('activeAgents counts distinct agents with a running run', async () => {

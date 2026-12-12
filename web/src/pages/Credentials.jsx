@@ -157,7 +157,8 @@ function ClaudePlanSignIn({ name, isDefault, onDone, fallback = null }) {
     try {
       const { login } = await api.post('/api/claude-login/start', {});
       setUrl(login.url);
-      window.open(login.url, '_blank', 'noopener,noreferrer');
+      // On the portal's own machine the Claude CLI has already opened this page.
+      if (!login.cliOpensBrowser) window.open(login.url, '_blank', 'noopener,noreferrer');
     } catch (err) { setError(err.message); }
     setBusy(false);
   };
