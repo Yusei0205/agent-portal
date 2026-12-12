@@ -1,0 +1,2 @@
+agent-runner/src/no-aws-role-shell.sh text eol=lf
+agent-runner/src/no-aws-role/bash text eol=lf
