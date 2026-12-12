@@ -22,6 +22,7 @@ function commandWords(command) {
 /** The decision for one shell command. `facts` is only read for a merge. Returns null to allow, or the reason to refuse. */
 export function gateDecision(command, facts = {}) {
   const cmd = commandWords(command);
+  // shortcut: a bare `git push` (upstream implied) or `git -C dir push` is not inspected; resolve the upstream if that is ever used.
   for (const m of cmd.matchAll(/\bgit\s+push\b([^;&|]*)/g)) {
     const targets = m[1].trim().split(/\s+/).filter((a) => a && !a.startsWith('-')).slice(1);
     if (targets.some((t) => PROTECTED.test(t.split(':').pop().replace(/^refs\/heads\//, '').replace(/^\+/, '')))) {
