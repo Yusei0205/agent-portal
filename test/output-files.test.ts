@@ -825,6 +825,11 @@ describe('collectOutputFiles — repo copy detection (git status)', () => {
     git('git add this-run.png');
     git('git commit -m mine');
     writeFile(workDir, 'made-by-agent.png', 'OUT');
+    // Copied in during the run: a copy keeps the source's old modified time.
+    writeFile(workDir, 'copied-in.png', 'COPY');
+    fs.utimesSync(path.join(workDir, 'copied-in.png'), new Date('2020-01-01'), new Date('2020-01-01'));
+    // A package the agent installed into a hidden folder.
+    writeFile(workDir, '.render/pkg/README.md', 'pkg');
 
     const workflowId = await createWorkflow(baseUrl, adminCookie, projectId, 'Run scoped outputs');
     const runId = await startRun(baseUrl, adminCookie, projectId, workflowId);
@@ -839,6 +844,8 @@ describe('collectOutputFiles — repo copy detection (git status)', () => {
     assert.ok(paths.includes('made-by-agent.png'), `a file the agent wrote is an output; got: ${paths.join(', ')}`);
     assert.ok(!paths.some((p) => p.endsWith('earlier-session.png')), 'a commit from before the run is not');
     assert.ok(!paths.some((p) => p.endsWith('given.png')), 'a file the run was given is not');
+    assert.ok(paths.includes('copied-in.png'), `a file copied in during the run is an output, whatever its modified time; got: ${paths.join(', ')}`);
+    assert.ok(!paths.some((p) => p.startsWith('.render/')), 'files in a hidden tool folder are not');
   });
 });
 

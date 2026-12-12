@@ -221,15 +221,17 @@ function collectFromWorkDir(workDir: string, cutoffMs: number, baseline: Map<str
       if (EXCLUDED_WORK_DIRS.has(e.name)) continue;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
-        walk(full);
+        // Hidden folders hold tool caches and installs (.venv, .cache, a pip --target folder), not deliverables.
+        if (!e.name.startsWith('.')) walk(full);
       } else if (e.isFile()) {
         const rel = path.relative(workDir, full).replace(/\\/g, '/');
         if (SKELETON_FILES.has(rel)) continue;
         try {
           const stat = fs.statSync(full);
-          // Unchanged since before the agent started: an input of this run, not something it made.
-          if (baseline && baseline.get(rel) === fileStamp(stat)) continue;
-          if (stat.mtimeMs >= cutoffMs) results.push(full);
+          if (baseline) {
+            // New or changed since the agent started. The modified time is not used: a copied file keeps its old one.
+            if (baseline.get(rel) !== fileStamp(stat)) results.push(full);
+          } else if (stat.mtimeMs >= cutoffMs) results.push(full);
         } catch { /* skip */ }
       }
     }

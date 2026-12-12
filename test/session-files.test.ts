@@ -184,6 +184,9 @@ describe('Session IDE Files API', () => {
     const file = data.file as Record<string, unknown>;
     assert.ok(file.name, 'file.name present');
     assert.equal(file.scope, 'uploads');
+    const history = await fetchJson(baseUrl, `/api/projects/${projectId}/workflows/${workflowId}/transcript`, {cookie:adminCookie});
+    const receipt = (history.body as {events:{kind:string; attachments:unknown}[]}).events.find(e=>e.kind==='session-upload');
+    assert.deepEqual(receipt?.attachments,[{name:'test-spec.txt',size:Buffer.byteLength('This is a test upload')}]);
   });
 
   it('POST /ide/upload?dir= keeps a folder\'s structure, and refuses a path that leaves the uploads folder', async () => {
@@ -331,6 +334,47 @@ describe('Session IDE Files API', () => {
       cookie: adminCookie,
     });
     assert.equal(r2.status, 409);
+  });
+
+  it('GET /ide/raw shows images and videos in the page, ranges a video, and only ever downloads other files', async () => {
+    const upload = async (name: string, content: string | Buffer, mime: string) => {
+      const { body, contentType } = makeMultipart(name, content, mime);
+      const r = await fetch(`${baseUrl}/api/workflows/${workflowId}/ide/upload`, {
+        method: 'POST', headers: { 'Content-Type': contentType, 'X-Requested-With': 'agent-portal', Cookie: adminCookie }, body,
+      });
+      assert.equal(r.status, 200);
+    };
+    const raw = (q: string, headers: Record<string, string> = {}) =>
+      fetch(`${baseUrl}/api/workflows/${workflowId}/ide/raw?scope=uploads&${q}`, { headers: { Cookie: adminCookie, ...headers } });
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const mp4 = Buffer.concat([Buffer.from('0000001866747970', 'hex'), Buffer.from('mp42'), Buffer.alloc(40, 7)]);
+    await upload('pic.png', png, 'image/png');
+    await upload('clip.mp4', mp4, 'video/mp4');
+    await upload('page.html', '<script>alert(1)</script>', 'text/html');
+
+    const image = await raw('path=pic.png');
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/png');
+    assert.match(String(image.headers.get('content-disposition')), /^inline/);
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+
+    const part = await raw('path=clip.mp4', { Range: 'bytes=4-7' });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-type'), 'video/mp4');
+    assert.equal(part.headers.get('content-range'), `bytes 4-7/${mp4.length}`);
+    assert.equal(Buffer.from(await part.arrayBuffer()).toString(), 'ftyp');
+
+    const download = await raw('path=pic.png&download=1');
+    assert.match(String(download.headers.get('content-disposition')), /^attachment; filename="pic.png"/);
+    await download.arrayBuffer();
+
+    const html = await raw('path=page.html');
+    assert.equal(html.headers.get('content-type'), 'application/octet-stream', 'HTML is never served as a page');
+    assert.match(String(html.headers.get('content-disposition')), /^attachment/);
+    await html.arrayBuffer();
+
+    assert.ok([400, 403].includes((await raw('path=../../etc/passwd')).status));
+    assert.equal((await fetch(`${baseUrl}/api/workflows/${workflowId}/ide/raw?scope=uploads&path=pic.png`)).status, 401);
   });
 
   // ── Path containment ──────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@
  * Routes:
  *   GET    /api/workflows/:id/ide/tree              — list directory (lazy, by scope+path)
  *   GET    /api/workflows/:id/ide/file              — read file
+ *   GET    /api/workflows/:id/ide/raw               — file bytes (viewer, download=1 to download)
  *   PUT    /api/workflows/:id/ide/file              — write file (optimistic token)
  *   POST   /api/workflows/:id/ide/file              — create file
  *   POST   /api/workflows/:id/ide/folder            — create folder
@@ -40,6 +41,7 @@ import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.
 import type { InspectRequest } from './agent/runner-inspect.ts';
 import { reviewBase } from './agent/runner-inspect.ts';
 
+import { getSessionsRepository } from './repositories/sessions.ts';
 import { getLatestRunRow, getMemberRow, getProjectRow, getWorkflowRow } from './project-access.ts';
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -429,6 +431,53 @@ async function answerFromRunner(wf: Row, res: PortalResponse, req: InspectReques
   return true;
 }
 
+/**
+ * The file a person asked for in a session's Files tab: a Vault file they may see (by id) or a path inside the session's
+ * scope on this machine. Answers the request itself (and returns null) when the file is not theirs or does not exist.
+ */
+async function resolveReadableFile(req: PortalRequest, res: PortalResponse, wf: Row, scope: IdeScope, relPath: string): Promise<string | null> {
+  let absPath: string;
+  if (scope === 'vault' || scope === 'vault:team') {
+    // The tree lists Vault files by id, so the id is the path here. The same lists as the tree decide what this person may
+    // open; the content is under the data folder (fetched from storage when this machine does not have it).
+    const projectId = String(wf.project_id ?? '');
+    if (!projectId) { sendJson(res, 404, { error: 'File not found' }); return null; }
+    const userId = req.user!.id;
+    const vaultRepo = getVaultFilesRepository();
+    const visible = scope === 'vault'
+      ? await vaultRepo.listByProject(projectId, userId, 'personal')
+      : [
+          ...(await vaultRepo.listByProject(projectId, userId, 'project')),
+          ...(await vaultRepo.listByProject(projectId, userId, 'portal')),
+        ];
+    const vf = visible.find((f) => f.id === relPath);
+    if (!vf) { sendJson(res, 404, { error: 'File not found' }); return null; }
+    absPath = path.join(config.dataDir, vf.path);
+    if (!(await restoreFile(absPath))) { sendJson(res, 404, { error: 'File not found' }); return null; }
+  } else {
+    const roots = await resolveWorkingCopyRoots(req.params.id);
+    if (!roots) { sendJson(res, 404, { error: 'Session working copy not found' }); return null; }
+    try {
+      absPath = resolveScopePath(roots, scope, relPath);
+    } catch {
+      sendJson(res, 400, { error: 'Invalid path' });
+      return null;
+    }
+  }
+  if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+    sendJson(res, 404, { error: 'File not found' });
+    return null;
+  }
+  return absPath;
+}
+
+/** Images and playable videos open in the page; anything else (HTML, SVG, scripts) is only ever downloaded. */
+const INLINE_RAW_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.mp4', '.m4v', '.mov', '.webm', '.ogv']);
+const RAW_MIME: Record<string, string> = {
+  '.bmp': 'image/bmp', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm',
+  '.ogv': 'video/ogg', '.mkv': 'video/x-matroska', '.avi': 'video/x-msvideo', '.pdf': 'application/pdf', '.zip': 'application/zip',
+};
+
 // ── Routes ────────────────────────────────────────────────────────────────────
 
 export function registerSessionFileRoutes(): void {
@@ -520,45 +569,9 @@ export function registerSessionFileRoutes(): void {
       sendJson(res, 400, { error: 'path query parameter required' });
       return;
     }
-    let absPath: string;
-    if (scope === 'vault' || scope === 'vault:team') {
-      // The tree lists Vault files by id, so the id is the path here. The same lists as the tree decide what this person may
-      // open; the content is under the data folder (fetched from storage when this machine does not have it).
-      const projectId = String(wf.project_id ?? '');
-      if (!projectId) { sendJson(res, 404, { error: 'File not found' }); return; }
-      const userId = req.user!.id;
-      const vaultRepo = getVaultFilesRepository();
-      const visible = scope === 'vault'
-        ? await vaultRepo.listByProject(projectId, userId, 'personal')
-        : [
-            ...(await vaultRepo.listByProject(projectId, userId, 'project')),
-            ...(await vaultRepo.listByProject(projectId, userId, 'portal')),
-          ];
-      const vf = visible.find((f) => f.id === relPath);
-      if (!vf) { sendJson(res, 404, { error: 'File not found' }); return; }
-      absPath = path.join(config.dataDir, vf.path);
-      if (!(await restoreFile(absPath))) { sendJson(res, 404, { error: 'File not found' }); return; }
-    } else {
-      if (scope === 'work' && await answerFromRunner(wf, res, { op: 'file', path: relPath })) return;
-
-      const roots = await resolveWorkingCopyRoots(req.params.id);
-      if (!roots) {
-        sendJson(res, 404, { error: 'Session working copy not found' });
-        return;
-      }
-
-      try {
-        absPath = resolveScopePath(roots, scope, relPath);
-      } catch {
-        sendJson(res, 400, { error: 'Invalid path' });
-        return;
-      }
-    }
-
-    if (!fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
-      sendJson(res, 404, { error: 'File not found' });
-      return;
-    }
+    if (scope === 'work' && await answerFromRunner(wf, res, { op: 'file', path: relPath })) return;
+    const absPath = await resolveReadableFile(req, res, wf, scope, relPath);
+    if (!absPath) return;
 
     const stat = fs.statSync(absPath);
     const token = fileToken(stat);
@@ -600,6 +613,50 @@ export function registerSessionFileRoutes(): void {
     }
 
     sendJson(res, 200, { type: 'binary', ext, size: stat.size, token, mtime: stat.mtimeMs });
+  });
+
+  // GET /api/workflows/:id/ide/raw — the file's bytes, for the image/video viewer and for Download (download=1).
+  router.get('/api/workflows/:id/ide/raw', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
+    const wf = await requireWorkflowReadAccess(req, res, req.params.id);
+    if (!wf) return;
+    const scope = (req.query.get('scope') as IdeScope | null) ?? 'work';
+    const relPath = req.query.get('path') ?? '';
+    if (!relPath) { sendJson(res, 400, { error: 'path query parameter required' }); return; }
+    if (scope === 'work' && isCloudSession(String(wf.engine ?? ''))) {
+      sendJson(res, 409, { error: 'This session keeps its files on its runner. Download it from Outputs.' });
+      return;
+    }
+    const absPath = await resolveReadableFile(req, res, wf, scope, relPath);
+    if (!absPath) return;
+    const ext = path.extname(absPath).toLowerCase();
+    const inline = req.query.get('download') !== '1' && INLINE_RAW_EXTS.has(ext);
+    const stat = fs.statSync(absPath);
+    const name = path.basename(absPath).replace(/["\\\r\n]/g, '_');
+    const headers: Record<string, string | number> = {
+      'Content-Type': inline ? (RAW_MIME[ext] ?? mimeForExt(ext)) : 'application/octet-stream',
+      'Content-Length': stat.size,
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${name}"; filename*=UTF-8''${encodeURIComponent(path.basename(absPath))}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+      'Cache-Control': 'no-store',
+      'Accept-Ranges': 'bytes',
+    };
+    // A video player asks for byte ranges (to seek, and to start before the whole file arrives).
+    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
+      if (start > end || start >= stat.size) {
+        res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+        res.end();
+        return;
+      }
+      res.writeHead(206, { ...headers, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${stat.size}` });
+      fs.createReadStream(absPath, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, headers);
+    fs.createReadStream(absPath).pipe(res);
   });
 
   // PUT /api/workflows/:id/ide/file — write (requires token for concurrency guard)
@@ -1014,6 +1071,14 @@ export function registerSessionFileRoutes(): void {
       );
 
       savedFiles.push({ path: relPath, size: stat.size, name: safeFilename, mtime: stat.mtimeMs });
+    }
+
+    // A receipt belongs in history, never in the next agent prompt.
+    if (savedFiles.length) {
+      await getSessionsRepository().appendWorkflowEvent({
+        workflow_id: req.params.id, kind: 'session-upload', body: 'Uploaded to session files', created_at: now(),
+        data: JSON.stringify({ attachments: savedFiles.map(f => ({ name: f.path, size: f.size })) }),
+      }).catch(error => console.warn('[ide] Could not record upload receipt', error));
     }
 
     // Return new contract { files: [{path, size}] } plus backward-compat { ok, file }
