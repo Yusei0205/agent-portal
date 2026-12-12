@@ -2203,6 +2203,19 @@
         "test/telegram-bridge.test.ts"
       ],
       "smokeIds": []
+    },
+    "architecture": {
+      "description": "Architecture page: the developer guide (docs/architecture.md) shown in the portal, its section parser, wiring, and a check that the files it names exist",
+      "sources": [
+        "docs/architecture.md",
+        "web/src/pages/Architecture.jsx",
+        "web/src/lib/architecture-doc.js",
+        "web/src/styles/architecture.css"
+      ],
+      "tests": [
+        "test/architecture-page.test.ts"
+      ],
+      "smokeIds": []
     }
   },
   "shared": [

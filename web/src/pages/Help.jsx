@@ -113,6 +113,10 @@ export function Help({ route, projectId = '' }) {
         title="Help"
         description="A guide to everything you can do in the portal: what each page is for and how to use it."
       >
+        <a className="btn btn-sm btn-outline" href="#/architecture">
+          <Icon name="layout-dashboard" size={14} />
+          Architecture
+        </a>
         <a className="btn btn-sm btn-outline" href="#/onboarding">
           <Icon name="graduation" size={14} />
           Developer onboarding
