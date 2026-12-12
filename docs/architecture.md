@@ -199,6 +199,7 @@ cp .env.example .env     # set PORTAL_SECRET_KEY (openssl rand -hex 32)
 npm run dev              # http://127.0.0.1:8787, starts in Demo mode
 npm run qa               # before every commit: typecheck, test map, tests of the affected modules
 npm run qa:full          # before every push or PR: everything, including build and UI smoke
+npm run deps:check       # report outdated npm packages in every package root (deps:update applies patch and minor, then verifies; pins in scripts/deps-pinned.json)
 ```
 
 Rules of the house (full text in `CLAUDE.md`):
