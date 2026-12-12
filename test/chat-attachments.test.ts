@@ -157,3 +157,18 @@ describe('chat attachment delivery', () => {
     assert.fail('Runner did not finish');
   });
 });
+
+describe('chat attachments: videos in a session whose engine runs on this machine', () => {
+  it('accepts a 3 MB MP4 in a Codex session (no cloud runner), and keeps the runner limit for others', async () => {
+    const mp4 = 'xxxxftypisom' + 'v'.repeat(3 * 1024 * 1024);
+    const made = await fetchJson(baseUrl, '/api/projects/' + projectId + '/workflows', { method: 'POST', cookie, body: { goal: 'Recreate the reference scene', engine: 'codex' } });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const codexId = (made.body as { workflow: { id: string } }).workflow.id;
+    const sent = await fetchJson(baseUrl, '/api/projects/' + projectId + '/workflows/' + codexId + '/message', { method: 'POST', cookie, body: { message: 'This is the reference video', attachmentIds: [await upload('reference.mp4', mp4)] } });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    const event = one<{ data: string }>("SELECT data FROM p6_workflow_events WHERE workflow_id = ? AND kind = 'human' ORDER BY id DESC LIMIT 1", codexId)!;
+    assert.equal(JSON.parse(event.data).attachments[0].name, 'reference.mp4');
+    const demo = await message({ message: 'Same video', attachmentIds: [await upload('reference.mp4', mp4)] });
+    assert.equal(demo.status, 400, 'the demo session keeps the 2 MB runner limit');
+  });
+});

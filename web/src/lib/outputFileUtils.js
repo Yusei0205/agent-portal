@@ -35,6 +35,7 @@ export function getFileTypeMeta(mimeType, fileName) {
     : '';
 
   if (mimeType?.startsWith('image/')) return { icon: 'eye', label: 'Image' };
+  if (mimeType?.startsWith('video/')) return { icon: 'eye', label: 'Video' };
   if (mimeType === 'application/pdf' || ext === 'pdf') return { icon: 'file', label: 'PDF' };
   if (ext === 'pptx' || mimeType?.includes('presentationml')) return { icon: 'file', label: 'PPTX' };
   if (ext === 'docx' || mimeType?.includes('wordprocessingml')) return { icon: 'file', label: 'DOCX' };

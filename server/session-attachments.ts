@@ -15,6 +15,12 @@ import { now } from './util.ts';
 
 const mb = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
 
+/** The chat attachment limits for this session: larger when its engine runs on this machine (see attachmentLimits). */
+async function limitsFor(workflowId: string): Promise<ReturnType<typeof attachmentLimits>> {
+  const w = await getSessionsRepository().getWorkflowById(workflowId).catch(() => null);
+  return attachmentLimits(w?.engine ? String(w.engine) : null);
+}
+
 export interface ChatAttachment { path: string; name: string; size: number }
 
 async function storageDir(projectId: string, workflowId: string): Promise<string> {
@@ -34,7 +40,7 @@ export async function saveChatAttachments(projectId: string, workflowId: string,
   if (checked.error) throw badRequest(checked.error);
   const files: Array<{ source: string; name: string; size: number; ext: string }> = [];
   // 2 MB each / 8 MB in all, or 50 MB each / 100 MB in all where large files can be sent to the runner as download links.
-  const limits = attachmentLimits();
+  const limits = await limitsFor(workflowId);
   let total = 0;
   for (const row of checked.rows ?? []) {
     const source = String(row.file_path);
@@ -100,7 +106,7 @@ export async function stageChatAttachments(projectId: string, workflowId: string
   }
   if (!attachments.length) return [];
   if (attachments.length > INPUT_FILE_LIMITS.files) throw new Error('Too many pending chat attachments');
-  const runnerLimit = attachmentLimits().totalBytes;
+  const runnerLimit = (await limitsFor(workflowId)).totalBytes;
   if (attachments.reduce((sum, a) => sum + a.size, 0) > runnerLimit) throw new Error(`Pending chat attachments exceed the ${mb(runnerLimit)} runner limit`);
   const dir = await storageDir(projectId, workflowId);
   const target = path.join(workDir, 'attachments');
@@ -157,7 +163,7 @@ export async function stagePriorAttachments(
   }
   if (!earlier.length) return out;
 
-  const limits = attachmentLimits();
+  const limits = await limitsFor(workflowId);
   let room = limits.totalBytes - current.reduce((n, a) => n + a.size, 0);
   let slots = Math.min(limits.files, INPUT_FILE_LIMITS.files) - current.length;
   const dir = await storageDir(projectId, workflowId);

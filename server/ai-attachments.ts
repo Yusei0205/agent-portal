@@ -42,8 +42,8 @@ const MAX_IMAGE_BYTES    = 10 * 1024 * 1024; // 10 MB — images
 const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024; // 20 MB — documents and diagrams
 
 /** The largest file for an upload of this kind and purpose: a chat message takes 50 MB (direct uploads only), anything else the limits above. */
-function uploadLimit(kind: 'image' | 'document' | 'diagram', purpose: 'chat' | 'default'): { bytes: number; label: string } {
-  if (purpose === 'chat') return { bytes: MAX_CHAT_UPLOAD_BYTES, label: '50 MB' };
+function uploadLimit(kind: 'image' | 'document' | 'diagram', purpose: 'chat' | 'default', ext = ''): { bytes: number; label: string } {
+  if (purpose === 'chat' || VIDEO_EXTS.has(ext)) return { bytes: MAX_CHAT_UPLOAD_BYTES, label: '50 MB' };
   return kind === 'image' ? { bytes: MAX_IMAGE_BYTES, label: '10 MB' } : { bytes: MAX_DOCUMENT_BYTES, label: '20 MB' };
 }
 
@@ -65,7 +65,17 @@ const ALLOWED: Record<string, { kind: 'image' | 'document' | 'diagram'; mime: st
   '.drawio': { kind: 'diagram',  mime: 'application/xml' },
   '.mmd':    { kind: 'diagram',  mime: 'text/plain' },
   '.svg':    { kind: 'diagram',  mime: 'image/svg+xml' },
+  '.mp4':    { kind: 'document', mime: 'video/mp4' },
+  '.m4v':    { kind: 'document', mime: 'video/mp4' },
+  '.mov':    { kind: 'document', mime: 'video/quicktime' },
+  '.webm':   { kind: 'document', mime: 'video/webm' },
+  '.mkv':    { kind: 'document', mime: 'video/x-matroska' },
+  '.avi':    { kind: 'document', mime: 'video/x-msvideo' },
+  '.ogv':    { kind: 'document', mime: 'video/ogg' },
 };
+
+/** Videos (reference footage for the agent): up to 50 MB, as a chat attachment. */
+const VIDEO_EXTS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi', '.ogv']);
 
 // ── Magic-byte validation ─────────────────────────────────────────────────────
 
@@ -133,6 +143,26 @@ function checkMagicBytes(buf: Buffer, ext: string): { ok: boolean; reason?: stri
       if (start.includes('<svg') || start.includes('<?xml')) return { ok: true };
       return { ok: false, reason: 'File does not appear to be a valid SVG file' };
     }
+
+    case '.mp4':
+    case '.m4v':
+    case '.mov':
+      // ISO base media: a box size, then 'ftyp' (QuickTime files may start with another top-level box).
+      if (buf.length >= 8 && ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip'].includes(buf.slice(4, 8).toString('ascii'))) return { ok: true };
+      return { ok: false, reason: `File does not appear to be a valid ${ext.slice(1).toUpperCase()} video` };
+
+    case '.webm':
+    case '.mkv':
+      if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return { ok: true };
+      return { ok: false, reason: `File does not appear to be a valid ${ext.slice(1).toUpperCase()} video` };
+
+    case '.avi':
+      if (buf.length >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'AVI ') return { ok: true };
+      return { ok: false, reason: 'File does not appear to be a valid AVI video' };
+
+    case '.ogv':
+      if (buf.slice(0, 4).toString('ascii') === 'OggS') return { ok: true };
+      return { ok: false, reason: 'File does not appear to be a valid OGG video' };
 
     default:
       return { ok: false, reason: `Unsupported file type: ${ext}` };
@@ -418,7 +448,8 @@ export function registerAiAttachmentRoutes(): void {
     '/api/attachment-limits',
     (req: PortalRequest, res: PortalResponse): void => {
       if (!req.user) { sendJson(res, 401, { error: 'Sign in to continue' }); return; }
-      sendJson(res, 200, { direct: directUploadStorage() !== null, chat: attachmentLimits() });
+      const engines = Object.fromEntries(['claude-code', 'codex', 'kiro', 'cursor'].map((e) => [e, attachmentLimits(e)]));
+      sendJson(res, 200, { direct: directUploadStorage() !== null, chat: attachmentLimits(), engines });
     },
   );
 
@@ -452,7 +483,7 @@ export function registerAiAttachmentRoutes(): void {
         sendJson(res, 400, { error: `Unsupported file type "${ext || '(none)'}". Allowed: ` + Object.keys(ALLOWED).join(', ') });
         return;
       }
-      const limit = uploadLimit(meta.kind, purpose);
+      const limit = uploadLimit(meta.kind, purpose, ext);
       if (size > limit.bytes) {
         sendJson(res, 400, { error: `File exceeds the ${limit.label} limit (got ${(size / 1024 / 1024).toFixed(1)} MB)` });
         return;
@@ -504,7 +535,7 @@ export function registerAiAttachmentRoutes(): void {
       const ext = path.extname(upload.safe).toLowerCase();
       const meta = ALLOWED[ext];
       if (!meta) { await refuse(`Unsupported file type "${ext || '(none)'}"`); return; }
-      const limit = uploadLimit(meta.kind, upload.purpose);
+      const limit = uploadLimit(meta.kind, upload.purpose, ext);
       if (head.size > limit.bytes) { await refuse(`File exceeds the ${limit.label} limit`); return; }
 
       const first = await storage.readRange(key, 0, Math.min(head.size, 4096) - 1);
@@ -596,8 +627,7 @@ export function registerAiAttachmentRoutes(): void {
         return;
       }
 
-      const maxBytes   = meta.kind === 'image' ? MAX_IMAGE_BYTES    : MAX_DOCUMENT_BYTES;
-      const limitLabel = meta.kind === 'image' ? '10 MB'            : '20 MB';
+      const { bytes: maxBytes, label: limitLabel } = uploadLimit(meta.kind, 'default', ext);
       if (data.length > maxBytes) {
         sendJson(res, 400, {
           error: `File exceeds the ${limitLabel} limit (got ${(data.length / 1024 / 1024).toFixed(1)} MB)`,

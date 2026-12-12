@@ -35,6 +35,7 @@ import { sessionVaultFolder } from './session-vault-folder.ts';
 const ALLOWED_EXTS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.pdf',
   '.md', '.docx', '.xlsx', '.pptx', '.csv', '.html', '.drawio',
+  '.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi', '.ogv',
 ]);
 
 // .agent-notes: the agents' shared working notes (Agent pack, agent-notes skill), not results of the session.
@@ -70,7 +71,17 @@ const EXT_MIME: Record<string, string> = {
   '.csv':    'text/csv',
   '.drawio': 'application/xml',
   '.xml':    'application/xml',
+  '.mp4':    'video/mp4',
+  '.m4v':    'video/mp4',
+  '.mov':    'video/quicktime',
+  '.webm':   'video/webm',
+  '.mkv':    'video/x-matroska',
+  '.avi':    'video/x-msvideo',
+  '.ogv':    'video/ogg',
 };
+
+/** Videos a browser can play in a <video> element; the others (.avi, .mkv) are offered as a download. */
+const PLAYABLE_VIDEO_EXTS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.ogv']);
 
 function mimeForExt(ext: string): string {
   // Source files the session wrote (see isCodeOutputFile) are plain text.
@@ -78,7 +89,7 @@ function mimeForExt(ext: string): string {
 }
 
 const INLINE_EXTS = new Set([
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.pdf',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.pdf', ...PLAYABLE_VIDEO_EXTS,
 ]);
 
 function buildContentDisposition(disposition: 'attachment' | 'inline', filename: string): string {
@@ -592,10 +603,25 @@ export function registerOutputFileRoutes(): void {
           'Content-Length': stat.size,
           'Content-Disposition': buildContentDisposition(disposition, name),
           'Cache-Control': 'no-store',
+          'Accept-Ranges': 'bytes',
         };
         if (useInline) {
           headers['X-Content-Type-Options'] = 'nosniff';
           headers['Content-Security-Policy'] = inlineCsp(mime);
+        }
+        // A video player asks for byte ranges (to seek, and to start before the whole file arrives).
+        const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+        if (range && (range[1] || range[2])) {
+          const start = range[1] ? Number(range[1]) : Math.max(0, stat.size - Number(range[2]));
+          const end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
+          if (start > end || start >= stat.size) {
+            res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+            res.end();
+            return true;
+          }
+          res.writeHead(206, { ...headers, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${stat.size}` });
+          fs.createReadStream(absPath, { start, end }).pipe(res);
+          return true;
         }
         res.writeHead(200, headers);
         fs.createReadStream(absPath).pipe(res);
@@ -664,6 +690,14 @@ export function registerOutputFileRoutes(): void {
       }
       if (['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'].includes(ext)) {
         sendJson(res, 200, { type: 'inline', url: inlineUrl, mime, name });
+        return;
+      }
+      if (PLAYABLE_VIDEO_EXTS.has(ext)) {
+        sendJson(res, 200, { type: 'video', url: inlineUrl, mime: EXT_MIME[ext], name });
+        return;
+      }
+      if (EXT_MIME[ext]?.startsWith('video/')) {
+        sendJson(res, 200, { type: 'video-unplayable', name, reason: `Browsers cannot play ${ext.slice(1).toUpperCase()} video. Download it to watch it, or ask the agent for an MP4 copy.` });
         return;
       }
       if (ext === '.pptx') {

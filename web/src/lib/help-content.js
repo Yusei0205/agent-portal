@@ -715,7 +715,9 @@ export const HELP_TOPICS = [
         heading: 'Attachments',
         items: [
           'Attach up to 5 files (10 MB each) for extra context: click the paperclip, drag files onto the message box or the conversation above it, or paste (Ctrl+V) a screenshot, an image or a file you copied in your file manager. A copy of each file you send is kept in the project Vault, in **Sessions** › the session › **User uploads**.',
-          'Allowed: PNG, JPG, WEBP, GIF, PDF, DOCX, XLSX, PPTX, ZIP, MD, TXT, CSV, `.drawio`, `.mmd`, `.svg`.',
+          'Allowed: PNG, JPG, WEBP, GIF, PDF, DOCX, XLSX, PPTX, ZIP, MD, TXT, CSV, `.drawio`, `.mmd`, `.svg`, and videos (MP4, MOV, WEBM, MKV, AVI, OGV) up to 50 MB.',
+          'When the session\'s engine runs on the portal\'s own machine (not a cloud runner), a chat message may carry files up to 50 MB each, 100 MB in all.',
+          'Videos the agent makes appear under **Outputs**: MP4, MOV, WEBM and OGV play in the preview (with seeking); AVI and MKV cannot play in a browser, so download them or ask the agent for an MP4 copy.',
           'A **zip** is unpacked for the agent, including zips inside it (for example a folder of scan reports): every file is kept, and the agent gets a list of them. In a chat message a zip can be up to 50 MB.',
           'Click **Refresh** (↺) on an item to regenerate it; its earlier attachments are filled in for you.',
         ],

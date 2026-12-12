@@ -1175,3 +1175,76 @@ describe('GET .../preview — text types and truncation', () => {
     );
   });
 });
+
+describe('Video outputs: collected, previewed in a player, streamed in byte ranges', () => {
+  let baseUrl: string;
+  let cookie: string;
+  let workflowId: string;
+  let workDir: string;
+  // An MP4 starts with a box size and 'ftyp'; the rest stands in for the frames.
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(1000, 7)]);
+  const avi = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('AVI '), Buffer.alloc(500, 1)]);
+  const headers = (): Record<string, string> => ({ 'X-Requested-With': 'agent-portal', Cookie: cookie });
+
+  before(async () => {
+    const ts = await createTestServer();
+    baseUrl = ts.baseUrl;
+    let projectId: string;
+    ({ cookie, projectId } = await setupAdminAndProject(baseUrl, 'video'));
+    workflowId = await createWorkflow(baseUrl, cookie, projectId, 'Make a video');
+    const runId = await startRun(baseUrl, cookie, projectId, workflowId);
+    workDir = makeTempWorkDir();
+    dbRun('UPDATE p6_workflows SET work_dir = ? WHERE id = ?', workDir, workflowId);
+    fs.writeFileSync(path.join(workDir, 'scene.mp4'), mp4);
+    fs.writeFileSync(path.join(workDir, 'Eclipse.avi'), avi);
+    await collectOutputFiles(runId, workflowId, workDir, new Date(0).toISOString());
+  });
+
+  after(async () => {
+    try { fs.rmSync(workDir, { recursive: true, force: true }); } catch { /* */ }
+    await cleanup();
+  });
+
+  async function file(name: string): Promise<Record<string, unknown>> {
+    const listR = await fetchJson(baseUrl, `/api/workflows/${workflowId}/output-files`, { cookie });
+    const found = ((listR.body as Record<string, unknown>).files as Record<string, unknown>[]).find((f) => f.name === name);
+    assert.ok(found, `${name} is listed as an output`);
+    return found;
+  }
+
+  it('lists .mp4 and .avi files the agent wrote, with video types', async () => {
+    assert.equal((await file('scene.mp4')).mime_type, 'video/mp4');
+    assert.equal((await file('Eclipse.avi')).mime_type, 'video/x-msvideo');
+  });
+
+  it('previews an MP4 in a player and says an AVI cannot play in a browser', async () => {
+    const mp4Preview = await fetchJson(baseUrl, String((await file('scene.mp4')).preview_url), { cookie });
+    assert.equal((mp4Preview.body as any).type, 'video');
+    assert.equal((mp4Preview.body as any).mime, 'video/mp4');
+    const aviPreview = await fetchJson(baseUrl, String((await file('Eclipse.avi')).preview_url), { cookie });
+    assert.equal((aviPreview.body as any).type, 'video-unplayable');
+    assert.match((aviPreview.body as any).reason, /Download/);
+  });
+
+  it('serves byte ranges so the player can seek', async () => {
+    const url = `${baseUrl}${(await fetchJson(baseUrl, String((await file('scene.mp4')).preview_url), { cookie }).then((r) => (r.body as any).url))}`;
+    const whole = await fetch(url, { headers: headers() });
+    assert.equal(whole.status, 200);
+    assert.equal(whole.headers.get('accept-ranges'), 'bytes');
+    assert.match(String(whole.headers.get('content-disposition')), /^inline/);
+    assert.equal(Buffer.from(await whole.arrayBuffer()).length, mp4.length);
+
+    const part = await fetch(url, { headers: { ...headers(), Range: 'bytes=4-11' } });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-range'), `bytes 4-11/${mp4.length}`);
+    assert.equal(Buffer.from(await part.arrayBuffer()).toString('ascii'), 'ftypisom');
+
+    const tail = await fetch(url, { headers: { ...headers(), Range: 'bytes=-10' } });
+    assert.equal(tail.status, 206);
+    assert.deepEqual(Buffer.from(await tail.arrayBuffer()), mp4.subarray(mp4.length - 10));
+
+    const outside = await fetch(url, { headers: { ...headers(), Range: `bytes=${mp4.length}-` } });
+    assert.equal(outside.status, 416);
+    await outside.body?.cancel();
+  });
+});

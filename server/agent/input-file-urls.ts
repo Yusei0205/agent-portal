@@ -11,6 +11,7 @@ import { collectInputFiles, URL_FILE_LIMITS } from './runner-files.ts';
 import type { InputFile, LargeInputFiles } from './runner-files.ts';
 import { durableKeyFor, durableStorageEnabled, persistFile } from '../durable-files.ts';
 import { getStorage } from '../storage-instance.ts';
+import { runsOnAgentCore } from './cloud-engine.ts';
 
 /** What one chat message may carry when large files can be sent as links. */
 export const ATTACHMENT_LIMITS = { files: 5, fileBytes: URL_FILE_LIMITS.fileBytes, totalBytes: URL_FILE_LIMITS.totalBytes };
@@ -25,10 +26,12 @@ export function largeAttachmentsEnabled(): boolean {
 }
 
 /** The limits for chat attachments on this deployment, and whether the large ones apply. */
-export function attachmentLimits(): { files: number; fileBytes: number; totalBytes: number; large: boolean } {
-  return largeAttachmentsEnabled()
-    ? { ...ATTACHMENT_LIMITS, large: true }
-    : { files: 5, fileBytes: 2 * 1024 * 1024, totalBytes: 8 * 1024 * 1024, large: false };
+export function attachmentLimits(engine?: string | null): { files: number; fileBytes: number; totalBytes: number; large: boolean } {
+  if (largeAttachmentsEnabled()) return { ...ATTACHMENT_LIMITS, large: true };
+  // A real engine that runs on this machine reads the attachments from the work folder: nothing is sent to a runner.
+  // (The demo engine stands in for a runner and keeps the runner limits.)
+  if (engine && engine !== 'demo' && !runsOnAgentCore(engine)) return { ...ATTACHMENT_LIMITS, large: false };
+  return { files: 5, fileBytes: 2 * 1024 * 1024, totalBytes: 8 * 1024 * 1024, large: false };
 }
 
 /**

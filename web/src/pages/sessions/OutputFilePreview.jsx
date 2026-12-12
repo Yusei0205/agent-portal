@@ -67,6 +67,17 @@ function PreviewBody({ preview }) {
     }
   }
 
+  if (type === 'video') return <VideoPreview preview={preview} />;
+
+  if (type === 'video-unplayable') {
+    return (
+      <div className="file-preview-image" style={{ color: 'var(--ink-3)', fontSize: '0.85rem', flexDirection: 'column', gap: 8 }}>
+        <Icon name="file" size={32} />
+        <p>{preview.reason}</p>
+      </div>
+    );
+  }
+
   if (type === 'text') {
     return <TextZoom><pre className="file-preview-text">{preview.content}</pre></TextZoom>;
   }
@@ -87,6 +98,25 @@ function PreviewBody({ preview }) {
       <Icon name="file" size={32} />
       <p>Preview not available — download the file to view it.</p>
     </div>
+  );
+}
+
+// ── Video ─────────────────────────────────────────────────────────────────────
+
+/** A video the browser can play. A codec it cannot decode (an .mov that is not H.264, say) says so instead of showing a black box. */
+function VideoPreview({ preview }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <div className="file-preview-image" style={{ color: 'var(--ink-3)', fontSize: '0.85rem', flexDirection: 'column', gap: 8 }}>
+        <Icon name="file" size={32} />
+        <p>This browser cannot play this video. Download it to watch it.</p>
+      </div>
+    );
+  }
+  return (
+    <video className="file-preview-video" src={preview.url} controls preload="metadata" onError={() => setFailed(true)}
+      aria-label={`Video preview of ${preview.name || 'file'}`} />
   );
 }
 
