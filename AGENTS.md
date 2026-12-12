@@ -1,0 +1,53 @@
+# Project memory for coding sessions
+
+Read [CLAUDE.md](CLAUDE.md) for repository validation rules.
+
+## Completion requires proof
+
+The user requires every change to be proven working with evidence. Unverified or
+unproven behavior is **incomplete**, even when implementation is finished or tests
+pass. Never describe it as completed, done, fixed or working without evidence for
+the claimed behavior.
+
+- Define the expected result and verify it in the intended environment. For an
+  integration or end-to-end flow, exercise the real flow and confirm its final
+  state in the connected systems; mocked responses do not prove live behavior.
+- Keep reproducible evidence appropriate to the change: commands and results,
+  logs, screenshots, actual PR/review/check identifiers and confirmed commit SHAs.
+  Identify the tested revision or working-tree state and distinguish real services
+  from mocks. Reverify when later edits invalidate the evidence.
+- Passing builds, typechecks, unit tests or mocked browser tests prove only what
+  they exercise. Report those results separately from live verification.
+- If verification is blocked or missing, state **incomplete / unverified**, name
+  the gap and the remaining proof required. Continue authorized verification;
+  do not replace missing evidence with assumptions or a completion claim.
+- Final reports must separate proven results from outstanding verification and
+  point to the evidence. Do not claim the overall task complete while required
+  behavior remains unproven.
+
+Outstanding verification from this session: autonomous delivery has automated
+tests with mocked GitHub responses, but a real agent completing a real task
+through PR creation, separate review, fixes when needed, real CI, confirmed merge
+and Dashboard display has **not** been demonstrated. That end-to-end feature is
+**incomplete / live verification pending** until evidence proves the real flow.
+The current attempt, evidence locations and instrumentation correction are in
+[docs/live-delivery-verification.md](docs/live-delivery-verification.md).
+
+## Portal tutorial and feature changes
+
+The user-facing tutorial is built into **Help**, at `#/help/portal-tutorial`.
+Start with [docs/portal-tutorial-maintenance.md](docs/portal-tutorial-maintenance.md)
+when updating a feature or its instructions. It records the tutorial structure,
+feature-to-source map, maintenance procedure and validation commands so future
+sessions can inspect only the relevant feature and changes since the baseline.
+
+For a feature that changes how someone uses the portal, update the relevant Help
+topic in `web/src/lib/help-content.js`, the corresponding lesson when necessary,
+the short visual lesson in `web/src/lib/portal-tutorial.js`, and `docs/user-guide.md`
+(also used by the Kyu assistant). Keep the maintenance map
+current for new pages or moved source files. Avoid a full repository reread for
+routine tutorial updates; verify changed labels and behavior in their source.
+
+The user prefers short, interactive, visual teaching over long pages of text.
+Help defaults to one lesson at a time with clickable practice controls; keep
+longer instructions behind the feature guide and optional detail links.

@@ -52,7 +52,8 @@ test('the dashboard shows what needs the person, a runs trend, honest numbers an
 import {applyTheme, setMode, setActiveTemplate} from './web/src/lib/theme.js'; applyTheme();
 import {MotionRoot} from './web/src/components/MotionRoot.jsx';
 window.addEventListener('test:cyber', () => { setMode('dark'); setActiveTemplate('cyber-hud'); });
-createRoot(document.getElementById('root')).render(<MotionRoot><Dashboard user={{ name: 'Tan', email: 't@x.com', is_admin: true }} projects={[]} /></MotionRoot>);`;
+const projects = location.search ? [{id:'p1',name:'First project'},{id:'p2',name:'Second project'}] : [];
+createRoot(document.getElementById('root')).render(<MotionRoot><Dashboard user={{ name: 'Tan', email: 't@x.com', is_admin: true }} projects={projects} /></MotionRoot>);`;
   const bundled = await build({ stdin: { contents: entry, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'a.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent', loader: { '.svg': 'dataurl', '.woff2': 'dataurl', '.woff': 'dataurl' } });
   const file = (ext: string) => bundled.outputFiles.find((f) => f.path.endsWith(ext))!;
   const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
@@ -63,6 +64,9 @@ createRoot(document.getElementById('root')).render(<MotionRoot><Dashboard user={
       if (u.includes('/api/dashboard')) await route.fulfill({ json: dashboard });
       else if (u.includes('/api/inbox')) await route.fulfill({ json: inbox });
       else if (u.includes('/api/insights')) await route.fulfill({ json: insights });
+      else if (u.includes('/api/projects/p1/reviews?')) await route.fulfill({ json: { reviews: [{ id: 'review-1', repo_id: 'repo-1', pr_number: 42, head_ref: 'feature', status: 'done', merged_at: '2026-01-01', merge_source: 'agent', merge_commit_sha: 'a'.repeat(40) }] } });
+      else if (u.includes('/api/projects/p2/reviews?')) await route.fulfill({ json: { reviews: [] } });
+      else if (u.endsWith('/api/projects/p1/repos')) await route.fulfill({ json: { repos: [{ id: 'repo-1', url: 'https://github.com/example/project.git' }] } });
       else if (u.includes('/api/')) await route.fulfill({ status: 404, json: { error: 'no' } });
       else if (u.endsWith('/a.js')) await route.fulfill({ contentType: 'text/javascript', body: file('.js').text });
       else if (u.endsWith('/a.css')) await route.fulfill({ contentType: 'text/css', body: file('.css').text });
@@ -71,6 +75,7 @@ createRoot(document.getElementById('root')).render(<MotionRoot><Dashboard user={
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('http://localhost:4173/');
+
 
     // Success rate: 10 done, 5 failed, 5 stopped by the person → 10 / 15, not 10 / 20.
     const rate = page.getByRole('article', { name: 'Success Rate' });
@@ -181,6 +186,15 @@ createRoot(document.getElementById('root')).render(<MotionRoot><Dashboard user={
     const mobile = await page.locator('.db-kpi-card').evaluateAll((cards) => cards.map((card) => ({top:card.getBoundingClientRect().top, action:card.querySelector('.db-card-action')!.getBoundingClientRect().top})));
     assert.ok(Math.abs(mobile[0].action-mobile[1].action) < 2 && Math.abs(mobile[2].action-mobile[3].action) < 2, 'mobile card actions should align within each row');
     if (process.env.PORTAL_UI_SCREENSHOT_PATH) await page.screenshot({path:process.env.PORTAL_UI_SCREENSHOT_PATH.replace(/\.png$/, '-empty-mobile.png'),fullPage:true,animations:'disabled'});
+    await page.goto('http://localhost:4173/?with-projects');
+    const pullRequests = page.getByRole('region', { name: 'Recent pull requests' });
+    await pullRequests.getByText('Merged by autonomous delivery').waitFor();
+    assert.equal(await pullRequests.getByRole('link', { name: '#42 · feature' }).getAttribute('href'), '#/p/p1/reviews/code/review-1');
+    assert.equal(await pullRequests.getByRole('link', { name: 'Open PR #42 on GitHub' }).getAttribute('href'), 'https://github.com/example/project/pull/42');
+    assert.equal(await pullRequests.getByRole('link', { name: 'Merge commit aaaaaaaa' }).getAttribute('href'), `https://github.com/example/project/commit/${'a'.repeat(40)}`);
+    await settleLayout();
+    const panelBounds = await pullRequests.boundingBox();
+    assert.ok(panelBounds && panelBounds.x >= 0 && panelBounds.x + panelBounds.width <= 390, 'recent PR panel should fit the mobile Dashboard');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });

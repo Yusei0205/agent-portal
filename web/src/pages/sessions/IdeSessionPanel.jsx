@@ -470,6 +470,7 @@ function SettingsPanel({ workflow, projectId }) {
 
   const [goal, setGoal]         = useState(workflow?.goal ?? '');
   const [trustTools, setTrust]  = useState(workflow?.trust_tools ?? false);
+  const [autoMerge, setAutoMerge] = useState(workflow?.auto_merge ?? false);
   const [maxIter, setMaxIter]   = useState(workflow?.max_iterations ?? 10);
   const [busy, setBusy]         = useState(false);
   const [error, setError]       = useState(null);
@@ -479,6 +480,7 @@ function SettingsPanel({ workflow, projectId }) {
   useEffect(() => {
     setGoal(workflow?.goal ?? '');
     setTrust(workflow?.trust_tools ?? false);
+    setAutoMerge(workflow?.auto_merge ?? false);
     setMaxIter(workflow?.max_iterations ?? 10);
     setSaved(false);
     setError(null);
@@ -495,6 +497,7 @@ function SettingsPanel({ workflow, projectId }) {
       await api.patch(`/api/projects/${projectId}/workflows/${wid}`, {
         ...(goal !== (workflow.goal ?? '') ? { goal } : {}),
         trustTools,
+        ...(autoMerge !== Boolean(workflow.auto_merge) ? { autoMerge } : {}),
         maxIterations: Number(maxIter),
       });
       setSaved(true);
@@ -543,11 +546,15 @@ function SettingsPanel({ workflow, projectId }) {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <label className="choice"><input type="checkbox" checked={autoMerge} onChange={(event) => { setAutoMerge(event.target.checked); if (event.target.checked) setTrust(true); }} /><span>AI may review, fix, verify and merge this session’s PR. Allows delivery tools without approvals; requires completed review, passing GitHub checks and an unchanged reviewed commit. Up to 3 fix attempts.</span></label>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <input
           type="checkbox"
           id="sess-trust"
           checked={trustTools}
-          onChange={(e) => setTrust(e.target.checked)}
+          onChange={(e) => { setTrust(e.target.checked); if (!e.target.checked) setAutoMerge(false); }}
         />
         <label htmlFor="sess-trust" style={{ fontSize: '0.82rem' }}>
           Trust tools (auto-approve all tool calls)

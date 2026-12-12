@@ -64,7 +64,16 @@ test('conversation source and sandbox artifact links open in the portal instead 
     await page.route('http://portal.test/**', async route => {
       const url = route.request().url();
       if (url.endsWith('/fixture.js')) await route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles.find(f => f.path.endsWith('.js'))!.text });
-      else if (url.includes('/api/runs/run/events')) await route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ type: 'event', event: { id: 1, type: 'assistant-text', run_id: 'run', payload: { text: '[API finding](/server/feedback.ts:376) and [Download report](sandbox:/mnt/data/report.pdf)' }, created_at: '2026-11-08T01:00:00Z' } }) + '\n\n' });
+      else if (url.includes('/api/runs/run/events')) {
+        const events = [
+          { type: 'assistant-text', payload: { text: '[API finding](/server/feedback.ts:376) and [Download report](sandbox:/mnt/data/report.pdf)' } },
+          { type: 'tool-start', payload: { toolName: 'Bash', toolCallId: 'interrupted' } },
+          { type: 'assistant-text', payload: { text: 'Last recorded activity' } },
+          { type: 'tool-start', payload: { toolName: 'Read', toolCallId: 'finished' } },
+          { type: 'tool-end', payload: { toolName: 'Read', toolCallId: 'finished', status: 'done' } },
+        ];
+        await route.fulfill({ contentType: 'text/event-stream', body: events.map((event, index) => 'data: ' + JSON.stringify({ type: 'event', event: { ...event, id: index + 1, run_id: 'run', created_at: '2026-11-08T01:00:00Z' } }) + '\n\n').join('') });
+      }
       else if (url.includes('/api/')) await route.fulfill({ json: { events: [], nextCursor: null } });
       else await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body><div id="root"></div><script src="/fixture.js"></script></body></html>' });
     });
@@ -73,6 +82,10 @@ test('conversation source and sandbox artifact links open in the portal instead 
     assert.deepEqual(await page.evaluate(() => (window as any).openedFile), { path: 'server/feedback.ts', line: 376 });
     assert.equal(page.url(), 'http://portal.test/');
     await page.locator('button[data-output-file-id="report"]').waitFor();
+    await page.locator('[aria-label="Tool: Read"]').waitFor();
+    assert.equal(await page.getByText('Working…', { exact: false }).count(), 0);
+    assert.equal(await page.getByLabel('No result recorded', { exact: true }).count(), 1);
+    assert.equal(await page.locator('.live-connection-status').innerText(), 'Paused');
     assert.equal(await page.locator('a[href*="feedback.ts"], a[href^="sandbox:"]').count(), 0);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

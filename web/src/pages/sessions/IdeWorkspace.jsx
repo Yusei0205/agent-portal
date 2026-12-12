@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStopShortcut } from '../../lib/useStopShortcut.js';
 import { addToHistory, idleHistory, stepHistory } from '../../lib/messageHistory.js';
-import { parseMemoryNote, appendMemoryNote, parseShellCommand } from '../../lib/session-status.js';
+import { parseMemoryNote, appendMemoryNote, parseShellCommand, sessionStatus } from '../../lib/session-status.js';
 import {
   findMention, splitMentionPath, filterEntries, applyMention, searchHistory, backslashNewline, clearToLineStart,
 } from '../../lib/composerKeys.js';
@@ -32,6 +32,7 @@ import { IdeHeader } from './IdeHeader.jsx';
 import { IdeExplorer } from './IdeExplorer.jsx';
 import { IdeEditor } from './IdeEditor.jsx';
 import { DiffView, IdeSourceControl } from './IdeSourceControl.jsx';
+import { SessionDelivery } from './SessionDelivery.jsx';
 import { SessionCommandBar, SessionReviewOverview } from './SessionCommandBar.jsx';
 import { SessionExecution } from './SessionExecution.jsx';
 import { IdeTerminal } from './IdeTerminal.jsx';
@@ -1549,7 +1550,7 @@ export function IdeWorkspace({ id, project }) {
     );
   }
 
-  const workflow      = data?.workflow ?? null;
+  const workflow      = data?.workflow ? { ...data.workflow, status: sessionStatus(data.workflow) } : null;
   const latestRun     = data?.latestRun ?? null;
   const latestRunId   = latestRun?.id ?? null;
   const displayTitle  = title ?? workflow?.title ?? '';
@@ -1580,6 +1581,9 @@ export function IdeWorkspace({ id, project }) {
         onFiles={() => { setFocusMode(false); setSidebarPanel('explorer'); }}
         onTerminal={() => { setFocusMode(false); setTerminalOpen((value) => focusMode ? true : !value); }} terminalOpen={terminalOpen}
         onOpenFile={openWorkspaceFile} onOutputs={() => { setFocusMode(false); setSidebarPanel('outputs'); }} onPreview={setPreviewOutputFile} />
+      {workflow?.id && !['review', 'automation'].includes(workflow.kind) && (gitStatus?.repos?.length > 0 || workflow.auto_merge || workflow.branch) && (
+        <SessionDelivery key={workflow.id} workflow={workflow} projectId={project.id} onPolicyChanged={load} />
+      )}
       <div className={`ide-body ide-body--${panelSide}`}>
         {/* Activity bar */}
         <nav className="ide-activity-bar" aria-label="Activity bar">

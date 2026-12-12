@@ -17,6 +17,7 @@ import { cleanupOrphanedAttachments } from './ai-attachments.ts';
 import { cleanupSessions } from './auth.ts';
 import { runDueTriggers } from './loop-triggers.ts';
 import { runDueSchedules } from './api-sim/api-schedule.ts';
+import { processPendingSessionMerges } from './session-delivery.ts';
 
 export const SCHEDULED_EVENT_PATH = '/internal/events';
 
@@ -24,7 +25,7 @@ export const JOBS = {
   'idle-stop': async (): Promise<void> => { await checkIdleSessions(); },
   'attachment-cleanup': async (): Promise<void> => { await cleanupOrphanedAttachments(); },
   'session-cleanup': async (): Promise<void> => { cleanupSessions(); },
-  'loop-triggers': async (): Promise<void> => { await runDueTriggers(); },
+  'loop-triggers': async (): Promise<void> => { await runDueTriggers(); await processPendingSessionMerges(); },
   'api-test-runs': async (): Promise<void> => { await runDueSchedules(); },
 } as const;
 

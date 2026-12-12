@@ -22,7 +22,7 @@ export function SessionCommandBar({ mode, onMode, focus, onFocus, onDecision, wo
   const needsDecision = telemetry?.pendingApproval && ['running', 'blocked'].includes(workflow?.status);
   const repo = git?.repos?.[0];
   const changed = git ? (git.repos || []).reduce((count, item) => count + (item.files?.length || 0), 0) : null;
-  const activity = needsDecision ? 'Approval required · respond in the conversation' : workflow?.status === 'blocked' ? 'Needs your decision' : active ? `${active.name} · ${active.file || active.preview || 'Working'}` : running ? task?.text || 'Agent is working' : workflow?.status === 'done' ? 'Session completed' : workflow?.status === 'failed' ? 'Session needs attention' : workflow?.status === 'paused' ? 'Session paused · send a message to continue' : 'Ready for your next instruction';
+  const activity = needsDecision ? 'Approval required · respond in the conversation' : workflow?.status === 'blocked' ? 'Needs your decision' : active ? `${active.name} · ${active.file || active.preview || 'Working'}` : running ? task?.text || 'Agent is working' : workflow?.status === 'done' ? 'Session completed' : workflow?.status === 'failed' ? 'Session needs attention' : workflow?.status === 'stopped' ? 'Session stopped · send a message to continue' : workflow?.status === 'paused' ? 'Session paused · send a message to continue' : 'Ready for your next instruction';
   return <div className="session-command-deck">
     <div className="session-command-row">
       <button type="button" className="session-repo-chip" onClick={onFiles} title={repo ? `${repo.name} · ${repo.branch || 'branch unavailable'}` : gitError || 'Open workspace files'}>
@@ -69,6 +69,7 @@ export function SessionReviewOverview({ summary, git, gitError, outputs, project
     </div>
     <p className="session-verification-note">{checks.length ? `${checks.filter((call) => call.status === 'done').length} check commands completed · ${checks.filter((call) => call.status === 'failed').length} failed · ${checks.filter((call) => call.status === 'running').length} without a recorded result. Inspect the logs before approving.` : 'Verification has not been reported in the loaded activity.'}</p>
     {gitError && <p className="error-note">{gitError}</p>}
+    {git?.repos?.some((repo) => repo.base) && <p className="session-verification-note">Includes committed and uncommitted changes against the recorded comparison commit: {git.repos.filter((repo) => repo.base).map((repo) => `${repo.name} · ${repo.base.slice(0, 12)}`).join(', ')}.</p>}
     <div className="session-review-actions"><button type="button" className="btn btn-sm btn-primary" onClick={onBrowse}>Browse changed files</button><a className="btn btn-sm" href={href(projectId, 'reviews', 'code')}>Project reviews</a></div>
   </section>;
 }

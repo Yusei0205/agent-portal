@@ -8,12 +8,19 @@ describe('session status', () => {
     assert.deepEqual(sessionStatusPill({ status: 'running' }), { label: 'Running', tone: 'live' });
     assert.deepEqual(sessionStatusPill({ status: 'done' }), { label: 'Completed', tone: 'ok' });
     assert.deepEqual(sessionStatusPill({ status: 'failed' }), { label: 'Failed', tone: 'bad' });
+    assert.deepEqual(sessionStatusPill({ status: 'paused', stop_reason: 'idle' }), { label: 'Stopped', tone: 'idle' });
+    assert.deepEqual(sessionStatusPill({ status: 'paused', stop_reason: 'interrupted' }), { label: 'Stopped', tone: 'idle' });
+    assert.deepEqual(sessionStatusPill({ status: 'paused', stop_reason: 'awaiting_message' }), { label: 'Paused', tone: 'idle' });
     assert.equal(sessionStatusPill({ status: 'weird' }), null);
     assert.equal(sessionStatusPill(null), null);
   });
   it('counts running (including starting) and failed sessions', () => {
     assert.deepEqual(statusCounts([{ status: 'running' }, { status: 'pending' }, { status: 'failed' }, { status: 'done' }]), { running: 2, failed: 1 });
     assert.deepEqual(statusCounts(undefined), { running: 0, failed: 0 });
+  });
+  it('a pending session without a run is Ready, not Starting or Running', () => {
+    assert.deepEqual(sessionStatusPill({ status: 'pending', lastRunStatus: null }), { label: 'Ready', tone: 'idle' });
+    assert.deepEqual(statusCounts([{ status: 'pending', execution_status: 'ready' }, { status: 'pending', lastRunStatus: 'pending' }]), { running: 1, failed: 0 });
   });
 });
 

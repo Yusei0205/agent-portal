@@ -862,6 +862,9 @@
 .db-journey-evidence { grid-area: evidence; }
 .db-journey-priority { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 6%, var(--panel)); }
 .db-journey-grid ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.db-recent-prs { min-width: 0; padding: 14px; }
+.db-recent-prs ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.db-controls select { min-width: 0; max-width: 100%; }
 .db-journey-grid header, .db-journey-readiness li, .db-journey-pr {
   display: flex;
   flex-wrap: wrap;

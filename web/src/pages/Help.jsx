@@ -6,6 +6,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.jsx';
 import { PageHeader } from '../components/PageHeader.jsx';
+import { PortalTutorial } from '../components/PortalTutorial.jsx';
 import { navigate } from '../lib/router.js';
 import { showSetupChecklistAgain } from '../components/SetupChecklist.jsx';
 
@@ -47,6 +48,14 @@ function TopicSection({ section }) {
             </div>
           ))}
         </dl>
+      )}
+      {section.topics?.length > 0 && (
+        <nav className="help-related" aria-label={`${section.heading} detailed instructions`}>
+          {section.topics.map((id) => {
+            const topic = HELP_TOPICS.find((t) => t.id === id);
+            return topic ? <a key={id} href={`#/help/${id}`}>{topic.title}<Icon name="chevron-right" size={14} /></a> : null;
+          })}
+        </nav>
       )}
     </section>
   );
@@ -95,6 +104,11 @@ export function Help({ route, projectId = '' }) {
   const searchRef = useRef(null);
   const topics = useMemo(() => searchHelp(query), [query]);
   const target = route?.rest?.[0] || '';
+  const tutorialMode = !query.trim() && (!target || target === 'portal-tutorial');
+  const selectedTopic = !query.trim() && HELP_TOPICS.find((t) => t.id === target);
+
+  // A lesson link must reveal its destination even if search hid that topic.
+  useEffect(() => { setQuery(''); }, [target]);
 
   // Scroll to the topic named in the URL.
   useEffect(() => {
@@ -111,8 +125,13 @@ export function Help({ route, projectId = '' }) {
     <div className="page help-page">
       <PageHeader
         title="Help"
-        description="A guide to everything you can do in the portal: what each page is for and how to use it."
+        description="Explore the portal with short, clickable lessons. Search whenever you need more detail."
       >
+        <a className="btn btn-sm btn-primary" href="#/help/portal-tutorial" onClick={() => setQuery('')}>
+          <Icon name="graduation" size={14} />
+          Start the portal tutorial
+        </a>
+        <a className="btn btn-sm btn-outline" href="#/help/reference" onClick={() => setQuery('')}>Feature guide</a>
         <a className="btn btn-sm btn-outline" href="#/architecture">
           <Icon name="layout-dashboard" size={14} />
           Architecture
@@ -134,7 +153,7 @@ export function Help({ route, projectId = '' }) {
         </div>
       </PageHeader>
 
-      <div className="help-layout">
+      {tutorialMode ? <PortalTutorial projectId={projectId} /> : <div className="help-layout">
         <nav className="help-toc" aria-label="Help topics">
           {groups.map((g) => (
             <div key={g.id} className="help-toc-group">
@@ -171,16 +190,20 @@ export function Help({ route, projectId = '' }) {
                 </button>
               </div>
             </div>
-          ) : (
+          ) : selectedTopic ? <Topic topic={selectedTopic} projectId={projectId} /> : (
             groups.map((g) => (
               <section key={g.id} className="help-group" aria-label={g.label}>
                 <h2 className="help-group-label">{g.label}</h2>
-                {g.topics.map((t) => <Topic key={t.id} topic={t} projectId={projectId} />)}
+                {g.topics.map((t) => (
+                  <a key={t.id} className="panel help-topic-card" href={`#/help/${t.id}`} onClick={() => setQuery('')}>
+                    <Icon name={t.icon} size={20} /><div><h3>{t.title}</h3><p className="muted">{t.summary}</p></div><Icon name="chevron-right" size={18} />
+                  </a>
+                ))}
               </section>
             ))
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

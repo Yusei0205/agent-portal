@@ -48,14 +48,65 @@ function githubRepoUrl(repo) {
   return match ? `https://github.com/${encodeURIComponent(match[1])}/${encodeURIComponent(match[2].replace(/\.git$/i, ''))}` : null;
 }
 
+function mergeLabel(review) {
+  if (!review.merged_at) return reviewStatus[review.status] || review.status;
+  return ({ mcp: 'Merged via agent tool', agent: 'Merged by autonomous delivery', external: 'Merged outside the portal', portal: 'Merged in portal', api: 'Merged via API' }[review.merge_source] || 'Merged');
+}
+
+export function RecentPullRequests({ projects, refreshKey }) {
+  const projectKey = JSON.stringify(projects.map(({ id, name }) => ({ id, name })));
+  const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    let current = true;
+    const load = async (project) => {
+      const base = `/api/projects/${encodeURIComponent(project.id)}`;
+      const { reviews } = await api.get(`${base}/reviews?type=pr&view=pull-requests&limit=6`);
+      if (!reviews.length) return [];
+      const { repos } = await api.get(`${base}/repos`).catch(() => ({ repos: [] }));
+      return reviews.map((review) => ({ project, review, repo: repos.find((repo) => repo.id === review.repo_id) }));
+    };
+    Promise.allSettled(JSON.parse(projectKey).map(load)).then((responses) => {
+      if (!current) return;
+      const rows = responses.flatMap((response) => response.status === 'fulfilled' ? response.value : [])
+        .sort((a, b) => String(b.review.merged_at || b.review.created_at).localeCompare(String(a.review.merged_at || a.review.created_at)))
+        .slice(0, 6);
+      setResult({ projectKey, rows, incomplete: responses.some((response) => response.status === 'rejected') });
+    });
+    return () => { current = false; };
+  }, [projectKey, refreshKey]);
+
+  const visible = result?.projectKey === projectKey ? result : null;
+  return (
+    <section className="panel db-journey db-recent-prs" aria-labelledby="recent-pull-requests">
+      <h2 id="recent-pull-requests">Recent pull requests</h2>
+      {!visible && <p className="muted" role="status">Loading pull requests…</p>}
+      {visible?.incomplete && <p className="muted" role="status">Pull requests are unavailable for some projects.</p>}
+      {visible && !visible.incomplete && !visible.rows.length && <p className="muted">PRs appear here when a portal review is started.</p>}
+      {visible?.rows.length > 0 && <ul>{visible.rows.map(({ project, review, repo }) => {
+        const base = githubRepoUrl(repo);
+        return <li className="db-journey-pr" key={`${project.id}:${review.id}`}>
+          <div>
+            <a href={href(project.id, 'reviews', 'code', review.id)}><strong>#{review.pr_number} · {review.head_ref}</strong></a>
+            <p className="muted">{project.name} · {review.repo_name || 'Repository'}</p>
+          </div>
+          <div>
+            <span className={`badge ${review.merged_at ? 'badge-ok' : 'badge-neutral'}`}>{mergeLabel(review)}</span>
+            {base && <p><a href={`${base}/pull/${review.pr_number}`}>Open PR #{review.pr_number} on GitHub</a></p>}
+            {base && review.merge_commit_sha && <p><a href={`${base}/commit/${encodeURIComponent(review.merge_commit_sha)}`}>Merge commit {review.merge_commit_sha.slice(0, 8)}</a></p>}
+          </div>
+        </li>;
+      })}</ul>}
+    </section>
+  );
+}
+
 function PullRequest({ review, repo, pipelineRuns, projectId }) {
   const base = githubRepoUrl(repo);
   const reviewedCommit = review.source_sha || (!review.merged_at ? review.head_commit_sha : null);
   const checks = pipelineRuns.filter((run) => reviewedCommit && run.head_sha === reviewedCommit
     && run.branch === review.head_ref);
-  const merge = review.merged_at
-    ? ({ mcp: 'Merged via agent tool', portal: 'Merged in portal', api: 'Merged via API' }[review.merge_source] || 'Merged · source unknown')
-    : 'Merge not recorded';
+  const merge = review.merged_at ? mergeLabel(review) : 'Merge not recorded';
   return (
     <li className="db-journey-pr">
       <div>
@@ -76,7 +127,7 @@ function PullRequest({ review, repo, pipelineRuns, projectId }) {
         <p className="muted">{checks.length
           ? checks.map((run) => `${run.workflow_name} · ${run.status.replaceAll('_', ' ')}`).join(' / ')
           : 'No pipeline results for reviewed commit'}</p>
-        {base && <a href={`${base}/pull/${review.pr_number}/checks`}>GitHub checks</a>}
+        {base && <p><a href={`${base}/pull/${review.pr_number}`}>Open PR #{review.pr_number} on GitHub</a> · <a href={`${base}/pull/${review.pr_number}/checks`}>GitHub checks</a></p>}
       </div>
     </li>
   );

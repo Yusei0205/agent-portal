@@ -33,6 +33,7 @@ import { requestRepoPrep, getRepoPrep } from '../agent/repo-prep.ts';
 import { cavemanMode, ponytailMode, setCavemanMode, setPonytailMode } from '../agent/caveman-guidance.ts';
 import { planMode, setPlanMode } from '../agent/plan-guidance.ts';
 import { resolveApproval } from '../agent/approvals.ts';
+import { sessionAutoMerge, setSessionAutoMerge } from '../session-delivery-settings.ts';
 import { inputFingerprint, emitRunEvent } from '../agent/runner.ts';
 import { appendAudit } from '../audit.ts';
 import { createChildSession, checkDelegationLimits, getDelegationSettings, stopAndDeleteChildren } from '../delegation.ts';
@@ -76,6 +77,8 @@ function workflowView(w: Row | WorkflowRecord) {
     goal: w.goal,
     initial_goal: w.initial_goal ?? w.goal,
     status: w.status,
+    execution_status: w.status === 'pending' && (w as Row).lastRunStatus !== undefined && !['pending', 'running'].includes(String((w as Row).lastRunStatus)) ? 'ready' : w.status,
+    auto_merge: sessionAutoMerge(String(w.id)),
     stop_reason: (w.stop_reason as string | undefined) ?? '',
     engine: w.engine,
     trust_tools: Boolean((w as Row).trust_tools),
@@ -180,6 +183,8 @@ function runView(r: Row | import('../repositories/sessions.ts').RunRecord) {
     id: r.id,
     workflow_id: r.workflow_id,
     status: r.status,
+    error: r.error ?? null,
+    stop_reason: r.stop_reason ?? null,
     started_at: r.started_at ?? null,
     finished_at: r.finished_at ?? null,
     cost_usd: r.cost_usd ?? 0,
@@ -336,7 +341,9 @@ export function registerWorkflowRoutes(): void {
       search: search || undefined,
     });
 
-    sendJson(res, 200, { workflows: result.workflows.map(workflowView), total: result.total, cursor: result.cursor ?? null });
+    const views = await Promise.all(result.workflows.map(async (w) =>
+      workflowView(w.status === 'pending' ? await enrichWorkflowRow(w) : w)));
+    sendJson(res, 200, { workflows: views, total: result.total, cursor: result.cursor ?? null });
   });
 
   // POST /api/projects/:id/workflows
@@ -473,6 +480,9 @@ export function registerWorkflowRoutes(): void {
     const id = generateId();
     const ts = now();
 
+    if (body.autoMerge !== undefined && typeof body.autoMerge !== 'boolean') { sendJson(res, 400, { error: 'autoMerge must be true or false' }); return; }
+    if (body.autoMerge === true && req.authViaToken) { sendJson(res, 403, { error: 'Enable autonomous delivery from a signed-in browser.' }); return; }
+
     const repo = getSessionsRepository();
     const wfRecord = await repo.createWorkflow({
       id,
@@ -498,6 +508,11 @@ export function registerWorkflowRoutes(): void {
     });
 
     // A loop session goes from run to run by itself until a stop rule says to stop (see workflows/loop.ts).
+    if (body.autoMerge === true) {
+      await setSessionAutoMerge(id, true);
+      await repo.updateWorkflow(id, { trust_tools: 1 });
+      wfRecord.trust_tools = 1;
+    }
     if (loopState) {
       await repo.updateWorkflow(id, { loop_state: loopState, updated_at: ts });
       wfRecord.loop_state = loopState;
@@ -1161,14 +1176,21 @@ ${answer}`,
     const hasMaxIter     = body.maxIterations !== undefined;
     const hasRepoIds     = body.repoIds !== undefined;
     const hasIntegrationIds = body.integrationIds !== undefined;
+    const hasAutoMerge = body.autoMerge !== undefined;
 
-    if (!hasTitle && !hasGoal && !hasTrustTools && !hasMaxIter && !hasRepoIds && !hasIntegrationIds) {
+    if (!hasTitle && !hasGoal && !hasTrustTools && !hasMaxIter && !hasRepoIds && !hasIntegrationIds && !hasAutoMerge) {
       sendJson(res, 400, { error: 'Provide at least one of: title, goal, trustTools, maxIterations, repoIds, integrationIds' });
       return;
     }
 
     const patch: Partial<WorkflowRecord> = {};
     let title: string | undefined;
+
+    if (hasAutoMerge) {
+      if (typeof body.autoMerge !== 'boolean') { sendJson(res, 400, { error: 'autoMerge must be true or false' }); return; }
+      if (req.authViaToken || String(w.created_by) !== req.user!.id) { sendJson(res, 403, { error: 'Only this session’s creator can change autonomous delivery from a signed-in browser.' }); return; }
+      if (body.autoMerge) patch.trust_tools = 1;
+    }
 
     if (hasTitle) {
       title = str(body.title as string, 'title', { max: 200, optional: true }).trim();
@@ -1224,6 +1246,8 @@ ${answer}`,
     patch.updated_at = ts;
 
     await repo.updateWorkflow(w.id, patch);
+    if (hasAutoMerge) await setSessionAutoMerge(w.id, body.autoMerge as boolean);
+    if (hasAutoMerge && body.autoMerge === true) void import('../session-delivery.ts').then((m) => m.sessionDeliveryRunEnded(w.id)).catch((error) => console.error('[session-delivery]', error));
 
     if (hasGoal && patch.goal !== w.goal) {
       // Keep an explicit instruction in the pending transcript as well: a resumed

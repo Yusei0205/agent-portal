@@ -29,7 +29,7 @@ import { MissionControl } from '../components/MissionControl.jsx';
 import { usePageState } from '../lib/page-context.js';
 import { useActiveTemplate } from '../lib/theme.js';
 import { AttentionPanel, RunsTrendPanel } from '../components/DashboardInsights.jsx';
-import { ProjectJourney } from '../components/ProjectJourney.jsx';
+import { ProjectJourney, RecentPullRequests } from '../components/ProjectJourney.jsx';
 import { formatRelative, formatUsage } from '../lib/util.js';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 
@@ -942,6 +942,14 @@ export function Dashboard({ user, projects }) {
     return () => { dashboardRequest.current++; agentRequest.current++; };
   }, [load]);
 
+  // Poll as a fallback when a session transition does not reach the global SSE.
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) load(); };
+    const interval = setInterval(refresh, 10000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', refresh); };
+  }, [load]);
+
   // SSE debounced live-reload
   useEffect(() => {
     const unsub = subscribeGlobal((event) => {
@@ -1119,8 +1127,10 @@ export function Dashboard({ user, projects }) {
 
       {journeyProject ? (
         <ProjectJourney key={journeyProject.id} projectId={journeyProject.id} projectName={journeyProject.name} refreshKey={data?.generatedAt} />
+      ) : projects?.length ? (
+        <RecentPullRequests projects={projects} refreshKey={data?.generatedAt} />
       ) : (
-        <p className="muted">{projects?.length ? 'Select a project above to see setup, decisions, pull requests and evidence.' : 'Create a project to track setup, pull requests and evidence.'}</p>
+        <p className="muted">Create a project to track setup, pull requests and evidence.</p>
       )}
 
       {/* ── KPI cards ── */}
@@ -1133,7 +1143,7 @@ export function Dashboard({ user, projects }) {
       {/* Live work leads the overview; metrics remain available immediately below. */}
       <div className="db-main-grid">
         {loading && !data ? <><div className="panel db-active"><div className="skeleton" style={{ height: 280 }} /></div><div className="panel db-network"><div className="skeleton" style={{ height: 280 }} /></div></> : <>
-          <MissionControl activeSession={activeSession} recentSessions={recentSessions} projectId={projectFilter} animated={animated} />
+          <MissionControl activeSession={activeSession} activeSessions={data?.activeSessions} recentSessions={recentSessions} projectId={projectFilter} animated={animated} />
           {data && <RunsTrendPanel daily={data.daily} period={period} onPeriodChange={setPeriod} />}
         </>}
       </div>

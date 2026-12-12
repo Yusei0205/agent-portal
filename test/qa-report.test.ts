@@ -63,10 +63,15 @@ describe('qa report', () => {
     const clean = await runQa({ outDir, log: quiet, git: cleanGit, run: async () => ({ code: 0, output: '# pass 5\n# fail 0', durationMs: 1200 }) });
     assert.equal(clean.verdict, 'PASS');
     const report = fs.readFileSync(path.join(outDir, 'report.md'), 'utf8');
-    assert.match(report, /\*\*PASS\. No issues\.\*\* 3 of 3 steps passed\. This mode does not list skipped tests; `npm run qa:full` does\./);
+    assert.match(report, /\*\*PASS\. No issues\.\*\* 4 of 4 steps passed\. This mode does not list skipped tests; `npm run qa:full` does\./);
     assert.doesNotMatch(report, /## Issues|## Not verified/);
 
-    const gaps = await runQa({ outDir, log: quiet, git: cleanGit, run: async () => ({ code: 0, output: TAP.replace('not ok 1 - adds', 'ok 1 - adds'), durationMs: 5 }) });
+    const gaps = await runQa({
+      outDir, log: quiet, git: cleanGit,
+      run: async (step: { id: string }) => ({
+        code: 0, output: step.id === 'runner-builds' ? '' : TAP.replace('not ok 1 - adds', 'ok 1 - adds'), durationMs: 5,
+      }),
+    });
     assert.equal(gaps.verdict, 'PASS WITH GAPS');
     const md = fs.readFileSync(path.join(outDir, 'report.md'), 'utf8');
     assert.match(md, /3 tests were skipped/);
@@ -154,7 +159,7 @@ describe('qa report', () => {
 
 describe('qa-tester agent', () => {
   it('cannot edit files with its own tools and runs the verify-portal skill', () => {
-    const claude = fs.readFileSync('.claude/agents/qa-tester.md', 'utf8');
+    const claude = fs.readFileSync('.claude/agents/qa-tester.md', 'utf8').replace(/\r\n/g, '\n');
     assert.match(claude, /^tools: Bash, Read, Grep$/m);
     assert.match(claude, /skills:\n {2}- verify-portal/);
     const kiro = JSON.parse(fs.readFileSync('.kiro/agents/qa-tester.json', 'utf8'));

@@ -45,16 +45,24 @@ export interface RunLogEntry {
  * findings from it.
  */
 async function collectAssistantText(runId: string): Promise<string> {
-  const events = (await getSessionsRepository().listRunEvents(runId, 20000))
-    .filter((e) => e.type === 'assistant-text') as unknown as Row[];
+  const events = (await getSessionsRepository().listRunEvents(runId, 20000)) as unknown as Row[];
   const parts: string[] = [];
+  let streamed = '';
+  const flush = () => { if (streamed.trim()) parts.push(streamed); streamed = ''; };
   for (const ev of events) {
+    if (ev.type !== 'assistant-text') {
+      if (ev.type === 'tool-start') flush();
+      continue;
+    }
     try {
       const payload = JSON.parse(String(ev.payload ?? '{}')) as Record<string, unknown>;
-      const text = String(payload.text ?? '').trim();
-      if (text) parts.push(text);
+      const text = String(payload.text ?? '');
+      // A delta can split a JSON key or contain only whitespace. Preserve it verbatim.
+      if (payload.stream === true) streamed += text;
+      else { flush(); if (text.trim()) parts.push(text); }
     } catch { /* skip malformed events */ }
   }
+  flush();
   return parts.join('\n\n');
 }
 

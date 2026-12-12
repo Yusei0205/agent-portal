@@ -9,10 +9,12 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:runners": "npm run build --prefix agent-runner && npm run build --prefix kiro-runner",
     "build:web": "node scripts/build.mjs --web-only",
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning dist/server.mjs",
     "dev": "node scripts/build.mjs --web-only && node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --import tsx server/index.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build:runners",
     "test": "node --disable-warning=ExperimentalWarning --import tsx --test --test-timeout=300000 --test-concurrency=4 test/*.test.ts",
     "test:file": "node --disable-warning=ExperimentalWarning --import tsx --test --test-timeout=300000",
     "test:engine": "node --disable-warning=ExperimentalWarning --import tsx --test --test-timeout=600000 test/engine/*.test.ts",

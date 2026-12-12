@@ -28,6 +28,7 @@ export interface Workspace {
   default_agent: string;
   default_model: string;
   default_trust_tools: number;
+  default_auto_merge: number;
 }
 
 // ── Validation constants ───────────────────────────────────────────────────────
@@ -45,6 +46,17 @@ async function requireProjectAccess(req: PortalRequest, res: PortalResponse, pro
   const member = await getMemberRow(projectId, req.user.id);
   if (!member) { sendJson(res, 404, { error: 'Project not found' }); return false; }
   return true;
+}
+
+async function canSetDeliveryDefault(req: PortalRequest, res: PortalResponse, value: unknown): Promise<boolean> {
+  if (value === undefined) return true;
+  if (typeof value !== 'boolean') {
+    sendJson(res, 400, { error: 'defaultAutoMerge must be true or false' });
+    return false;
+  }
+  if (!req.authViaToken && (req.user?.is_admin || ['owner', 'editor'].includes(String((await getMemberRow(req.params.id, req.user!.id))?.access)))) return true;
+  sendJson(res, 403, { error: 'A signed-in project editor is required to change autonomous delivery.' });
+  return false;
 }
 
 function parseWorkspace(w: WorkspaceRecord) {
@@ -91,7 +103,8 @@ export function registerWorkspaceRoutes(): void {
       return;
     }
     const defaultModel: string = rawDefaultModel;
-    const defaultTrustTools = body.defaultTrustTools ? 1 : 0;
+    if (body.defaultAutoMerge !== false && !await canSetDeliveryDefault(req, res, body.defaultAutoMerge)) return;
+    const defaultTrustTools = body.defaultTrustTools || body.defaultAutoMerge ? 1 : 0;
 
     const id = generateId();
     const ts = now();
@@ -100,6 +113,7 @@ export function registerWorkspaceRoutes(): void {
       id, project_id: req.params.id, name, repo_ids: JSON.stringify(repoIds),
       default_engine: defaultEngine, default_agent: defaultAgent, default_model: defaultModel,
       default_trust_tools: defaultTrustTools,
+      default_auto_merge: body.defaultAutoMerge === true ? 1 : 0,
       created_at: ts,
     });
 
@@ -144,6 +158,13 @@ export function registerWorkspaceRoutes(): void {
     }
 
     if (body.defaultTrustTools !== undefined) patch.default_trust_tools = body.defaultTrustTools ? 1 : 0;
+
+    const merge = body.defaultAutoMerge ?? Boolean(existing.default_auto_merge);
+    if (body.defaultAutoMerge !== undefined) {
+      if (body.defaultAutoMerge !== Boolean(existing.default_auto_merge) && !await canSetDeliveryDefault(req, res, body.defaultAutoMerge)) return;
+      patch.default_auto_merge = merge ? 1 : 0;
+    }
+    if (merge && (body.defaultAutoMerge !== undefined || patch.default_trust_tools !== undefined)) patch.default_trust_tools = 1;
 
     if (Object.keys(patch).length === 0) {
       sendJson(res, 400, { error: 'Nothing to update' });

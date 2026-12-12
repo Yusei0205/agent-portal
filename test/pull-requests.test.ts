@@ -5,6 +5,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createPullRequest, PullRequestError, _setPullRequestClients, type CodeCommitLike,
+  findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest,
 } from '../server/pull-requests.ts';
 import type { Repository } from '../server/repos.ts';
 
@@ -17,7 +18,7 @@ function repo(over: Partial<Repository> = {}): Repository {
 const ccRepo = () => repo({ url: 'https://git-codecommit.ap-southeast-1.amazonaws.com/v1/repos/shop-cc', provider: 'codecommit', name: 'shop-cc' });
 
 interface Call { url: string; method: string; body: any; auth: string | null }
-function fakeFetch(replies: Array<{ status: number; json?: unknown; text?: string }>, calls: Call[]): typeof fetch {
+function fakeFetch(replies: Array<{ status: number; json?: unknown; text?: string }>, calls: Call[] = []): typeof fetch {
   let i = 0;
   return (async (url: any, init: any) => {
     calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null, auth: init?.headers?.Authorization ?? null });
@@ -50,6 +51,47 @@ function fakeCc(handler: (name: string, input: any) => unknown, sent: Array<{ na
 }
 
 afterEach(() => _setPullRequestClients());
+
+describe('autonomous delivery host checks', () => {
+  const sha = 'a'.repeat(40);
+  const pr = { state: 'open', draft: false, head: { sha }, mergeable: true, mergeable_state: 'clean' };
+  const checks = { total_count: 1, check_runs: [{ id: 1, name: 'test', app: { id: 1 }, status: 'completed', conclusion: 'success' }] };
+  const status = { total_count: 0, state: 'pending', statuses: [] };
+  it('requires completed CI and a clean mergeable PR on the reviewed commit', async () => {
+    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: pr }, { status: 200, json: checks }, { status: 200, json: status }]) });
+    assert.equal((await sessionMergeReadiness(repo(), 42, sha)).state, 'ready');
+  });
+  it('refuses a changed PR head before attempting a merge', async () => {
+    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: { ...pr, head: { sha: 'b'.repeat(40) } } }]) });
+    assert.equal((await sessionMergeReadiness(repo(), 42, sha)).state, 'stale');
+  });
+  it('does not treat absent, running or failing CI as passing', async () => {
+    for (const [value, expected] of [
+      [{ total_count: 0, check_runs: [] }, 'waiting'],
+      [{ total_count: 1, check_runs: [{ name: 'test', status: 'in_progress' }] }, 'waiting'],
+      [{ total_count: 1, check_runs: [{ name: 'test', status: 'completed', conclusion: 'failure' }] }, 'failed'],
+    ] as const) {
+      _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: pr }, { status: 200, json: value }, { status: 200, json: status }]) });
+      assert.equal((await sessionMergeReadiness(repo(), 42, sha)).state, expected);
+    }
+  });
+  it('respects host branch protection and required approvals', async () => {
+    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: { ...pr, mergeable_state: 'blocked' } }, { status: 200, json: checks }, { status: 200, json: status }]) });
+    assert.equal((await sessionMergeReadiness(repo(), 42, sha)).state, 'waiting');
+  });
+  it('pins the reviewed SHA in the merge request and requires a confirmed merge', async () => {
+    const calls: Call[] = [];
+    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: { merged: true, sha: 'c'.repeat(40) } }], calls) });
+    assert.equal(await mergeSessionPullRequest(repo(), 42, sha), 'c'.repeat(40));
+    assert.deepEqual(calls[0].body, { sha, merge_method: 'squash' });
+  });
+  it('discovers merged PRs from authoritative branch/repository metadata', async () => {
+    const identity = { ref: 'feature/task', sha, repo: { full_name: 'acme/shop' } };
+    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: [{ number: 42, html_url: 'https://github.com/acme/shop/pull/42', title: 'Task', state: 'closed', merged_at: '2026-12-11T07:00:00Z', merge_commit_sha: 'c'.repeat(40), head: identity, base: { ...identity, ref: 'main' } }] }]) });
+    const found = await findPullRequestForBranch(repo(), 'feature/task');
+    assert.equal(found?.number, 42); assert.equal(found?.mergeCommitSha, 'c'.repeat(40));
+  });
+});
 
 describe('createPullRequest on GitHub', () => {
   let calls: Call[];

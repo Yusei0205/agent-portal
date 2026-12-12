@@ -74,6 +74,7 @@ import { registerProjectAwsRoutes } from './project-aws.ts';
 import { registerProjectChecklistRoutes } from './project-checklists.ts';
 import { registerProjectPullRequestSettingsRoutes } from './project-settings-pr.ts';
 import { registerSessionPullRequestRoutes } from './session-pr.ts';
+import { registerSessionDeliveryRoutes, processPendingSessionMerges } from './session-delivery.ts';
 import { registerSessionFileRoutes } from './session-files.ts';
 import { registerTerminalRoutes, handleTerminalUpgrade, shutdownAllTerminals } from './terminal.ts';
 import { registerSessionLifecycleRoutes, startIdleStopTimer, stopIdleStopTimer } from './session-lifecycle.ts';
@@ -342,6 +343,7 @@ export async function startServer(
   registerProjectChecklistRoutes();
   registerProjectPullRequestSettingsRoutes();
   registerSessionPullRequestRoutes();
+  registerSessionDeliveryRoutes();
   registerSessionFileRoutes();
   registerTerminalRoutes();
   registerSessionLifecycleRoutes();
@@ -444,6 +446,7 @@ export async function startServer(
   // 9b. Loop specs with a cron or interval trigger (on Lambda: the `loop-triggers` schedule)
   const loopTriggerTimer = setInterval(() => {
     if (!onLambda && isDbOpen()) void runDueTriggers().catch((e) => console.error('[loop-trigger] tick failed:', e));
+    if (!onLambda && isDbOpen()) void processPendingSessionMerges().catch((e) => console.error('[session-delivery] tick failed:', e));
   }, 60_000);
   loopTriggerTimer.unref();
 

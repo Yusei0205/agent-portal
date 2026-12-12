@@ -366,6 +366,7 @@ export interface StatsRepository {
     projectId: string | null,
     userId: string,
     isAdmin: boolean,
+    activeOnly?: boolean,
   ): Promise<RecentSession[]>;
 
   /** G10: Most recently updated running session in scope. */

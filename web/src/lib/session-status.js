@@ -1,6 +1,19 @@
 /** The label and tone of a session's status pill in its header, from the session's `status`. */
+export function sessionStatus(workflow) {
+  const status = workflow?.execution_status || workflow?.status;
+  if (status === 'paused' && ['idle', 'interrupted'].includes(workflow.stop_reason)) return 'stopped';
+  if (!workflow?.execution_status && status === 'pending' && workflow.lastRunStatus !== undefined && !['pending', 'running'].includes(workflow.lastRunStatus)) return 'ready';
+  return status;
+}
+
+export function isSessionActive(workflow) {
+  const status = sessionStatus(workflow);
+  return status === 'running' || status === 'pending';
+}
+
 export function sessionStatusPill(workflow) {
-  switch (workflow?.status) {
+  switch (sessionStatus(workflow)) {
+    case 'ready': return { label: 'Ready', tone: 'idle' };
     case 'running': return { label: 'Running', tone: 'live' };
     case 'pending': return { label: 'Starting', tone: 'live' };
     case 'failed': return { label: 'Failed', tone: 'bad' };
@@ -16,7 +29,7 @@ export function statusCounts(workflows) {
   let running = 0;
   let failed = 0;
   for (const w of workflows ?? []) {
-    if (w.status === 'running' || w.status === 'pending') running += 1;
+    if (isSessionActive(w)) running += 1;
     else if (w.status === 'failed') failed += 1;
   }
   return { running, failed };

@@ -261,7 +261,8 @@ describe('SQLite', () => {
 const DYNAMODB_ENDPOINT = process.env.DYNAMODB_ENDPOINT ?? 'http://localhost:8000';
 const DYNAMODB_REGION = process.env.DYNAMODB_REGION ?? process.env.AWS_REGION ?? 'ap-southeast-1';
 const DYNAMODB_CONFIG_TABLE = process.env.DYNAMODB_TABLE_PORTAL_CONFIG ?? 'portal-config-test';
-const DYNAMODB_PROJECTS_TABLE = process.env.DYNAMODB_TABLE_PORTAL_PROJECTS ?? 'portal-projects-test';
+// This fixture creates a smaller projects table than the project repository contract needs.
+const DYNAMODB_PROJECTS_TABLE = `${process.env.DYNAMODB_TABLE_PORTAL_PROJECTS ?? 'portal-projects-test'}-permissions`;
 const REQUIRE_DYNAMODB = process.env.REQUIRE_DYNAMODB === '1';
 
 describe('DynamoDB Local suite', async () => {

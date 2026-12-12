@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractSignInUrl, extractToken, safeSignInUrl, validAuthCode, stripAnsi } from '../server/claude-login.ts';
+import { isLoopbackAddress } from '../server/credentials.ts';
 
 const ESC = String.fromCharCode(27);
 const BEL = String.fromCharCode(7);
@@ -32,5 +33,9 @@ describe('claude-login helpers', () => {
   });
   it('strips ANSI sequences', () => {
     assert.equal(stripAnsi(`${ESC}[31mred${ESC}[m ${ESC}]0;t${BEL}ok`), 'red ok');
+  });
+  it('treats only loopback callers as the portal host (the CLI opens the sign-in tab there)', () => {
+    for (const a of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) assert.equal(isLoopbackAddress(a), true, a);
+    for (const a of ['10.0.0.5', '::ffff:192.168.1.2', '', undefined]) assert.equal(isLoopbackAddress(a), false, String(a));
   });
 });

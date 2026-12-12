@@ -32,6 +32,10 @@ import { snapshotAccess } from './agent/runner-snapshot-access.ts';
 import { buildRunnerRepos } from './agent/runner-repo-specs.ts';
 import { runtimeFor } from './agent/repo-prep.ts';
 import { branchNameFor, classifyPushError, isProtectedBranch } from './agent/runner-finalize.ts';
+import { pushBranch } from './agent/runner-finalize.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { sessionAutoMerge } from './session-delivery-settings.ts';
 import type { DiffFile } from './autofix/guardrails.ts';
 import type { AutofixPrOutcome, AutofixPrPlan } from './autofix/delivery.ts';
 import { AUTOFIX_BRANCH_PREFIX } from './autofix/github-events.ts';
@@ -154,7 +158,7 @@ function repoIdsOf(w: WorkflowRecord): string[] {
 interface Resolved { record: Repository; runnerName: string; env: Record<string, string> }
 
 /** Match the runner's folder name to the session's repository record, with the git settings the runner needs. */
-async function resolveRepos(w: WorkflowRecord): Promise<Resolved[]> {
+export async function resolveRepos(w: WorkflowRecord): Promise<Resolved[]> {
   const projectId = w.project_id ? String(w.project_id) : null;
   const ids = repoIdsOf(w);
   const specs = await buildRunnerRepos(ids, projectId, () => undefined);
@@ -313,7 +317,7 @@ async function handleOne(ctx: SessionPrContext, change: RepoChange): Promise<voi
 
     // Keep an explicit chat request as the publication entry point unless the
     // project has opted into automatic PRs for Jira-linked sessions.
-    if (!settings.openPullRequests || !ticket) {
+    if (!settings.openPullRequests || (!ticket && !settings.reviewAllSessions)) {
       await writeEvent(ctx.runId, ctx.projectId, ctx.workflowId, base);
       return;
     }
@@ -499,10 +503,6 @@ async function runPullRequestSteps(
 
     // 2. Ask the runner to commit and push.
     const rt = runtimeFor(engine);
-    if (!rt) {
-      await emitEv({ state: 'failed', error: 'No cloud runtime is configured to push from.', errorCode: 'failed' });
-      return { kind: 'not-opened', error: 'no cloud runtime is configured to push from' };
-    }
     // An auto-fix push pins the base: the runner refuses a fetched base that is not the commit read here from the host.
     let baseSha: string | null = null;
     if (plan) {
@@ -529,7 +529,13 @@ async function runPullRequestSteps(
     let pushError = '';
     let pushCode: ErrorCode | null = null;
     try {
-      for await (const raw of invokeAgentCore(rt.arn, agentCoreSessionId(workflowId, engine), payload)) {
+      if (!rt) {
+        if (plan) throw new Error('Auto-fix delivery requires its configured cloud runtime.');
+        const repoDir = w.work_dir && path.join(w.work_dir, 'repos', r.runnerName);
+        if (!repoDir || path.basename(r.runnerName) !== r.runnerName || !fs.existsSync(path.join(repoDir, '.git'))) throw new Error('The local session workspace is unavailable. Nothing was pushed.');
+        const result = await pushBranch({ repoDir, base: baseBranch, branch, message: title, env: r.env, protectedPatterns: settings.protectedBranches, defaultBranch: repo.default_branch, identity: IDENTITY });
+        pushed = true; pushedSha = result.sha;
+      } else for await (const raw of invokeAgentCore(rt.arn, agentCoreSessionId(workflowId, engine), payload)) {
         const ev = raw as unknown as Record<string, unknown>;
         if (ev.type === 'repo-pushed' && ev.repo === r.runnerName) {
           if (ev.error) {
@@ -640,9 +646,15 @@ async function runPullRequestSteps(
       credentialId = await credentialIdForEngine(reviewer, reviewEngine);
       if (!credentialId) throw new Error(`This project reviews pull requests with ${reviewEngine === 'claude-code' ? 'Claude' : reviewEngine === 'kiro' ? 'Kiro' : reviewEngine === 'cursor' ? 'Cursor' : 'Codex'}, but you have no such sign-in (Agent setup › Sign-ins).`);
     }
+    if (!reviewEngine && sessionAutoMerge(workflowId)) {
+      const { credentialIdForEngine } = await import('./create-ai.ts');
+      credentialId = w.credential_id || await credentialIdForEngine(reviewer, engine);
+      if (!credentialId) throw new Error('No sign-in is available for an autonomous review. Configure the project review engine.');
+    }
     const review = await createReview({
       projectId, userId: reviewer, repoId: String(repo.id), baseRef: baseBranch, headRef: branch,
       prNumber: created.number, jiraKey: ticket?.key ?? null, postMode: 'draft',
+      trustTools: sessionAutoMerge(workflowId),
       ...(credentialId ? { credentialId, model: reviewModel } : {}),
     });
     await emitEv({ state: 'review-started', branch, number: created.number, url: created.url, title, reviewId: review.id });
