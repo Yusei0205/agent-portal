@@ -24,6 +24,7 @@ import { getDb, one } from '../server/db.ts';
 import { generateId, now } from '../server/util.ts';
 import { insert } from '../server/db.ts';
 import { inputFingerprint, rememberKey, MAX_REVIEWABLE_COMMAND } from '../server/agent/runner.ts';
+import { trustCovers } from '../server/agent/tool-policy.ts';
 import { setConfig } from '../server/config.ts';
 import type { Config } from '../server/config.ts';
 import { pendingApprovals, resolveApproval, type PendingApproval } from '../server/agent/approvals.ts';
@@ -758,5 +759,61 @@ describe('Approval binding — inbox resolve applies fingerprint rules', () => {
       cookie,
     });
     assert.equal(r.status, 200, `Expected 200 for deny without hash, got ${r.status}: ${JSON.stringify(r.body)}`);
+  });
+});
+
+describe('Trust tools turned on while a call waits for approval', () => {
+  let baseUrl: string;
+  let cookie: string;
+  let projectId: string;
+
+  before(async () => {
+    createTestDb();
+    const ts = await createTestServer();
+    baseUrl = ts.baseUrl;
+    ({ cookie } = await setupAdmin(baseUrl));
+    projectId = await createProject(baseUrl, cookie);
+    // The demo engine runs `ls -la`; make the portal ask for it, but only in untrusted runs.
+    insert('permission_rules', { id: `ask-ls-${generateId()}`, group_id: 'standard', name: 'Ask ls (untrusted)', pattern: '^ls', category: null,
+      action: 'ask', scope: 'untrusted', reason: 'test', sort_order: 1, created_at: now(), updated_at: now() });
+  });
+
+  after(async () => { await cleanup(); });
+
+  it('releases the waiting call and the run carries on, with no answer from a person', async () => {
+    const wf = await fetchJson(baseUrl, `/api/projects/${projectId}/workflows`, { method: 'POST', body: { goal: 'List the files', engine: 'demo' }, cookie });
+    const workflowId = (wf.body as any).workflow.id as string;
+    const started = await fetchJson(baseUrl, `/api/projects/${projectId}/workflows/${workflowId}/start`, { method: 'POST', body: {}, cookie });
+    const runId = (started.body as any).run.id as string;
+    let inputId = '';
+    for (let i = 0; i < 80 && !inputId; i++) {
+      inputId = one<{ id: string }>("SELECT id FROM p6_inputs WHERE run_id = ? AND status = 'pending'", runId)?.id ?? '';
+      if (!inputId) await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(inputId, 'the run waits for approval of ls while untrusted');
+
+    const patched = await fetchJson(baseUrl, `/api/projects/${projectId}/workflows/${workflowId}`, { method: 'PATCH', body: { trustTools: true }, cookie });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+
+    await waitForRunStatus(baseUrl, cookie, projectId, workflowId, runId, 'done', 20_000);
+    const input = one<{ status: string; response: string; answered_by: string | null }>('SELECT status, response, answered_by FROM p6_inputs WHERE id = ?', inputId)!;
+    assert.deepEqual({ ...input }, { status: 'answered', response: JSON.stringify('approve'), answered_by: null });
+    const ev = one<{ payload: string }>("SELECT payload FROM p6_events WHERE run_id = ? AND type = 'approval-resolved'", runId);
+    assert.equal(JSON.parse(ev!.payload).by, 'Trust tools');
+  });
+});
+
+describe('trustCovers: what Trust tools may release once turned on', () => {
+  const base = { workDir: os.tmpdir(), rules: [] };
+  it('covers plain shell and file calls the rules allow', () => {
+    assert.equal(trustCovers({ ...base, toolName: 'Bash', input: { command: 'ls -la' } }), true);
+    assert.equal(trustCovers({ ...base, toolName: 'Write', input: { file_path: 'out.txt', content: 'x' } }), true);
+  });
+  it('never covers connector calls, requests for more access, or calls a rule blocks', () => {
+    assert.equal(trustCovers({ ...base, toolName: 'mcp__jira__create_issue', input: {} }), false);
+    assert.equal(trustCovers({ ...base, toolName: 'Bash', input: { command: 'curl x', networkApprovalContext: { host: 'x' } } }), false);
+    assert.equal(trustCovers({ ...base, toolName: 'Bash', input: { command: 'ls', reason: 'needs write access outside the sandbox' } }), false);
+    const block = { id: 'b', pattern: '^cdk deploy', category: null, action: 'block' as const, scope: 'always' as const, reason: null };
+    assert.equal(trustCovers({ ...base, rules: [block], toolName: 'Bash', input: { command: 'cdk deploy' } }), false);
   });
 });

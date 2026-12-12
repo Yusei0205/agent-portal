@@ -2,8 +2,10 @@
 //   node scripts/deps-update.mjs            report only (npm run deps:check)
 //   node scripts/deps-update.mjs --apply    update patch and minor, then typecheck, build and test (npm run deps:update)
 //   --major                                 also allow major jumps (they update to "latest")
+// Checks after applying: the repository's typecheck, build and tests, plus each updated runner's or infra's own scripts.
+// The declared range style is kept ("^1.2.3" stays caret, an exact "1.2.3" stays exact).
 // Packages listed in scripts/deps-pinned.json are never touched: [{ "name": "pkg", "root": "agent-runner" (optional), "reason": "why" }].
-// If typecheck, build or tests fail after applying, every changed package.json and package-lock.json is restored and the breaking update is reported.
+// If a check fails after applying, every changed package.json and package-lock.json is restored and the breaking update is reported.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -55,13 +57,12 @@ export function plan(rows, pinned, { major = false } = {}) {
     const reason = pinnedReason(pinned, r.root, r.name);
     if (reason) { skipped.push({ ...r, why: `pinned: ${reason}` }); continue; }
     if (!r.current) { skipped.push({ ...r, why: 'not installed' }); continue; }
+    // --major goes straight to latest, even when a patch or minor is also available.
+    if (r.latestJump === 'major' && major) { updates.push({ ...r, target: r.latest, jump: 'major' }); continue; }
+    // Latest within the same major beats "wanted": an exact pin ("1.2.3") has wanted === current.
+    if (r.latestJump === 'patch' || r.latestJump === 'minor') { updates.push({ ...r, target: r.latest, jump: r.latestJump }); continue; }
     if (r.wantedJump === 'patch' || r.wantedJump === 'minor') { updates.push({ ...r, target: r.wanted, jump: r.wantedJump }); continue; }
-    if (r.latestJump === 'major') {
-      if (major) updates.push({ ...r, target: r.latest, jump: 'major' });
-      else skipped.push({ ...r, why: 'major (use --major)' });
-      continue;
-    }
-    skipped.push({ ...r, why: 'no installable patch or minor update' });
+    skipped.push({ ...r, why: r.latestJump === 'major' ? 'major (use --major)' : 'no installable patch or minor update' });
   }
   return { updates, skipped };
 }
@@ -84,17 +85,37 @@ const filesOf = (roots) => roots.flatMap((r) => ['package.json', 'package-lock.j
 const snapshot = (roots) => new Map(filesOf(roots).map((f) => [f, readFileSync(f)]));
 const restore = (snap) => { for (const [f, buf] of snap) writeFileSync(f, buf); };
 
-/** Installs one update with `npm install pkg@version`; returns null on success or the tail of npm's error. */
-export function installUpdate(u, run = defaultRun) {
-  const r = run(['install', `${u.name}@${u.target}`], path.join(repoRoot, u.root));
-  return r.status === 0 ? null : (r.stderr || r.stdout).trim().split('\n').slice(-3).join(' | ');
+const readPkg = (root) => JSON.parse(readFileSync(path.join(repoRoot, root, 'package.json'), 'utf8'));
+
+/** The `npm install` arguments that keep the declared range style: "^1.2.3" stays caret, "1.2.3" stays exact. */
+export function installArgs(u, spec) {
+  const prefix = /^[\^~]/.exec(String(spec ?? ''))?.[0] ?? '';
+  return ['install', `${u.name}@${prefix}${u.target}`, ...(spec && !prefix ? ['--save-exact'] : [])];
 }
 
-const CHECKS = [['typecheck', ['run', 'typecheck']], ['build', ['run', 'build']], ['test', ['test']]];
-/** Runs typecheck, build and tests; returns the name of the first failing step, or null. */
-export function runChecks(run = defaultRun) {
-  for (const [name, args] of CHECKS) {
-    if (run(args, repoRoot, 'inherit').status !== 0) return name;
+/** Installs one update; returns null on success or the tail of npm's error. */
+export function installUpdate(u, run = defaultRun, pkg = readPkg(u.root)) {
+  const spec = pkg.dependencies?.[u.name] ?? pkg.devDependencies?.[u.name] ?? pkg.optionalDependencies?.[u.name];
+  const r = run(installArgs(u, spec), path.join(repoRoot, u.root));
+  return r.status === 0 ? null : (r.stderr || r.stdout).trim().split('\n').slice(-6).join(' | ');
+}
+
+/** The checks for each updated root: the repository's typecheck, build and tests, and each runner's or infra's own scripts. */
+export function checksFor(roots, scriptsOf = (r) => readPkg(r).scripts ?? {}) {
+  const checks = [];
+  for (const root of [...new Set(['.', ...roots])]) {
+    const scripts = scriptsOf(root);
+    for (const name of ['typecheck', 'build', 'test']) {
+      if (scripts[name]) checks.push({ root, name, args: name === 'test' ? ['test'] : ['run', name] });
+    }
+  }
+  return checks;
+}
+
+/** Runs the checks for the updated roots; returns "root: step" of the first failure, or null. */
+export function runChecks(roots, run = defaultRun, scriptsOf) {
+  for (const c of checksFor(roots, scriptsOf)) {
+    if (run(c.args, path.join(repoRoot, c.root), 'inherit').status !== 0) return `${c.root === '.' ? '' : c.root + ': '}${c.name}`;
   }
   return null;
 }
@@ -114,6 +135,38 @@ export function markdown({ rows, applied, skipped, failures, apply, major }) {
   return L.join('\n');
 }
 
+/**
+ * Installs the updates, checks them, and on any failure restores every touched package.json and lock file.
+ * Returns { applied, failures, ciFailed }. `io` is injectable so the rollback path can be tested without npm.
+ */
+export function applyUpdates(updates, io = {}) {
+  const { install = installUpdate, checks = runChecks, snap = snapshot, back = restore, ci = (r) => defaultRun(['ci'], path.join(repoRoot, r)).status === 0 } = io;
+  const roots = [...new Set(updates.map((u) => u.root))];
+  const saved = snap(roots);
+  const applied = [], failures = [];
+  for (const u of updates) {
+    const err = install(u);
+    if (err) failures.push({ update: u, step: `install (${err})` }); else applied.push(u);
+  }
+  const step = failures.length ? 'install' : applied.length ? checks(roots) : null;
+  if (!step) return { applied, failures, ciFailed: [] };
+
+  back(saved);
+  if (!failures.length) {
+    // Find the update that broke it: try each one alone and restore after each.
+    for (const u of applied) {
+      const err = install(u);
+      const s = err ? `install (${err})` : checks([u.root]);
+      if (s) failures.push({ update: u, step: s });
+      back(saved);
+    }
+    if (!failures.length) failures.push({ update: { root: '.', name: 'the combination of updates', current: '?', target: '?' }, step });
+  }
+  // node_modules back in line with the restored lock files.
+  const ciFailed = roots.filter((r) => !ci(r));
+  return { applied: [], failures, ciFailed };
+}
+
 function main(argv) {
   const apply = argv.includes('--apply');
   const major = argv.includes('--major');
@@ -123,32 +176,14 @@ function main(argv) {
   const ctx = { rows, applied: [], skipped, failures: [], apply, major };
   if (!apply) { console.log(markdown(ctx)); return 0; }
 
-  const roots = [...new Set(updates.map((u) => u.root))];
-  const snap = snapshot(roots);
-  let installFailed = false;
-  for (const u of updates) {
-    const err = installUpdate(u);
-    if (err) { installFailed = true; ctx.failures.push({ update: u, step: `install (${err})` }); } else ctx.applied.push(u);
-  }
-  const step = installFailed ? 'install' : ctx.applied.length ? runChecks() : null;
-  if (!step) { console.log(markdown(ctx)); return 0; }
-
-  restore(snap);
-  if (!installFailed) {
-    // Find the update that broke it: try each one alone and restore after each.
-    ctx.failures = [];
-    for (const u of ctx.applied) {
-      const err = installUpdate(u);
-      const s = err ? 'install' : runChecks();
-      if (s) ctx.failures.push({ update: u, step: s });
-      restore(snap);
-    }
-    if (!ctx.failures.length) ctx.failures.push({ update: { root: '.', name: 'the combination of updates', current: '?', target: '?' }, step });
-  }
-  for (const r of roots) defaultRun(['ci'], path.join(repoRoot, r)); // node_modules back in line with the restored lock files
-  ctx.applied = [];
+  const result = applyUpdates(updates);
+  Object.assign(ctx, result);
   console.log(markdown(ctx));
-  return 1;
+  if (result.ciFailed.length) {
+    console.error(`\nnpm ci failed in ${result.ciFailed.join(', ')} after the rollback; node_modules may not match the lock file. Run npm ci there.`);
+    return 2;
+  }
+  return result.failures.length ? 1 : 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

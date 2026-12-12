@@ -1,6 +1,7 @@
 # Project memory for coding sessions
 
-Read [CLAUDE.md](CLAUDE.md) for repository validation rules.
+Read [CLAUDE.md](CLAUDE.md) for repository validation rules. How code and tests are
+written is in [code_standard.md](code_standard.md); keep coding standards there, not here.
 
 ## Completion requires proof
 

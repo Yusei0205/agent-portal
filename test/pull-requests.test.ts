@@ -59,7 +59,9 @@ describe('autonomous delivery host checks', () => {
   const status = { total_count: 0, state: 'pending', statuses: [] };
   it('requires completed CI and a clean mergeable PR on the reviewed commit', async () => {
     _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: pr }, { status: 200, json: checks }, { status: 200, json: status }]) });
-    assert.equal((await sessionMergeReadiness(repo(), 42, sha)).state, 'ready');
+    const ready = await sessionMergeReadiness(repo(), 42, sha);
+    assert.equal(ready.state, 'ready');
+    assert.deepEqual(ready.checks, [{ name: 'test', conclusion: 'success', url: null }], 'the passing checks are returned as merge proof');
   });
   it('refuses a changed PR head before attempting a merge', async () => {
     _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: { ...pr, head: { sha: 'b'.repeat(40) } } }]) });
@@ -74,9 +76,17 @@ describe('autonomous delivery host checks', () => {
       _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: pr }, { status: 200, json: value }, { status: 200, json: status }]) });
       assert.equal((await sessionMergeReadiness(repo(), 42, sha)).state, expected);
     }
+    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: pr }, { status: 200, json: { total_count: 0, check_runs: [] } }, { status: 200, json: status }]) });
+    assert.equal((await sessionMergeReadiness(repo(), 42, sha)).noChecks, true, 'no CI at all is reported, so delivery can ask a person');
   });
   it('respects host branch protection and required approvals', async () => {
-    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: { ...pr, mergeable_state: 'blocked' } }, { status: 200, json: checks }, { status: 200, json: status }]) });
+    for (const [state, reason] of [['blocked', /branch protection/], ['dirty', /conflicts/]] as const) {
+      _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: { ...pr, mergeable_state: state } }, { status: 200, json: checks }, { status: 200, json: status }]) });
+      const result = await sessionMergeReadiness(repo(), 42, sha);
+      assert.equal(result.state, 'needs-decision', `${state} needs a person, never a merge`);
+      assert.match(result.reason, reason);
+    }
+    _setPullRequestClients({ credentials: ghCreds, fetch: fakeFetch([{ status: 200, json: { ...pr, mergeable: null, mergeable_state: 'unknown' } }, { status: 200, json: checks }, { status: 200, json: status }]) });
     assert.equal((await sessionMergeReadiness(repo(), 42, sha)).state, 'waiting');
   });
   it('pins the reviewed SHA in the merge request and requires a confirmed merge', async () => {

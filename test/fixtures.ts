@@ -183,6 +183,9 @@ async function fetchJsonOnce(
     method,
     headers,
     body: opts.body != null ? JSON.stringify(opts.body) : undefined,
+  }).catch((e: { message?: string; cause?: { code?: string; message?: string } }) => {
+    // undici only says "fetch failed": name the socket error, so a failure under load says what happened.
+    throw new Error(`fetch ${method} ${urlPath} failed: ${e?.cause?.code ?? e?.cause?.message ?? e?.message}`, { cause: e });
   });
 
   let body: unknown;

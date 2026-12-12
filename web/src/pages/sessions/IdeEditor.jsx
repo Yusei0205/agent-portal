@@ -24,6 +24,38 @@ function loadEditorModule() {
   return _loadingMod;
 }
 
+// ── Images, videos and other binary files ─────────────────────────────────────
+
+// Shown straight from the file (no size cap). SVG and icons come back from /ide/file as a data URL instead.
+const RASTER_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
+const PLAYABLE_VIDEO_EXTS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.ogv']);
+
+export function rawFileUrl(workflowId, scope, filePath) {
+  return `/api/workflows/${workflowId}/ide/raw?scope=${encodeURIComponent(scope)}&path=${encodeURIComponent(filePath)}`;
+}
+
+function viewForExt(ext) {
+  const e = String(ext || '').toLowerCase();
+  if (RASTER_IMAGE_EXTS.has(e)) return 'image';
+  if (PLAYABLE_VIDEO_EXTS.has(e)) return 'video';
+  return null;
+}
+
+/** An image, a video or a file the editor cannot show, with a Download button. */
+function FileView({ tab, url }) {
+  const [failed, setFailed] = useState(false);
+  const download = <a className="btn btn-sm" href={`${url}&download=1`} download={tab.name}><Icon name="download" size={12} /> Download</a>;
+  const note = (text) => <div className="ide-media-view"><p className="muted">{text}</p>{download}</div>;
+  if (failed) return note(`${tab.name} cannot be shown here.`);
+  if (tab.view === 'image') {
+    return <div className="ide-media-view"><img src={tab.src || url} alt={tab.name} onError={() => setFailed(true)} />{download}</div>;
+  }
+  if (tab.view === 'video') {
+    return <div className="ide-media-view"><video controls preload="metadata" src={url} aria-label={tab.name} onError={() => setFailed(true)} />{download}</div>;
+  }
+  return note(tab.message || `${tab.name} is a binary file and cannot be edited here.`);
+}
+
 // ── Tab bar ───────────────────────────────────────────────────────────────────
 
 /**
@@ -133,7 +165,9 @@ export function IdeEditor({ workflowId, openFile, onFileOpened }) {
         line:    openFile.line,
         content: '',
         token:   null,
-        loading: true,
+        view:    viewForExt(openFile.ext),
+        readOnly: viewForExt(openFile.ext) != null,
+        loading: viewForExt(openFile.ext) == null,
         dirty:   false,
         error:   null,
       };
@@ -142,7 +176,8 @@ export function IdeEditor({ workflowId, openFile, onFileOpened }) {
       return nextTabs;
     });
 
-    // Load content async
+    // Images and videos are shown straight from the file; everything else is loaded as text.
+    if (viewForExt(openFile.ext)) { onFileOpened?.(); return; }
     api.get(
       `/api/workflows/${workflowId}/ide/file?scope=${openFile.scope}&path=${encodeURIComponent(openFile.path)}`,
     )
@@ -154,7 +189,10 @@ export function IdeEditor({ workflowId, openFile, onFileOpened }) {
                 loading:  false,
                 content:  data.content ?? '',
                 token:    data.token ?? null,
-                readOnly: data.tooLarge || data.readOnly === true || openFile.scope === 'vault' || openFile.scope === 'vault:team',
+                view:     data.type === 'image' ? 'image' : data.type === 'binary' ? 'binary' : null,
+                src:      data.type === 'image' ? data.url : undefined,
+                message:  data.message,
+                readOnly: data.type !== 'text' || data.tooLarge || data.readOnly === true || openFile.scope === 'vault' || openFile.scope === 'vault:team',
               }
             : t,
         ));
@@ -356,6 +394,8 @@ export function IdeEditor({ workflowId, openFile, onFileOpened }) {
           <div className="error-note" style={{ margin: 16 }} role="alert">
             {activeTab.error}
           </div>
+        ) : activeTab?.view ? (
+          <FileView key={activeTab.key} tab={activeTab} url={rawFileUrl(workflowId, activeTab.scope, activeTab.path)} />
         ) : activeTab && EditorComponent ? (
           <EditorComponent
             key={activeTab.key}

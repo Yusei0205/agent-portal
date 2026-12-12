@@ -299,6 +299,7 @@ export const INPUT_DIRS = ['attachments', 'docs/md'] as const;
 export const INPUT_FILE_EXTS = new Set([
   '.md', '.txt', '.csv', '.json', '.yaml', '.yml', '.html', '.pdf', '.docx', '.xlsx', '.pptx', '.zip',
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.drawio', '.mmd',
+  '.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi', '.ogv',
 ]);
 
 export const INPUT_FILE_LIMITS = { files: 30, fileBytes: 2 * 1024 * 1024, totalBytes: 8 * 1024 * 1024 };

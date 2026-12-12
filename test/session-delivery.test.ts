@@ -6,10 +6,15 @@ import { generateId, now } from '../server/util.ts';
 import { _setSessionDeliveryDeps, reconcileSessionDelivery, processPendingSessionMerges, sessionDeliveries } from '../server/session-delivery.ts';
 import { setSessionAutoMerge } from '../server/session-delivery-settings.ts';
 import { getReviewsRepository } from '../server/repositories/reviews.ts';
+import { saveReviewFixResult } from '../server/review-lifecycle.ts';
+import { reviewFixInstructions } from '../server/review.ts';
+import { MAX_REVIEW_ROUNDS, NO_CI_GRACE_MS } from '../server/session-delivery.ts';
 
 let owner: string, project: string, repo: string, session: string, baseUrl: string, cookie: string;
 let reviews: number, merges: string[], fixes: number, head: string;
 let prAvailable: boolean, publications: number;
+let baseStubs: Parameters<typeof _setSessionDeliveryDeps>[0];
+const passing = { state: 'ready' as const, reason: 'CI passed', checks: [{ name: 'Types, backend tests, build', conclusion: 'success', url: 'https://github.com/acme/shop/actions/runs/1' }] };
 beforeEach(async () => {
   ({ baseUrl } = await createTestServer());
   const setup = await fetchJson(baseUrl, '/api/auth/setup', { method: 'POST', body: { email: 'delivery@test.com', name: 'Delivery', password: 'password1234' } });
@@ -20,7 +25,7 @@ beforeEach(async () => {
   run('INSERT INTO repositories (id,project_id,name,url,provider,status,default_branch,created_at) VALUES (?,?,?,?,?,?,?,?)', repo, project, 'shop', 'https://github.com/acme/shop', 'github', 'ready', 'main', now());
   run('INSERT INTO p6_workflows (id,project_id,goal,status,engine,repo_ids,created_by,credential_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)', session, project, 'Implement the task', 'done', 'codex', JSON.stringify([repo]), owner, 'test-credential', now(), now());
   run('INSERT INTO p6_runs (id,workflow_id,status,created_at,finished_at) VALUES (?,?,?,?,?)', generateId(), session, 'done', now(), now());
-  _setSessionDeliveryDeps({
+  _setSessionDeliveryDeps(baseStubs = {
     inspect: async () => ({ repos: [{ name: 'shop', branch: 'feature/task', files: [{ path: 'app.ts', status: 'M' }] }] }),
     discover: async () => prAvailable ? ({ number: 42, url: 'https://github.com/acme/shop/pull/42', title: 'Task', base: 'main', head: 'feature/task', sourceSha: head, destSha: 'b'.repeat(40), mergedAt: null, mergeCommitSha: null }) : null,
     publish: async () => { publications++; prAvailable = true; },
@@ -30,7 +35,7 @@ beforeEach(async () => {
       run('INSERT INTO p10_reviews (id,project_id,repo_id,pr_number,base_ref,head_ref,status,source_sha,dest_sha,created_by) VALUES (?,?,?,?,?,?,?,?,?,?)', id, project, repo, 42, 'main', 'feature/task', 'done', input.sourceSha!, input.destSha!, owner);
       return (await getReviewsRepository().getById(id))!;
     },
-    checks: async () => ({ state: 'ready', reason: 'CI passed' }),
+    checks: async () => passing,
     merge: async (_repo, number, sha) => { assert.equal(number, 42); merges.push(sha); return 'c'.repeat(40); },
     start: async () => { fixes++; return 'fix-run'; },
   });
@@ -87,7 +92,7 @@ test('a changed PR head gets a new review before it can merge', async () => {
       run('INSERT INTO p10_reviews (id,project_id,repo_id,pr_number,base_ref,head_ref,status,source_sha,dest_sha,created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',id,project,repo,42,'main','feature/task','done',input.sourceSha!,input.destSha!,owner);
       return (await getReviewsRepository().getById(id))!;
     },
-    checks: async (_repo,_number,sha) => sha === oldHead ? {state:'stale',reason:'PR head changed'} : {state:'ready',reason:'CI passed'},
+    checks: async (_repo,_number,sha) => sha === oldHead ? {state:'stale',reason:'PR head changed'} : passing,
     merge: async (_repo,_number,sha) => {merges.push(sha);return 'c'.repeat(40);},
   });
   await processPendingSessionMerges();
@@ -103,7 +108,7 @@ test('CI waiting never merges; a later tick continues without human approval', a
   _setSessionDeliveryDeps({ checks: async () => ({ state: 'waiting', reason: 'CI still running' }), merge: async (_r, _n, sha) => { merges.push(sha); return 'c'.repeat(40); } });
   await processPendingSessionMerges(); assert.equal(merges.length, 0);
   assert.equal((await sessionDeliveries(session))[0].state, 'checking');
-  _setSessionDeliveryDeps({ checks: async () => ({ state: 'ready', reason: 'CI passed' }), merge: async (_r, _n, sha) => { merges.push(sha); return 'c'.repeat(40); } });
+  _setSessionDeliveryDeps({ checks: async () => passing, merge: async (_r, _n, sha) => { merges.push(sha); return 'c'.repeat(40); } });
   await processPendingSessionMerges(); assert.deepEqual(merges, [head]);
 });
 
@@ -121,7 +126,7 @@ test('blocking review feedback starts bounded fixes instead of merging', async (
 
 test('revoking consent during readiness lookup prevents the merge', async () => {
   await setSessionAutoMerge(session, true); await reconcileSessionDelivery(session);
-  _setSessionDeliveryDeps({ checks: async () => { await setSessionAutoMerge(session, false); return { state: 'ready', reason: 'passed' }; }, merge: async () => { throw new Error('must not merge'); } });
+  _setSessionDeliveryDeps({ checks: async () => { await setSessionAutoMerge(session, false); return passing; }, merge: async () => { throw new Error('must not merge'); } });
   await processPendingSessionMerges();
   assert.equal((await sessionDeliveries(session))[0].mergedAt, null);
 });
@@ -155,4 +160,153 @@ test('empty sessions stay Ready; autonomous delivery consent is off by default a
   const other = await fetchJson(baseUrl, '/api/auth/login', { method: 'POST', body: { email: 'other@test.com', password: 'password1234' } });
   const refused = await fetchJson(baseUrl, `/api/projects/${project}/workflows/${session}`, { method: 'PATCH', cookie: other.cookie!, body: { autoMerge: true } });
   assert.equal(refused.status, 403);
+});
+
+/** A fix-mode review round, as session delivery creates it: its session carries the review-and-fix instructions. */
+function fixModeReview(sourceSha: string): string {
+  const wid = generateId(); const id = generateId();
+  run('INSERT INTO p6_workflows (id,project_id,goal,status,engine,repo_ids,kind,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)', wid, project, `Code review\n\n${reviewFixInstructions('Implement the task')}`, 'done', 'claude-code', JSON.stringify([repo]), 'review', owner, now(), now());
+  run('INSERT INTO p10_reviews (id,project_id,repo_id,pr_number,base_ref,head_ref,status,source_sha,dest_sha,workflow_id,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, project, repo, 42, 'main', 'feature/task', 'done', sourceSha, 'b'.repeat(40), wid, owner);
+  return id;
+}
+const fixResult = (over: Record<string, unknown> = {}) => ({ fixed: [], verification: [{ command: 'npm test', result: 'pass' as const, detail: '12 passed' }], pushedSha: null, error: null, note: null, at: now(), ...over });
+
+test('a merge records its proof: the reviewed commit and the CI checks that passed on it, shown with the PR in Reviews', async () => {
+  await setSessionAutoMerge(session, true);
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  const record = (await sessionDeliveries(session))[0];
+  assert.equal(record.proof?.reviewedSha, head);
+  assert.deepEqual(record.proof?.ciChecks, passing.checks);
+  assert.equal(record.proof?.mergeCommitSha, 'c'.repeat(40));
+  const listed = await fetchJson(baseUrl, `/api/projects/${project}/reviews?type=pr&view=pull-requests`, { cookie });
+  const pr = (listed.body as any).reviews.find((r: any) => r.pr_number === 42);
+  assert.equal(pr.delivery.state, 'merged');
+  assert.equal(pr.delivery.proof.ciChecks[0].name, 'Types, backend tests, build');
+});
+
+test('no merge without CI proof: "ready" without any passing check asks a person instead', async () => {
+  await setSessionAutoMerge(session, true); await reconcileSessionDelivery(session);
+  _setSessionDeliveryDeps({ checks: async () => ({ state: 'ready', reason: 'CI passed', checks: [] }), merge: async (_r, _n, sha) => { merges.push(sha); return 'c'.repeat(40); } });
+  await processPendingSessionMerges();
+  assert.equal(merges.length, 0);
+  assert.equal((await sessionDeliveries(session))[0].state, 'needs-decision');
+});
+
+test('a reviewed commit with no CI at all waits, then asks a person after the grace period', async () => {
+  await setSessionAutoMerge(session, true); await reconcileSessionDelivery(session);
+  _setSessionDeliveryDeps({ checks: async () => ({ state: 'waiting', reason: 'No CI check has reported yet.', noChecks: true }), merge: async () => { throw new Error('must not merge'); } });
+  await processPendingSessionMerges();
+  assert.equal((await sessionDeliveries(session))[0].state, 'checking');
+  const [record] = await sessionDeliveries(session);
+  run('UPDATE settings SET value=? WHERE key=?', JSON.stringify({ ...record, noChecksSince: new Date(Date.now() - NO_CI_GRACE_MS - 1000).toISOString() }), `session-delivery:record:${session}:${repo}`);
+  await processPendingSessionMerges();
+  const after = (await sessionDeliveries(session))[0];
+  assert.equal(after.state, 'needs-decision');
+  assert.match(after.message, /No CI check ran/);
+});
+
+test('a host decision (branch protection or conflict) is stated, not merged', async () => {
+  await setSessionAutoMerge(session, true); await reconcileSessionDelivery(session);
+  _setSessionDeliveryDeps({ checks: async () => ({ state: 'needs-decision', reason: 'GitHub branch protection blocks the merge.' }), merge: async () => { throw new Error('must not merge'); } });
+  await processPendingSessionMerges();
+  const record = (await sessionDeliveries(session))[0];
+  assert.equal(record.state, 'needs-decision');
+  assert.match(record.message, /branch protection/);
+});
+
+test('fix mode: the reviewer pushed fixes get a fresh review round, and the merge proof lists what it fixed', async () => {
+  await setSessionAutoMerge(session, true);
+  const first = head; let round = 0;
+  _setSessionDeliveryDeps({
+    inspect: async () => ({ repos: [{ name: 'shop', branch: 'feature/task', files: [{ path: 'app.ts', status: 'M' }] }] }),
+    discover: async () => ({ number: 42, url: 'https://github.com/acme/shop/pull/42', title: 'Task', base: 'main', head: 'feature/task', sourceSha: head, destSha: 'b'.repeat(40), mergedAt: null, mergeCommitSha: null }),
+    review: async (input) => {
+      reviews++; round++;
+      assert.equal(input.fixMode, true); assert.equal(input.spec, 'Implement the task');
+      const id = fixModeReview(input.sourceSha!);
+      if (round === 1) { head = 'e'.repeat(40); await saveReviewFixResult(id, fixResult({ fixed: [{ file: 'app.ts', title: 'Renamed unclear helper' }], pushedSha: head })); }
+      else await saveReviewFixResult(id, fixResult());
+      return (await getReviewsRepository().getById(id))!;
+    },
+    checks: async (_r, _n, sha) => sha === first ? { state: 'stale', reason: 'PR head changed' } : passing,
+    merge: async (_r, _n, sha) => { merges.push(sha); return 'c'.repeat(40); },
+    start: async () => { fixes++; return 'fix-run'; },
+  });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  assert.equal(merges.length, 0, 'the reviewer commit is reviewed again before any merge');
+  assert.equal(reviews, 2);
+  await processPendingSessionMerges();
+  assert.deepEqual(merges, ['e'.repeat(40)]);
+  const record = (await sessionDeliveries(session))[0];
+  assert.deepEqual(record.proof?.fixed, [{ file: 'app.ts', title: 'Renamed unclear helper' }]);
+  assert.equal(record.proof?.reviewRound, 2);
+  assert.equal(fixes, 0, 'review feedback is fixed by the reviewer, not sent back to the implementer');
+});
+
+test('fix mode: findings the reviewer left are decisions for a person, not comments sent back for fixing', async () => {
+  await setSessionAutoMerge(session, true);
+  _setSessionDeliveryDeps({ ...baseStubs,
+    review: async (input) => { reviews++; const id = fixModeReview(input.sourceSha!); await saveReviewFixResult(id, fixResult()); return (await getReviewsRepository().getById(id))!; },
+    merge: async () => { throw new Error('must not merge'); }, start: async () => { fixes++; return 'fix-run'; },
+  });
+  const [record] = await reconcileSessionDelivery(session);
+  run('INSERT INTO p10_findings (id,review_id,file_path,severity,title,body) VALUES (?,?,?,?,?,?)', generateId(), record.reviewId!, 'app.ts', 'critical', 'Retention period unclear', 'The task does not say how long to keep data.');
+  await processPendingSessionMerges();
+  const after = (await sessionDeliveries(session))[0];
+  assert.equal(after.state, 'needs-decision');
+  assert.match(after.message, /Retention period unclear/);
+  assert.equal(fixes, 0);
+});
+
+test('fix mode: waits for the reviewer fix record, and a failed fix push asks a person', async () => {
+  await setSessionAutoMerge(session, true);
+  let reviewId = '';
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => { reviews++; reviewId = fixModeReview(input.sourceSha!); return (await getReviewsRepository().getById(reviewId))!; }, merge: async () => { throw new Error('must not merge'); } });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  assert.equal((await sessionDeliveries(session))[0].state, 'reviewing');
+  await saveReviewFixResult(reviewId, fixResult({ error: 'rejected: the branch moved (non-fast-forward).' }));
+  await processPendingSessionMerges();
+  const after = (await sessionDeliveries(session))[0];
+  assert.equal(after.state, 'needs-decision');
+  assert.match(after.message, /non-fast-forward/);
+});
+
+test('fix mode: a fix record that never arrives asks a person after the grace period', async () => {
+  await setSessionAutoMerge(session, true);
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => { reviews++; return (await getReviewsRepository().getById(fixModeReview(input.sourceSha!)))!; }, merge: async () => { throw new Error('must not merge'); } });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  const waiting = (await sessionDeliveries(session))[0];
+  assert.equal(waiting.state, 'reviewing');
+  run('UPDATE settings SET value=? WHERE key=?', JSON.stringify({ ...waiting, fixWaitSince: new Date(Date.now() - NO_CI_GRACE_MS - 1000).toISOString() }), `session-delivery:record:${session}:${repo}`);
+  await processPendingSessionMerges();
+  const after = (await sessionDeliveries(session))[0];
+  assert.equal(after.state, 'needs-decision');
+  assert.match(after.message, /never recorded/);
+});
+
+test('review rounds are capped: a PR that keeps changing stops and asks a person', async () => {
+  await setSessionAutoMerge(session, true);
+  for (let i = 0; i < MAX_REVIEW_ROUNDS; i++) fixModeReview(String(i).repeat(40));
+  await reconcileSessionDelivery(session);
+  const record = (await sessionDeliveries(session))[0];
+  assert.equal(record.state, 'needs-decision');
+  assert.match(record.message, /review rounds/);
+  assert.equal(reviews, 0);
+});
+
+test('a PR the agent merged before proof was stored gets its CI results recorded, marked as backfilled', async () => {
+  await setSessionAutoMerge(session, true); await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  const [merged] = await sessionDeliveries(session);
+  run('UPDATE settings SET value=? WHERE key=?', JSON.stringify({ ...merged, proof: null }), `session-delivery:record:${session}:${repo}`);
+  _setSessionDeliveryDeps({ commitChecks: async (_r, sha) => { assert.equal(sha, head); return passing.checks; } });
+  await processPendingSessionMerges();
+  const after = (await sessionDeliveries(session))[0];
+  assert.equal(after.proof?.backfilled, true);
+  assert.deepEqual(after.proof?.ciChecks, passing.checks);
+  assert.equal(after.state, 'merged');
 });

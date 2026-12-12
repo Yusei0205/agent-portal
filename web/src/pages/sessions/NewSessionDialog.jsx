@@ -370,11 +370,11 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // Apply workspace defaults when the selected workspace changes.
-  // Never carry workspace permissions into Playground.
-  // Re-applies every time the workspace picker changes, even if the user
-  // already modified a field.
-  useEffect(() => {
+  // Apply workspace defaults when the picker changes, in the same update as the choice itself, so no render shows the previous
+  // workspace's elevated permissions. Never carry workspace permissions into Playground.
+  // Re-applies every time the workspace picker changes, even if the user already modified a field.
+  function selectWorkspace(workspaceId) {
+    setWorkspaceId(workspaceId);
     if (!workspaceId) { setAutoMerge(false); setTrustTools(false); setWsDefaultNote(''); return; }
     const ws = workspaces.find((w) => w.id === workspaceId);
     if (!ws) { setWsDefaultNote(''); return; }
@@ -392,7 +392,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
     if (ws.default_agent) setLeadAgent(ws.default_agent);
     if (ws.default_model) setModel(ws.default_model);
     setWsDefaultNote(`Defaults from workspace ${ws.name}`);
-  }, [workspaceId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   // Check if engine is available
   const isEngineAvailable = (eng) => {
@@ -608,7 +608,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
               <select
                 id="ns-workspace"
                 value={workspaceId}
-                onChange={(e) => setWorkspaceId(e.target.value)}
+                onChange={(e) => selectWorkspace(e.target.value)}
               >
                 <option value="">Playground (no workspace)</option>
                 {workspaces.map((w) => (
