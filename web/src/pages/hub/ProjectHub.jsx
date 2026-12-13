@@ -115,12 +115,108 @@ function RepoProgressBar({ repoName, progress }) {
 
 // ── Add repos modal (Browse connection + URL tabs) ───────────────────────────
 
+function CreateRepository({ projectId, connections, onNewRepos, onClose, busy, setBusy }) {
+  const [readme, setReadme] = useState(true);
+  const [error, setError] = useState('');
+  const github = connections.filter(c => c.provider === 'github');
+  if (!github.length) return <p><a href="#/connect/git">Add a GitHub connection</a> with repository creation permission first.</p>;
+  async function submit(event) {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError('');
+    try {
+      const { repo } = await api.post(`/api/projects/${projectId}/repos/github`, { ...fields, readme });
+      onNewRepos([repo]);
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} className="stack">
+      <div className="field">
+        <label htmlFor="create-connection">GitHub connection</label>
+        <select id="create-connection" name="connectionId">{github.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      </div>
+      <div className="field">
+        <label htmlFor="create-org">Organization (optional)</label>
+        <input type="text" id="create-org" name="organization" placeholder="Leave blank for the connected account" maxLength={39} />
+      </div>
+      <div className="field">
+        <label htmlFor="create-name">Repository name</label>
+        <input type="text" id="create-name" name="name" required maxLength={100} />
+      </div>
+      <div className="field">
+        <label htmlFor="create-visibility">Visibility</label>
+        <select id="create-visibility" name="visibility"><option value="private">Private</option><option value="public">Public</option></select>
+      </div>
+      <div className="field">
+        <label htmlFor="create-branch">Default branch</label>
+        <input type="text" id="create-branch" name="branch" required maxLength={255} defaultValue="main" />
+      </div>
+      <label><input type="checkbox" checked={readme} onChange={e => setReadme(e.target.checked)} /> Initialize with README.md</label>
+      {readme ? <>
+        <div className="field">
+          <label htmlFor="create-ignore">.gitignore template</label>
+          <select id="create-ignore" name="ignore"><option value="">None</option>
+            {['Node', 'Python', 'Java', 'VisualStudio'].map(t => <option key={t}>{t}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="create-license">License</label>
+          <select id="create-license" name="license"><option value="">None</option>
+            <option value="mit">MIT</option><option value="apache-2.0">Apache 2.0</option><option value="gpl-3.0">GPL v3</option>
+          </select>
+        </div>
+      </> : <p className="muted small">The repository will stay empty until you initialize it or push a commit.</p>}
+      {error && <p className="error-note" role="alert">{error}</p>}
+      <div className="modal-footer">
+        <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create & connect'}</button>
+      </div>
+    </form>
+  );
+}
+
+function InitializeRepository({ projectId, repo, onStarted }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(event) {
+    event.preventDefault();
+    const branch = new FormData(event.currentTarget).get('branch');
+    setBusy(true);
+    try {
+      const result = await api.post(`/api/projects/${projectId}/repos/${repo.id}/initialize`, { branch });
+      onStarted(result.branch);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="stack" onSubmit={submit}>
+      <p>{repo.last_error === 'This repository is empty.' ? repo.last_error : 'Branch unavailable. Check Branches or use Sync to check again.'} Initialize only an empty repository. This pushes README.md and starts a sync.</p>
+      <div className="field">
+        <label htmlFor={'init-' + repo.id}>Initial branch</label>
+        <input type="text" id={'init-' + repo.id} name="branch" required defaultValue={repo.default_branch || 'main'} maxLength={255} />
+      </div>
+      {error && <p className="error-note" role="alert">{error}</p>}
+      <div><button disabled={busy} className="btn btn-primary">{busy ? 'Initializing…' : 'Initialize repository'}</button></div>
+    </form>
+  );
+}
+
 function AddReposModal({ projectId, existingRepos, onNewRepos, onClose }) {
   const dialogRef  = useFocusTrap();
   const searchRef  = useRef(null);
 
   // ── UI tabs ───────────────────────────────────────────────────────────────
-  const [addTab, setAddTab] = useState('browse'); // 'browse' | 'url'
+  const [addTab, setAddTab] = useState('browse');
+  const [creating, setCreating] = useState(false);
 
   // ── Browse tab state ──────────────────────────────────────────────────────
   const [connections,    setConnections]    = useState([]);
@@ -318,7 +414,7 @@ function AddReposModal({ projectId, existingRepos, onNewRepos, onClose }) {
       <div className="modal modal-wide" ref={dialogRef}>
         <div className="modal-header">
           <h2 id="add-repos-title">Add repositories</h2>
-          <button type="button" className="btn-icon" onClick={onClose} aria-label="Close dialog">
+          <button type="button" className="btn-icon" disabled={creating} onClick={onClose} aria-label="Close dialog">
             <Icon name="x" size={16} />
           </button>
         </div>
@@ -330,7 +426,7 @@ function AddReposModal({ projectId, existingRepos, onNewRepos, onClose }) {
             role="tab"
             className={`conn-dialog-tab${addTab === 'browse' ? ' is-active' : ''}`}
             aria-selected={addTab === 'browse'}
-            onClick={() => setAddTab('browse')}
+            disabled={creating} onClick={() => setAddTab('browse')}
           >
             Browse connection
           </button>
@@ -339,11 +435,16 @@ function AddReposModal({ projectId, existingRepos, onNewRepos, onClose }) {
             role="tab"
             className={`conn-dialog-tab${addTab === 'url' ? ' is-active' : ''}`}
             aria-selected={addTab === 'url'}
-            onClick={() => setAddTab('url')}
+            disabled={creating} onClick={() => setAddTab('url')}
           >
             Add by URL
           </button>
+          <button type="button" role="tab" aria-selected={addTab === 'create'}
+            className={`conn-dialog-tab${addTab === 'create' ? ' is-active' : ''}`}
+            onClick={() => setAddTab('create')}>Create repository</button>
         </div>
+        {addTab === 'create' && (connsLoading ? <p>Loading connections…</p> :
+          <CreateRepository {...{ projectId, connections, onNewRepos, onClose, busy: creating, setBusy: setCreating }} />)}
 
         {/* ── Browse tab ──────────────────────────────────────── */}
         {addTab === 'browse' && (
@@ -998,7 +1099,13 @@ function RepositoriesTab({ projectId, repos, setRepos, requestConfirm, toast }) 
                 {justSynced[repo.id] && (
                   <p className="success-note small" style={{ marginTop: '0.5em' }}>✓ Synced just now</p>
                 )}
-                {repo.last_error && (
+                {repo.status === 'error' && /This repository is empty|Remote branch .* not found|No commit is checked out/i.test(repo.last_error) ? (
+                  <InitializeRepository projectId={projectId} repo={repo} onStarted={branch => {
+                    setBranches(prev => ({ ...prev, [repo.id]: [branch] }));
+                    setRepos(prev => prev.map(r => r.id === repo.id ?
+                      { ...r, default_branch: branch, status: 'cloning', last_error: null } : r));
+                  }} />
+                ) : repo.last_error && (
                   <p className="error-note small" style={{ marginTop: '0.25em' }}>{repo.last_error}</p>
                 )}
               </>

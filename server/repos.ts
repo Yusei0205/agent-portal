@@ -14,6 +14,7 @@
 
 import { registerBackgroundJob, runInBackground } from './background-jobs.ts';
 import { getAwsAccountsRepository } from './repositories/aws-accounts.ts';
+import { appendAudit } from './audit.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import fsp from 'node:fs/promises';
@@ -474,7 +475,7 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
     } catch (e: unknown) {
       const raw = e instanceof Error ? e.message : String(e);
       await getGitReposRepository().updateStatus(repoId, 'error', {
-        lastError: `Could not reach the repository: ${raw}`.replace(/https?:\/\/[^@\s]*@/g, 'https://').slice(0, 500),
+        lastError: await describeSyncError(repo, cloneEnv, `Could not reach the repository: ${raw}`.replace(/https?:\/\/[^@\s]*@/g, 'https://').slice(0, 500)),
       });
     } finally {
       repoProgress.delete(repoId);
@@ -546,7 +547,7 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
         : '';
     const msg = `${phaseContext}${raw}`.slice(0, 1000);
 
-    await getGitReposRepository().updateStatus(repoId, 'error', { lastError: msg });
+    await getGitReposRepository().updateStatus(repoId, 'error', { lastError: await describeSyncError(repo, cloneEnv, msg) });
     repoProgress.delete(repoId);
   } finally {
     syncInFlight.delete(repoId);
@@ -558,7 +559,145 @@ registerBackgroundJob('repo-sync', async (a) => { await performSync(String(a.rep
 
 // ── Route registration ────────────────────────────────────────────────────────
 
+const emptyMessage = 'This repository is empty.';
+
+async function describeSyncError(repo: Repository, env: Record<string, string>, message: string) {
+  if (!/Remote branch .* not found|no commit|git exited with 2\b/i.test(message)) return message;
+  const refs = await spawnGit(['ls-remote', '--', repo.url], os.tmpdir(), env, 15000).catch(() => null);
+  return refs === '' ? emptyMessage : message;
+}
+
+async function requireRepoWrite(req: PortalRequest, res: PortalResponse) {
+  if (!await requireProjectAccess(req, res, req.params.id)) return false;
+  const user = req.user!;
+  if (req.headers.authorization || (!user.is_admin &&
+      !['owner', 'editor'].includes(String((await getMemberRow(req.params.id, user.id))?.role)))) {
+    sendJson(res, 403, { error: 'Sign in through the browser as a project owner or editor.' });
+    return false;
+  }
+  return true;
+}
+
+async function validBranch(branch: string) {
+  if (!branch || branch.startsWith('-') || branch === 'HEAD' || /[\x00-\x20]/.test(branch)) return false;
+  return spawnGit(['check-ref-format', 'refs/heads/' + branch], os.tmpdir()).then(() => true, () => false);
+}
+
+async function pushReadme(repo: Repository, branch: string, req: PortalRequest) {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'portal-init-'));
+  try {
+    const env = await getCloneEnv(repo);
+    const git = (...args: string[]) => spawnGit(['-c', 'core.hooksPath=disabled-hooks',
+      '-c', 'http.followRedirects=false', ...args], dir, env, 30000);
+    await git('init', '--initial-branch=' + branch);
+    await fsp.writeFile(path.join(dir, 'README.md'), '# ' + repo.name.replace(/[\r\n]/g, ' ') + '\n');
+    await git('add', '--', 'README.md');
+    await git('-c', 'user.name=Portal', '-c', 'user.email=portal@localhost', 'commit', '--no-gpg-sign', '-m', 'Initialize repository');
+    const sha = await git('rev-parse', 'HEAD');
+    if (await git('ls-remote', '--', repo.url)) return false;
+    const ref = 'refs/heads/' + branch;
+    // An empty lease requires that the destination still does not exist at push time.
+    await git('push', '--force-with-lease=' + ref + ':', '--', repo.url, 'HEAD:' + ref);
+    appendAudit(null, req.user!.id, 'repo.initialize', 'repo:' + repo.id, { branch, sha }, req.ip);
+    if (await git('ls-remote', '--', repo.url, ref) !== sha + '\t' + ref) throw new Error('Unconfirmed push');
+    return true;
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
+}
+
 export function registerRepoRoutes(): void {
+  router.post('/api/projects/:id/repos/github', async (req, res) => {
+    if (!await requireRepoWrite(req, res)) return;
+    const body = req.body as Record<string, unknown>;
+    const name = str(body.name, 'name', { max: 100 }).trim();
+    const org = String(body.organization ?? '').trim();
+    const branch = str(body.branch, 'branch', { max: 255 }).trim();
+    if (!/^[\w.-]+$/.test(name) || /\.$|\.git$/i.test(name) ||
+        (org && !/^[a-z\d][a-z\d-]{0,38}$/i.test(org)) || !await validBranch(branch) ||
+        !['private', 'public'].includes(String(body.visibility)) || typeof body.readme !== 'boolean' ||
+        !['', 'Node', 'Python', 'Java', 'VisualStudio'].includes(String(body.ignore ?? '')) ||
+        !['', 'mit', 'apache-2.0', 'gpl-3.0'].includes(String(body.license ?? ''))) {
+      return sendJson(res, 400, { error: 'Check the repository name, organization, branch and template options.' });
+    }
+    const conn = await getGitConnectionsRepository().getById(str(body.connectionId, 'connectionId', { max: 120 }));
+    if (!conn?.credentials_enc || conn.provider !== 'github' ||
+        (conn.scope === 'personal' ? conn.owner_id !== req.user!.id : !req.user!.is_admin)) {
+      return sendJson(res, 403, { error: 'Choose your own GitHub connection. Only administrators may create with a shared connection.' });
+    }
+    const store = getGitReposRepository();
+    if ((await store.listByProject(req.params.id)).some(r => r.name.toLowerCase() === name.toLowerCase())) {
+      return sendJson(res, 409, { error: 'This project already has a repository with that name.' });
+    }
+    const id = generateId();
+    let created = false;
+    try {
+      const { token } = JSON.parse(decrypt(conn.credentials_enc, config.secretKey));
+      if (!token) return sendJson(res, 400, { error: 'Reconnect GitHub before creating a repository.' });
+      const post = (endpoint: string, data: object) => fetch('https://api.github.com/' + endpoint, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const result = await post(org ? 'orgs/' + org + '/repos' : 'user/repos', {
+        name, private: body.visibility !== 'public', auto_init: body.readme,
+        gitignore_template: body.readme && body.ignore || undefined,
+        license_template: body.readme && body.license || undefined,
+      });
+      if (result.status !== 201) return sendJson(res, 502, { error: 'GitHub declined creation (' + result.status + '). Check the name, owner and repository creation permissions.' });
+      created = true;
+      appendAudit(null, req.user!.id, 'repo.create', 'repo:' + id, { name, org, connectionId: conn.id, visibility: body.visibility }, req.ip);
+      const remote = await result.json() as { full_name: string; default_branch: string; private: boolean };
+      const [owner, repoName] = remote.full_name.split('/');
+      if (!/^[\w-]+$/.test(owner) || remote.full_name !== owner + '/' + name || repoName !== name ||
+          org && owner.toLowerCase() !== org.toLowerCase() || remote.private !== (body.visibility === 'private')) throw new Error();
+      if (body.readme && remote.default_branch !== branch) {
+        if (!remote.default_branch || !await validBranch(remote.default_branch)) throw new Error();
+        const rename = await post('repos/' + remote.full_name + '/branches/' + encodeURIComponent(remote.default_branch) + '/rename', { new_name: branch });
+        if (!rename.ok || (await rename.json() as { name: string }).name !== branch) throw new Error();
+      }
+      const repo = await store.create({
+        id, project_id: req.params.id, name, url: 'https://github.com/' + remote.full_name + '.git',
+        provider: 'github', status: body.readme ? 'cloning' : 'error', default_branch: branch,
+        identity: null, last_synced_at: null, last_error: body.readme ? null : emptyMessage,
+        created_at: now(), connection_id: conn.id,
+      });
+      if (body.readme) await runInBackground('repo-sync', { repoId: id, projectId: req.params.id });
+      sendJson(res, 201, { repo: withProgress(repo) });
+    } catch {
+      sendJson(res, 502, { error: (created ? 'GitHub created the repository but setup failed.' : 'Could not confirm creation.') +
+        ' Check GitHub and refresh Repositories. If missing here, import the existing repository through Browse connection.' });
+    }
+  });
+  router.post('/api/projects/:id/repos/:repoId/initialize', async (req, res) => {
+    if (!await requireRepoWrite(req, res)) return;
+    const store = getGitReposRepository();
+    const repo = await store.getByIdForProject(req.params.repoId, req.params.id);
+    if (!repo) return sendJson(res, 404, { error: 'Repository not found' });
+    const branch = str((req.body as Record<string, unknown>).branch, 'branch', { max: 255 }).trim();
+    if (!await validBranch(branch)) return sendJson(res, 400, { error: 'Enter a valid branch name.' });
+    const remote = URL.parse(repo.url);
+    if (!remote || remote.protocol !== 'https:' || remote.username || remote.password || remote.search || remote.hash) {
+      return sendJson(res, 400, { error: 'Use an HTTPS clone URL without embedded credentials.' });
+    }
+    const conn = repo.connection_id && await getGitConnectionsRepository().getById(repo.connection_id);
+    if (conn && conn.scope === 'personal' && conn.owner_id !== req.user!.id ||
+        (!conn || conn.scope === 'shared') && !req.user!.is_admin) {
+      return sendJson(res, 403, { error: 'Use your own Git connection or ask a portal administrator to initialize this repository.' });
+    }
+    if (syncInFlight.has(repo.id)) return sendJson(res, 409, { error: 'Wait for sync to finish.' });
+    try {
+      if (!await pushReadme(repo, branch, req)) {
+        return sendJson(res, 409, { error: 'The remote already has Git references. Choose an existing branch and sync.' });
+      }
+    } catch {
+      return sendJson(res, 502, { error: 'Could not confirm the first commit. Check write access and branch rules, then sync before retrying.' });
+    }
+    branchListCache.delete(repo.id);
+    await store.updateStatus(repo.id, 'cloning', { defaultBranch: branch, lastError: null });
+    await runInBackground('repo-sync', { repoId: repo.id, projectId: repo.project_id });
+    sendJson(res, 202, { ok: true, branch });
+  });
 
   // GET /api/projects/:id/repos
   router.get('/api/projects/:id/repos', async (req: PortalRequest, res: PortalResponse): Promise<void> => {

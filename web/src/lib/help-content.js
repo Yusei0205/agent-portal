@@ -41,7 +41,7 @@ export const HELP_TOPICS = [
       { heading: '2. Connect an agent and your code', steps: true, items: [
         'In **Advanced** mode, open **Agent setup › Sign-ins**. Add a sign-in for the engine you intend to use, and follow its sign-in instructions. The available engines and models depend on your deployment and credentials; the portal AI provider may also supply a fallback.',
         'Open **Connections › Git connections**, connect your Git host and give it access to the repository. An agent sign-in and a code-host connection serve different purposes; you need both to work on private code.',
-        'Open **Workspaces › Repositories**, add the repository, select the branch you want and wait until it is ready. Resolve any connection or clone error shown before starting work.',
+        'Open **Workspaces › Repositories** and select **Add repositories**. Create a GitHub repository or add an existing one. For an empty remote, select **Initialize repository** to push a README. Wait for **ready**.',
         'Under **Workspaces**, create a named workspace containing the repositories the task needs. If the task needs AWS, ask an owner to configure the project account under **Workspaces › AWS**.',
         'Checkpoint: a repository is ready and your intended engine has a usable sign-in. For a task without code, you can use **Playground** instead.',
       ], topics: ['agent-setup', 'connections', 'workspaces', 'code-map'] },
@@ -492,7 +492,8 @@ export const HELP_TOPICS = [
         heading: 'Tabs',
         rows: [
           ['Workspaces', 'Group repositories into named workspaces. Pick one when you start a session to check them all out together. **AI review and merge by default** preselects automatic merging and full tool access for new sessions.'],
-          ['Repositories', 'Add the project\'s repositories from a connected Git host. A repository must be ready before sessions can use it.'],
+          ['Repositories', 'Use **Add repositories → Create repository** to create a private or public GitHub repository. Leave Organization blank for your connected account. Keep README enabled to sync immediately.'],
+          ['Empty repositories', 'Use **Browse connection** or **Add by URL** for an existing HTTPS remote. Choose the initial branch and click **Initialize repository** to push README.md and sync. This requires write access. For an existing branch, use **Branches → Make default**, then **Sync**.'],
           ['Code map', 'Search a repository\'s functions, classes and files and see how they connect (see Code map).'],
           ['AWS', 'AWS accounts for the project. The account marked **agents use this** is given to every cloud session, so the `aws` CLI and SDKs work in the agent\'s shell.'],
         ],

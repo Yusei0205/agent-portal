@@ -111,6 +111,7 @@
 /* ── Inner dialog tab bar ─────────────────────────────── */
 .conn-dialog-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 14px;

@@ -58,7 +58,7 @@ Detailed Help topics: **Getting started** (`#/help/getting-started`), **Finding 
 
 1. In **Advanced** mode, open **Agent setup › Sign-ins**. Add a sign-in for the engine you intend to use, and follow its sign-in instructions. The available engines and models depend on your deployment and credentials; the portal AI provider may also supply a fallback.
 2. Open **Connections › Git connections**, connect your Git host and give it access to the repository. An agent sign-in and a code-host connection serve different purposes; you need both to work on private code.
-3. Open **Workspaces › Repositories**, add the repository, select the branch you want and wait until it is ready. Resolve any connection or clone error shown before starting work.
+3. Open **Workspaces › Repositories** and select **Add repositories**. Create a GitHub repository or add an existing one. For an empty remote, select **Initialize repository** to push a README. Wait for **ready**.
 4. Under **Workspaces**, create a named workspace containing the repositories the task needs. If the task needs AWS, ask an owner to configure the project account under **Workspaces › AWS**.
 5. Checkpoint: a repository is ready and your intended engine has a usable sign-in. For a task without code, you can use **Playground** instead.
 
@@ -392,7 +392,13 @@ The Repositories tab lists every git repository attached to the project and lets
 
 **Adding repositories — Browse connection**
 
-Click **Add repositories** to open the dialog. The **Browse connection** tab lets you select repos from an existing Git connection:
+**Create on GitHub** — Select **Add repositories → Create repository**. Choose a GitHub connection with creation permission. Leave Organization blank to use the connected account or enter an organization login. Set the name, visibility (private by default) and branch. Keep **Initialize with README.md** enabled to sync immediately. Optionally select a .gitignore template and license. **Create & connect** creates the remote on GitHub. If setup fails after creation, check GitHub before retrying and import the existing repository if needed.
+
+**Start with an empty repository** — Add an existing HTTPS repository through **Browse connection** or **Add by URL**, or create one without a README. On the repository card, choose the initial branch and click **Initialize repository**. This pushes README.md to the remote, verifies the commit and syncs it. GitHub, Bitbucket, CodeCommit and other HTTPS Git hosts must allow the first push. If someone has already pushed, select **Branches → Make default** for the existing branch and click **Sync**.
+
+Both actions require a signed-in project owner or editor using their own connection. Portal administrators can also use shared connections or initialize URL imports using the server’s Git access.
+
+The **Browse connection** tab lets you select repos from an existing Git connection:
 
 1. **Choose a connection** from the dropdown. If no connections are configured, follow the link to **Connections → Git**.
 2. **Search** the repo list with the search box (debounced — waits 350 ms after you stop typing).
