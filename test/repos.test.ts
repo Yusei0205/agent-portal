@@ -9,6 +9,11 @@
 
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
 
 describe('Repositories API', () => {
@@ -174,6 +179,79 @@ describe('Repositories API', () => {
       method: 'PUT', body: { branch: 'x' }, cookie: adminCookie,
     });
     assert.equal(other.status, 404, 'a repository of another project cannot be changed through this one');
+  });
+
+  it('initializes an empty remote, syncs the selected branch and refuses a second initialization', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'empty-git-'));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    const url = 'https://git.invalid/empty.git';
+    const vars = {
+      GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.' + pathToFileURL(dir).href + '.insteadOf',
+      GIT_CONFIG_VALUE_0: url, GIT_ALLOW_PROTOCOL: 'file', PORTAL_DISABLE_GIT_SYNC: '0',
+    };
+    const saved = Object.keys(vars).map(key => [key, process.env[key]] as const);
+    try {
+      git('init', '--bare', '--initial-branch=main');
+      Object.assign(process.env, vars);
+      const path = `/api/projects/${projectId}/repos`;
+      const added = await fetchJson(baseUrl, path, { cookie: adminCookie, method: 'POST',
+        body: { name: 'empty-test', url, provider: 'git', defaultBranch: 'main' } });
+      const id = (added.body as { repo: { id: string } }).repo.id;
+      async function waitFor(status: string) {
+        let repo;
+        for (let i = 0; i < 100; i++) {
+          const result = await fetchJson(baseUrl, path + '/' + id, { cookie: adminCookie });
+          repo = (result.body as { repo: { status: string; last_error: string; default_branch: string } }).repo;
+          if (repo.status === status) return repo;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        throw new Error(JSON.stringify(repo));
+      }
+      assert.match((await waitFor('error')).last_error, /repository is empty/);
+      const initialize = (branch: string) => fetchJson(baseUrl, path + '/' + id + '/initialize',
+        { cookie: adminCookie, method: 'POST', body: { branch } });
+      assert.equal((await initialize('../bad')).status, 400);
+      const pushed = await initialize('develop');
+      assert.equal(pushed.status, 202, JSON.stringify(pushed.body));
+      assert.equal((await waitFor('ready')).default_branch, 'develop');
+      assert.equal(git('show', 'develop:README.md'), '# empty-test');
+      assert.equal((await initialize('another')).status, 409);
+      assert.equal(git('branch', '--format=%(refname:short)'), 'develop');
+    } finally {
+      for (const [key, value] of saved) {
+        if (value == null) delete process.env[key];
+        else process.env[key] = value;
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('creates a private GitHub repository, renames the default branch and links the connection', async () => {
+    const options = { method: 'POST', cookie: adminCookie };
+    const conn = await fetchJson(baseUrl, '/api/git-connections', { ...options,
+      body: { name: 'My GitHub', provider: 'github', scope: 'personal', credentials: { token: 'fake-token' } } });
+    const connectionId = (conn.body as { connection: { id: string } }).connection.id;
+    const original = globalThis.fetch;
+    const calls: unknown[] = [];
+    globalThis.fetch = async (input, init) => {
+      if (!String(input).startsWith('https://api.github.com/')) return original(input, init);
+      calls.push([String(input), init?.method, JSON.parse(String(init?.body))]);
+      if (String(input).endsWith('/rename')) return Response.json({ name: 'trunk' });
+      return Response.json({ full_name: 'team/demo', private: true, default_branch: 'main' }, { status: 201 });
+    };
+    try {
+      const result = await fetchJson(baseUrl, `/api/projects/${projectId}/repos/github`, { ...options,
+        body: { connectionId, name: 'demo', organization: 'team', visibility: 'private', branch: 'trunk', readme: true, ignore: 'Node', license: 'mit' } });
+      assert.equal(result.status, 201, JSON.stringify(result.body));
+      const { repo } = result.body as { repo: Record<string, unknown> };
+      assert.equal(repo.connection_id, connectionId);
+      assert.equal(repo.url, 'https://github.com/team/demo.git');
+      assert.equal(repo.default_branch, 'trunk');
+      assert.deepEqual(calls, [
+        ['https://api.github.com/orgs/team/repos', 'POST', { name: 'demo', private: true, auto_init: true, gitignore_template: 'Node', license_template: 'mit' }],
+        ['https://api.github.com/repos/team/demo/branches/main/rename', 'POST', { new_name: 'trunk' }],
+      ]);
+    } finally { globalThis.fetch = original; }
   });
 
   it('requires authentication', async () => {

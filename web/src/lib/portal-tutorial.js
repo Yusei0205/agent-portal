@@ -8,7 +8,7 @@ export const TUTORIAL_LESSONS = [
   { id: 'connect', title: 'Connect your tools', icon: 'plug', screen: 'Setup', page: { tab: 'config', sub: 'sign-ins' }, topics: ['agent-setup', 'connections', 'workspaces'], steps: [
     { label: 'Agent setup', text: 'Add your engine sign-in under Agent setup → Sign-ins.', result: 'Engines need their CLI on the portal server. Kiro checks PATH and Windows installation folders; its desktop editor is separate.', example: 'Sign-ins → Add sign-in' },
     { label: 'Connections', text: 'Connect your Git host under Connections → Git connections.', result: 'The code connection gives access to repositories; it is separate from your AI sign-in.', example: 'Git connections → GitHub' },
-    { label: 'Workspaces', text: 'Add a repository, wait until it is ready, then group it in a workspace.', result: 'Pick this workspace when starting a session to give the agent your code.', example: 'Repositories → Ready' },
+    { label: 'Workspaces', text: 'Create a GitHub repository or add one under Repositories. Initialize it if empty.', result: 'Once ready, group it in a workspace and select it for your session.', example: 'Add repositories → Create repository' },
   ] },
   { id: 'context', title: 'Share useful context', icon: 'knowledge', screen: 'Knowledge & files', page: { tab: 'knowledge', project: true }, topics: ['knowledge', 'vault', 'project-memory'], steps: [
     { label: 'Documents', text: 'Upload requirements, or choose Build from repositories in Knowledge.', result: 'The agent can use your requirements and system documentation.', example: 'requirements.md' },
