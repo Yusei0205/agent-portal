@@ -363,6 +363,40 @@ describe('GET /api/engines/claude-code/models — subscription_token credential'
   });
 });
 
+describe('GET /api/engines/claude-code/models — portal provider belongs to another engine', () => {
+  let baseUrl: string;
+  let cookie: string;
+  let userId: string;
+
+  before(async () => {
+    const ts = await createTestServer();
+    baseUrl = ts.baseUrl;
+    cookie = await loginAdmin(baseUrl);
+    const adminEmail = getDb().prepare('SELECT email FROM users WHERE is_admin = 1').get() as { email: string };
+    userId = getUserId(adminEmail.email);
+    getDb().prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('provider.mode', 'kiro')").run();
+  });
+
+  after(async () => { await cleanup(); _clearEngineModelCache(); });
+
+  it('lists the models of the signed-in Claude plan, not a "Provider mode kiro" error, when none is marked default', async () => {
+    const none = await fetchJson(baseUrl, '/api/engines/claude-code/models?refresh=1', { cookie });
+    const noneBody = none.body as { models: unknown[]; error?: string };
+    assert.deepEqual(noneBody.models, []);
+    assert.match(String(noneBody.error), /No Claude Code sign-in/);
+    assert.doesNotMatch(String(noneBody.error), /Provider mode/);
+
+    const credId = createClaudeCodeCredential(userId, 'subscription_token', { secret: 'sub-token-fake' });
+    getDb().prepare('UPDATE engine_credentials SET is_default = 0 WHERE id = ?').run(credId);
+    const r = await fetchJson(baseUrl, '/api/engines/claude-code/models?refresh=1', { cookie });
+    const body = r.body as { models: Array<{ id: string }>; source: string; error?: string; runsAs: { kind: string; label: string } };
+    assert.equal(body.error, undefined);
+    assert.equal(body.source, 'static');
+    assert.ok(body.models.some((m) => m.id.includes('sonnet')));
+    assert.deepEqual(body.runsAs, { kind: 'credential', label: 'Test CC Cred' });
+  });
+});
+
 // ── Claude Code: api_key credential → Anthropic live listing ─────────────────
 
 describe('GET /api/engines/claude-code/models — api_key credential (mocked fetch)', () => {

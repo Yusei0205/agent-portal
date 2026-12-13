@@ -759,7 +759,15 @@ export async function getEngineModels(
       return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Provider is set to Demo mode. Configure Anthropic or Bedrock to list real models.' });
     }
 
-    return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: `Provider mode "${mode}" is not supported for model listing.` });
+    // The portal provider belongs to another engine (Kiro, Codex...), so it says nothing about Claude Code. Use the
+    // person's own Claude sign-in (their oldest usable one, since none is marked as the default) instead of an error.
+    const mine = (await getCredentialsRepository().listByUser(userId))
+      .filter((c) => c.engine === 'claude-code' && c.mode === 'subscription_token' && c.secret_enc)
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
+    if (mine) {
+      return toCache(engine, cacheId, { models: SUBSCRIPTION_MODELS, source: 'static', runsAs: { kind: 'credential', label: String(mine.name) } });
+    }
+    return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'No Claude Code sign-in is set up. Add one in Connect > Agent sign-ins.' });
   }
 
   return { models: [], source: 'none', runsAs: { kind: 'portal', label: 'Unknown' }, error: `Unknown engine: ${engine}` };
