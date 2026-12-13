@@ -661,10 +661,11 @@ describe('GET/PUT /api/settings/review', () => {
   after(async () => { await cleanup(); });
 
   it('GET returns mergeThreshold and rateCard', async () => {
+    run("DELETE FROM settings WHERE key = 'review.mergeThreshold'"); // earlier tests in this file set one
     const r = await fetchJson(baseUrl, '/api/settings/review', { cookie });
     assert.equal(r.status, 200);
     const body = r.body as Record<string, unknown>;
-    assert.ok(body.mergeThreshold);
+    assert.equal(body.mergeThreshold, 'low', 'default: medium and worse block the merge, so they get fixed');
     const rc = body.rateCard as Record<string, unknown>;
     assert.ok(typeof rc.inputUsd === 'number');
     assert.ok(typeof rc.outputUsd === 'number');

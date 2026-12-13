@@ -95,7 +95,7 @@ createRoot(document.getElementById('root')).render(<NewSessionDialog project={{i
     assert.equal(await trust.isChecked(),false);
     await picker.selectOption('a');
     await picker.selectOption('');
-    assert.equal(await merge.isChecked(),false);
-    assert.equal(await trust.isChecked(),false);
+    assert.equal(await merge.isChecked(),true,'no workspace: autonomous delivery is ticked by default');
+    assert.equal(await trust.isChecked(),true);
   } finally { await browser.close(); }
 });

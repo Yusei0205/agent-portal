@@ -54,7 +54,7 @@ export const HELP_TOPICS = [
       { heading: '4. Run your first session', steps: true, items: [
         'Open **Sessions** and start a new session (**Alt+N**). Choose your workspace, engine, sign-in, agent and model from the available options.',
         'Give a concrete goal, for example: "Read the login flow, explain why invalid email is accepted, add validation using the existing pattern, and run the relevant tests. Report the changed files and evidence." Include acceptance criteria and any restrictions.',
-        'For autonomous delivery, tick **AI may review, fix, verify and merge this session’s PR**. This allows tool calls and continues through PR creation, separate review, fixes, GitHub checks and merge. Leave it off when you want to control merging. Set iteration limits for the task.',
+        'For autonomous delivery, **AI may review, fix, verify and merge this session’s PR** is ticked by default. This allows tool calls and continues through PR creation, separate review, fixes, GitHub checks and merge. Untick it when you want to control merging. Set iteration limits for the task.',
         'Start the session and follow the conversation. Send clarifications with **Ctrl+Enter**; use the **Inbox** if the agent is waiting for approval or an answer.',
         'Checkpoint: the agent describes the task and either starts work or clearly explains what is blocking it. **Demo** simulates a run when available; it does not perform real work.',
       ], topics: ['sessions', 'inbox'] },

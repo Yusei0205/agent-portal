@@ -168,7 +168,7 @@ export function getMergeThreshold(): MergeThreshold {
       }
     } catch { /* fall through */ }
   }
-  return 'high';
+  return 'low';
 }
 
 export function getRateCard(): RateCard {

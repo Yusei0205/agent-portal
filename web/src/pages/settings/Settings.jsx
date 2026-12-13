@@ -238,9 +238,9 @@ function BudgetTab({ settings, isAdmin, onSaved }) {
 
 const MERGE_THRESHOLDS = [
   { value: 'critical', label: 'No gate — nothing blocks merge', description: 'Any finding severity is acceptable — nothing blocks merge.' },
-  { value: 'high',     label: 'High or lower (default)', description: 'High is the worst finding you can still merge. Critical findings block the merge.' },
+  { value: 'high',     label: 'High or lower', description: 'High is the worst finding you can still merge. Critical findings block the merge.' },
   { value: 'medium',   label: 'Medium or lower', description: 'Medium is the worst finding you can still merge. Critical and High findings block the merge.' },
-  { value: 'low',      label: 'Low or lower', description: 'Low is the worst finding you can still merge. Critical, High, and Medium findings block the merge.' },
+  { value: 'low',      label: 'Low or lower (default)', description: 'Low is the worst finding you can still merge. Critical, High, and Medium findings block the merge.' },
   { value: 'info',     label: 'Info only', description: 'Info is the worst finding you can still merge. Only informational findings can pass through.' },
   { value: 'none',     label: 'Zero findings required', description: 'No findings at all — even Info blocks the merge.' },
 ];
@@ -416,7 +416,7 @@ function ScanAllowlistEditor() {
 
 function CodeReviewTab({ user }) {
   const isAdmin = user?.is_admin;
-  const [threshold, setThreshold] = useState('high');
+  const [threshold, setThreshold] = useState('low');
   const [rateCard, setRateCard] = useState({ inputUsd: 3, outputUsd: 15, cacheWriteUsd: 3.75, cacheReadUsd: 0.30 });
   const [prCommentMode, setPrCommentMode] = useState('manual');
   // LiteLLM
@@ -437,7 +437,7 @@ function CodeReviewTab({ user }) {
       api.get('/api/settings/review'),
       api.get('/api/settings'),
     ]).then(([r, s]) => {
-      setThreshold(r.mergeThreshold ?? 'high');
+      setThreshold(r.mergeThreshold ?? 'low');
       if (r.rateCard) setRateCard(r.rateCard);
       setPrCommentMode(r.prCommentMode ?? 'manual');
       const prov = s.provider?.mode ?? '';
