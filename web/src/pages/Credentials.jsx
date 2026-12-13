@@ -148,6 +148,18 @@ function ClaudePlanSignIn({ name, isDefault, onDone, fallback = null }) {
     return () => { live = false; api.post('/api/claude-login/cancel', {}).catch(() => {}); };
   }, []);
 
+  // The CLI's own tab can finish the sign-in through its localhost callback; save it as soon as it does.
+  useEffect(() => {
+    if (!url || busy) return undefined;
+    const t = setInterval(() => {
+      api.get('/api/claude-login/status').then((r) => {
+        if (r.login?.status === 'complete') { clearInterval(t); finish(''); }
+        else if (r.login?.status === 'failed') { clearInterval(t); setError(r.login.error); setUrl(null); }
+      }).catch(() => {});
+    }, 2000);
+    return () => clearInterval(t);
+  }, [url, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!support) return null;
   // No `claude` command on this host (the cloud portal): sign in without it.
   if (!support.supported) return fallback;
@@ -163,14 +175,14 @@ function ClaudePlanSignIn({ name, isDefault, onDone, fallback = null }) {
     setBusy(false);
   };
 
-  const finish = async () => {
+  async function finish(pasted = code) {
     setBusy(true); setError(null);
     try {
       const { credential } = await api.post('/api/claude-login/complete',
-        { code: code.trim(), name: name.trim() || undefined, isDefault });
+        { code: pasted.trim(), name: name.trim() || undefined, isDefault });
       onDone(credential);
     } catch (err) { setError(err.message); setBusy(false); }
-  };
+  }
 
   return (
     <div className="field">
@@ -183,7 +195,7 @@ function ClaudePlanSignIn({ name, isDefault, onDone, fallback = null }) {
         <div className="stack">
           <p className="field-hint">
             1. Approve access in the tab that opened (<a href={safeUrl(url)} target="_blank" rel="noopener noreferrer">open it again</a>).
-            {' '}2. Copy the code Claude shows you and paste it here.
+            {' '}2. If that tab says you are signed in, this finishes by itself. If it shows a code, paste it here.
           </p>
           <div style={{ display: 'flex', gap: 6 }}>
             <input
@@ -191,7 +203,7 @@ function ClaudePlanSignIn({ name, isDefault, onDone, fallback = null }) {
               placeholder="Paste the code" autoComplete="off" spellCheck={false} aria-label="Code from Claude"
               style={{ flex: 1 }}
             />
-            <button type="button" className="btn btn-primary" onClick={finish} disabled={busy || code.trim().length < 10}>
+            <button type="button" className="btn btn-primary" onClick={() => finish()} disabled={busy || code.trim().length < 10}>
               {busy ? 'Checking…' : 'Finish'}
             </button>
           </div>

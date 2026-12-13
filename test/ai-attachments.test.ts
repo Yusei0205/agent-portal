@@ -1282,3 +1282,46 @@ describe('AI Attachments — diagram refresh: new attachmentIds replaces old', (
     assert.ok(String(wf!.goal).includes(att2Filename), 'new att in goal');
   });
 });
+
+// ── Videos ─────────────────────────────────────────────────────────────────────
+
+describe('AI Attachments — videos', () => {
+  let baseUrl: string;
+  let cookie: string;
+  let projectId: string;
+  const ftyp = (size: number): Buffer => { const b = Buffer.alloc(size, 7); b.write('ftypisom', 4, 'ascii'); return b; };
+
+  before(async () => {
+    const ts = await createTestServer();
+    baseUrl = ts.baseUrl;
+    ({ cookie, projectId } = await setupProject(baseUrl));
+  });
+
+  after(async () => { await cleanup(); });
+
+  it('accepts real MP4, WEBM and AVI files, up to 50 MB', async () => {
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(64, 1)]);
+    const avi = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('AVI '), Buffer.alloc(64, 1)]);
+    for (const [name, data] of [['clip.mp4', ftyp(30 * 1024 * 1024)], ['clip.webm', webm], ['clip.avi', avi]] as const) {
+      const r = await uploadFile(baseUrl, cookie, projectId, name, data, 'video/mp4');
+      assert.equal(r.status, 201, `${name}: ${JSON.stringify(r.body)}`);
+    }
+  });
+
+  it('refuses a file named .mp4 that is not a video', async () => {
+    const fake = await uploadFile(baseUrl, cookie, projectId, 'fake.mp4', Buffer.from('<html>not a video</html>'), 'video/mp4');
+    assert.equal(fake.status, 400);
+    assert.match(String(fake.body.error), /MP4 video/);
+  });
+
+  it('allows 50 MB chat attachments for a session whose engine runs on this machine, 2 MB otherwise', async () => {
+    const limits = (await fetchJson(baseUrl, '/api/attachment-limits', { cookie })).body as any;
+    assert.equal(limits.engines.codex.fileBytes, 50 * 1024 * 1024);
+    assert.equal(limits.chat.fileBytes, 2 * 1024 * 1024, 'without a session engine the limits that hold everywhere');
+    process.env.PORTAL_CODEX_AGENTCORE_RUNTIME_ARN = 'arn:aws:bedrock-agentcore:test';
+    try {
+      const cloud = (await fetchJson(baseUrl, '/api/attachment-limits', { cookie })).body as any;
+      assert.equal(cloud.engines.codex.fileBytes, 2 * 1024 * 1024, 'a cloud runner receives the files: the small limits stay');
+    } finally { delete process.env.PORTAL_CODEX_AGENTCORE_RUNTIME_ARN; }
+  });
+});

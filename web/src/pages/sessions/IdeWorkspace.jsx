@@ -321,7 +321,7 @@ export function ComposerBar({
   }, [workflow?.id]);
   const [attachmentIds, setAttachmentIds] = useState([]);
   // 50 MB each on the cloud portal (files go straight to storage), 2 MB each on a local install; the portal says which.
-  const attachLimits = useAttachmentLimits();
+  const attachLimits = useAttachmentLimits(workflow?.engine ?? '');
   const [attachmentsBusy, setAttachmentsBusy] = useState(false);
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentInputRef = useRef(null);

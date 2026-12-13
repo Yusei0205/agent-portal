@@ -4,7 +4,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
-import { cavemanMode, setCavemanMode, cavemanInstructions, withCavemanGuidance, CAVEMAN_REMINDER, ponytailMode, setPonytailMode, ponytailInstructions, withSessionGuidance, withPonytailGuidance, PONYTAIL_REMINDER } from '../server/agent/caveman-guidance.ts';
+import { cavemanMode, setCavemanMode, cavemanInstructions, withCavemanGuidance, CAVEMAN_REMINDER, ponytailMode, setPonytailMode, ponytailInstructions, withSessionGuidance, withPonytailGuidance, PONYTAIL_REMINDER, PRINCIPLES_INDEX } from '../server/agent/caveman-guidance.ts';
 
 describe('caveman guidance text', () => {
   it('uses the bundled ruleset, first in the prompt', () => {
@@ -34,6 +34,8 @@ describe('ponytail guidance text', () => {
     const text = ponytailInstructions();
     assert.doesNotMatch(text, /^---/);
     assert.match(text, /lazy senior developer/i);
+    assert.match(text, /# Laziness Protocol/, 'the laziness protocol is part of the lean-code rules, for every engine');
+    assert.match(text, /Prefer deletion/);
     const first = withPonytailGuidance('Fix it', true, true);
     assert.ok(first.startsWith('Coding rules for this whole session'), 'the rules come first');
     assert.ok(first.endsWith('\n\nFix it'), 'the task stays last and unchanged');
@@ -88,9 +90,12 @@ describe('starting a session with terse replies', () => {
     assert.equal(cavemanMode(both) && ponytailMode(both), true);
   });
 
-  it('guidance: nothing when both styles are off, each style on its own, or both together', async () => {
+  it('guidance: only the principle-skills index when both styles are off, each style on its own, or both together', async () => {
     const a = await start({ engine: 'claude-code' });
-    assert.equal(withSessionGuidance('Fix it', a, true), 'Fix it');
+    assert.equal(withSessionGuidance('Fix it', a, true), `Fix it\n\n${PRINCIPLES_INDEX}`, 'the first turn names the principle skills');
+    assert.equal(withSessionGuidance('Next', a, false), 'Next', 'later turns are left alone');
+    assert.match(PRINCIPLES_INDEX, /principle-fix-root-causes/);
+    assert.match(PRINCIPLES_INDEX, /show-me-your-work, why\./);
     await setPonytailMode(a, true);
     const first = withSessionGuidance('Fix it', a, true);
     assert.match(first, /lazy senior developer/i);

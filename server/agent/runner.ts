@@ -183,7 +183,7 @@ const fireHook = fireRunLifecycleHook;
 
 // ── Fingerprinting (FR-GUARD-8) ───────────────────────────────────────────────
 // The helpers live in tool-policy.ts so the AgentCore runners use the same code.
-import { inputFingerprint, rememberKey, approvalView } from './tool-policy.ts';
+import { inputFingerprint, rememberKey, approvalView, trustCovers } from './tool-policy.ts';
 export { inputFingerprint, rememberKey, MAX_REVIEWABLE_COMMAND } from './tool-policy.ts';
 
 /**
@@ -495,6 +495,7 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     }).catch(() => { /* retry the durable flag on the next poll */ }).finally(() => { checkingAutomationStop = false; });
   }, 2000) : null;
   automationStopTimer?.unref();
+  let trustWatch: ReturnType<typeof setInterval> | null = null;
   // Set when a limit (not a person) aborts the run; read on both the success and abort paths.
   let _stopReason: string | null = null;
 
@@ -529,7 +530,7 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     const permissions = await loadRunPermissions(workflow.project_id ? String(workflow.project_id) : null);
 
     if (sessionAutoMerge(workflowId) && workflow.kind !== 'review') {
-      prompt += '\n\nAutonomous delivery is enabled for this session. Complete the task and relevant tests without waiting for routine tool approvals. Commit changes on a feature branch and push it when possible. The portal handles PR publication, a separate code review, CI checks, bounded fixes and merging. Do not merge the PR yourself, bypass branch protection, or report delivery complete before the host confirms the merge. Finish this run when the implementation or requested fix is ready so the portal can continue delivery. Report concrete blockers with evidence.';
+      prompt += '\n\nAutonomous delivery is enabled for this session. Complete the task and relevant tests without waiting for routine tool approvals. Commit changes on a feature branch and push it when possible. The portal handles PR publication, a separate code review, CI checks, bounded fixes and merging. Do not merge the PR yourself, bypass branch protection, or report delivery complete before the host confirms the merge. Finish this run when the implementation or requested fix is ready so the portal can continue delivery. Report concrete blockers with evidence. Your job is to make the change work: follow the repository\'s code_standard.md if it has one, and write tests that target the module\'s interface (what callers can observe), never tests that duplicate the internal implementation. A separate reviewer then makes it good and fixes what it finds.';
     }
 
     // Build the AgentRun descriptor
@@ -559,6 +560,11 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     // Set up the run's approval map
     const runApprovals = new Map<string, PendingApproval>();
     pendingApprovals.set(runId, runApprovals);
+    // "Trust tools" can change while a turn runs (the session settings, /tools): follow it, so it applies at once.
+    trustWatch = setInterval(() => {
+      void repo.getWorkflowById(workflowId).then((current) => { if (current) agentRun.trusted = Number(current.trust_tools) === 1; }).catch(() => undefined);
+    }, 2000);
+    trustWatch.unref?.();
 
     const runContext: RunContext = {
       run: agentRun,
@@ -678,7 +684,8 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
           remoteUrl: reviewRepo.url, baseRef: review.base_ref, headRef: review.head_ref, baseSha: review.dest_sha, headSha: review.source_sha,
           fetchEnv: await _getCloneEnv(reviewRepo as any), signal: ctrl.signal });
         await getReviewsRepository().update(review.id, { source_sha: evidence.headSha, dest_sha: evidence.baseSha, head_commit_sha: evidence.headSha });
-        agentRun.goal += `\n\nReview evidence is prepared in diff.patch and review-context.json. The repository is checked out at reviewed head ${evidence.headSha}; base ${evidence.baseSha}; merge base ${evidence.mergeBaseSha}. Read that pinned patch and its ${evidence.files.length} changed files. Do not substitute another revision or claim a review if this evidence cannot be inspected.`;
+        // Absolute paths: the agent works inside repos/<name>, one level below where these files are written.
+        agentRun.goal += `\n\nReview evidence is prepared in ${path.join(workDir, 'diff.patch')} and ${path.join(workDir, 'review-context.json')}. The repository is checked out at reviewed head ${evidence.headSha}; base ${evidence.baseSha}; merge base ${evidence.mergeBaseSha}. Read that pinned patch and its ${evidence.files.length} changed files. Do not substitute another revision or claim a review if this evidence cannot be inspected.`;
         emitRunEvent(runId, agentRun.projectId, workflowId, 'status', { text: `Prepared ${evidence.files.length} review files at ${evidence.headSha.slice(0, 12)} (patch SHA-256 ${evidence.patchSha256}).` });
       }
     }
@@ -919,6 +926,7 @@ ${portalToolsBriefing({
   } finally {
     // Clean up pending approvals
     if (automationStopTimer) clearInterval(automationStopTimer);
+    if (trustWatch) clearInterval(trustWatch);
     const runApprovals = pendingApprovals.get(runId);
     if (runApprovals) {
       for (const p of runApprovals.values()) {
@@ -1035,6 +1043,17 @@ async function awaitApproval(
     // database: look for it there as well.
     const poll = setInterval(() => {
       if (runApprovals.get(inputId) !== pending) { clearInterval(poll); return; }
+      // Trust tools turned on while this waited: release a call it covers, as if it had been trusted from the start.
+      if (run.trusted && trustCovers({ toolName, input: toolInput, workDir: run.workDir, rules: run.permissions.rules, planMode: run.planMode })) {
+        void repo.updateInputConditional(inputId, 'pending', { status: 'answered', response: JSON.stringify('approve'), allow_all: 0, answered_by: null, answered_at: now(), run_id: runId }).then((claimed) => {
+          if (!claimed || runApprovals.get(inputId) !== pending) return;
+          clearInterval(poll);
+          resolveApproval(runId, inputId, 'allow', { remember: false, message: '' });
+          emitRunEvent(runId, run.projectId, workflowId, 'approval-resolved', { inputId, status: 'approved', allowAll: false, by: 'Trust tools' });
+          if (run.projectId) emit(run.projectId, { type: 'input.resolved', inputId, status: 'answered' });
+        }).catch(() => { /* try again on the next tick */ });
+        return;
+      }
       repo.getInputByRunAndId(runId, inputId).then((row) => {
         if (!row || row.status !== 'answered' || runApprovals.get(inputId) !== pending) return;
         clearInterval(poll);

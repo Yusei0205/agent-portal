@@ -16,13 +16,19 @@ describe('bundled skills', () => {
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
   const skills = () => path.join(dir, '.claude', 'skills');
 
-  it('ships the four skills, each with its licence and a notice of where it came from', () => {
-    assert.deepEqual(BUNDLED_SKILLS.map((s) => s.name).sort(), ['caveman', 'frontend-design', 'ponytail', 'security-guidance']);
+  const PSTACK = BUNDLED_SKILLS.map((s) => s.name).filter((n) => n.startsWith('principle-') || n === 'show-me-your-work' || n === 'why');
+  const ALL = BUNDLED_SKILLS.map((s) => s.name).sort();
+
+  it('ships the portal skills and the pstack principle skills, each with its licence and a notice of where it came from', () => {
+    assert.deepEqual(ALL.filter((n) => !PSTACK.includes(n)), ['caveman', 'frontend-design', 'implement', 'ponytail', 'review-and-fix', 'security-guidance']);
+    assert.equal(PSTACK.length, 26);
+    for (const name of ['principle-laziness-protocol', 'principle-fix-root-causes', 'principle-prove-it-works', 'show-me-your-work', 'why']) assert.ok(PSTACK.includes(name), name);
+    const MIT = ['ponytail', 'implement', 'review-and-fix', ...PSTACK];
     for (const s of BUNDLED_SKILLS) {
       assert.match(s.name, SKILL_NAME);
-      assert.deepEqual(Object.keys(s.files).sort(), s.name === 'ponytail' ? ['AGENTS.md', 'LICENSE.txt', 'NOTICE.txt', 'SKILL.md'] : ['LICENSE.txt', 'NOTICE.txt', 'SKILL.md']);
-      assert.match(s.files['LICENSE.txt'], s.name === 'ponytail' ? /MIT License/ : /Apache License\s+Version 2\.0/);
-      assert.match(s.files['NOTICE.txt'], /anthropics\/claude-plugins-official|JuliusBrussee\/caveman|DietrichGebert\/ponytail/);
+      for (const file of ['SKILL.md', 'LICENSE.txt', 'NOTICE.txt']) assert.ok(s.files[file], `${s.name} has ${file}`);
+      assert.match(s.files['LICENSE.txt'], MIT.includes(s.name) ? /MIT License/ : /Apache License\s+Version 2\.0/);
+      assert.match(s.files['NOTICE.txt'], /anthropics\/claude-plugins-official|JuliusBrussee\/caveman|DietrichGebert\/ponytail|mattpocock\/skills|cursor\/plugins/);
       const front = /^---\n([\s\S]*?)\n---\n/.exec(s.files['SKILL.md']);
       assert.ok(front, `${s.name} has front matter`);
       assert.match(front[1], new RegExp(`^name: ${s.name}$`, 'm'));
@@ -32,7 +38,7 @@ describe('bundled skills', () => {
 
   it('writes them into .claude/skills, and the agent skill reader can load each one', async () => {
     const written = await ensureBundledSkills(dir);
-    assert.deepEqual(written.sort(), ['caveman', 'frontend-design', 'ponytail', 'security-guidance']);
+    assert.deepEqual(written.sort(), ALL);
     const read = skillReader([skills()]);
     for (const name of written) {
       assert.ok(fs.existsSync(path.join(skills(), name, 'LICENSE.txt')));
@@ -45,6 +51,10 @@ describe('bundled skills', () => {
     assert.match(String(read('caveman')), /Answer first/);
     assert.match(String(read('ponytail')), /smallest/i);
     assert.match(String(read('frontend-design')), /Typography/);
+    assert.match(String(read('principle-laziness-protocol')), /Prefer deletion/);
+    // A skill's own folders (references/, scripts/) are written too.
+    assert.ok(fs.existsSync(path.join(skills(), 'why', 'references', 'sources', 'slack.md')));
+    assert.ok(fs.existsSync(path.join(skills(), 'show-me-your-work', 'scripts', 'log.sh')));
   });
 
   it('seeds each skill once: an edit is kept, a deleted skill stays deleted, a second run writes nothing', async () => {
@@ -62,7 +72,7 @@ describe('bundled skills', () => {
     fs.mkdirSync(path.join(skills(), 'caveman'), { recursive: true });
     fs.writeFileSync(path.join(skills(), 'caveman', 'SKILL.md'), '# theirs\n');
     const written = await ensureBundledSkills(dir);
-    assert.deepEqual(written.sort(), ['frontend-design', 'ponytail', 'security-guidance']);
+    assert.deepEqual(written.sort(), ALL.filter((n) => n !== 'caveman'));
     assert.equal(fs.readFileSync(path.join(skills(), 'caveman', 'SKILL.md'), 'utf8'), '# theirs\n');
     assert.equal(fs.existsSync(path.join(skills(), 'caveman', 'LICENSE.txt')), false);
   });

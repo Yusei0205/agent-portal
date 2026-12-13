@@ -557,7 +557,7 @@ function SettingsPanel({ workflow, projectId }) {
           onChange={(e) => { setTrust(e.target.checked); if (!e.target.checked) setAutoMerge(false); }}
         />
         <label htmlFor="sess-trust" style={{ fontSize: '0.82rem' }}>
-          Trust tools (auto-approve all tool calls)
+          Trust tools (auto-approve tool calls; Codex still asks before leaving its sandbox)
         </label>
       </div>
 

@@ -2789,6 +2789,36 @@ async function main() {
       }
     }, page);
 
+    await test('Explorer: an image opens in a viewer, and right-click offers Download', async (p) => {
+      if (!demoSessionId) throw new Error('Could not create demo session');
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+      const form = new FormData();
+      form.append('file', new Blob([png], { type: 'image/png' }), 'smoke-pixel.png');
+      const up = await fetch(`${BASE}/api/workflows/${demoSessionId}/ide/upload`, {
+        method: 'POST', headers: { 'x-requested-with': 'agent-portal', cookie: sessionCookie ?? '' }, body: form,
+      });
+      if (!up.ok) throw new Error(`upload failed: HTTP ${up.status}`);
+      const listed = await apiGet(`/api/workflows/${demoSessionId}/ide/tree?scope=uploads`) as { entries?: Array<{ name: string }> };
+      if (!listed.entries?.some((e) => e.name === 'smoke-pixel.png')) throw new Error(`not in uploads: ${JSON.stringify(listed)}`);
+      await goto(p, `/p/${projectId}/sessions/${demoSessionId}`, 2000);
+      await p.reload({ waitUntil: 'domcontentloaded' }); // the tree loaded before the upload; read it again
+      await p.waitForSelector('.ide-workspace', { timeout: 8_000 });
+      const explorerBtn = p.locator('.ide-activity-btn[title*="Explorer"]').first();
+      if (await explorerBtn.getAttribute('aria-pressed') !== 'true') await explorerBtn.click();
+      const node = p.locator('.ide-tree [role="treeitem"]').filter({ hasText: 'smoke-pixel.png' }).first();
+      await node.waitFor({ timeout: 8000 });
+      await node.click();
+      const img = p.locator('.ide-media-view img').first();
+      await img.waitFor({ timeout: 5000 });
+      await p.waitForFunction(() => (document.querySelector('.ide-media-view img') as HTMLImageElement | null)?.naturalWidth === 1, null, { timeout: 5000 });
+      await node.click({ button: 'right' });
+      const download = p.locator('.ide-node-menu [role="menuitem"]').filter({ hasText: 'Download' });
+      await download.waitFor({ timeout: 3000 });
+      const [file] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), download.click()]);
+      if (file.suggestedFilename() !== 'smoke-pixel.png') throw new Error(`downloaded ${file.suggestedFilename()}`);
+      if (await p.locator('.ide-node-menu').count()) throw new Error('the menu stayed open after Download');
+    }, page);
+
     await test('Source control panel opens via activity button', async (p) => {
       if (!demoSessionId) throw new Error('Could not create demo session');
       await goto(p, `/p/${projectId}/sessions/${demoSessionId}`, 2000);

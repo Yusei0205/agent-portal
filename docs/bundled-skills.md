@@ -1,6 +1,6 @@
 # Bundled skills and integrations
 
-The portal ships four skills and two MCP presets taken from popular Claude Code plugins. The plugins themselves are not
+The portal ships six skills and two MCP presets taken from popular Claude Code plugins. The plugins themselves are not
 installed (a cloud runner does not run `claude plugin install`); their content is.
 
 ## Skills (every project)
@@ -15,9 +15,11 @@ never overwritten and one they deleted does not come back. A skill folder that a
 | `frontend-design` | `anthropics/claude-plugins-official`, `plugins/frontend-design` (unchanged) | Apache-2.0 | Guidance for distinctive, intentional UI design: aesthetic direction, typography, avoiding templated defaults, plan-then-critique |
 | `caveman` | `JuliusBrussee/caveman`, `skills/caveman` (unchanged) | Apache-2.0 | Terse answers (answer first, no ceremony, technical facts kept); on until "stop caveman" or "normal mode" |
 | `ponytail` | `DietrichGebert/ponytail`, `skills/ponytail` (unchanged) | MIT | Lean-code mode: the smallest change that fully solves the task, no extra features or layers; ends each reply with what was skipped |
+| `implement` | adapted from `mattpocock/skills`, `skills/engineering/implement` | MIT | Build decided work so it works: tests strictly at the module's interface (tests that duplicate the implementation are removed), typecheck as you go, full suite at the end, then commit |
+| `review-and-fix` | adapted from `mattpocock/skills`, `skills/engineering/code-review` | MIT | Fresh-context review on two axes (Standards from `code_standard.md` plus a code-smell baseline, and Spec); the reviewer fixes what it finds, removes tests that duplicate the implementation, and reports only decisions for a person. Autonomous delivery's review uses the same instructions |
 | `security-guidance` | adapted from `anthropics/claude-plugins-official`, `plugins/security-guidance` | Apache-2.0 | Security checks for code that runs commands, evaluates code, renders HTML, loads serialized data, configures crypto/TLS or edits GitHub Actions workflows |
 
-`security-guidance` is different from the other two: the plugin is a Claude Code **hook** that warns while a file is being
+`security-guidance` is different from the others: the plugin is a Claude Code **hook** that warns while a file is being
 edited (about 600 KB of Python with a model-based review). A runner cannot run Claude Code hooks, so the skill carries the
 checks of the plugin's pattern list (`hooks/patterns.py`) as instructions the agent follows itself. It does not block or
 warn automatically.

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractSignInUrl, extractToken, safeSignInUrl, validAuthCode, stripAnsi } from '../server/claude-login.ts';
+import { extractSignInUrl, extractToken, safeSignInUrl, validAuthCode, stripAnsi, startClaudeLogin, submitClaudeLoginCode, getClaudeLoginState, _resetClaudeLoginsForTest } from '../server/claude-login.ts';
+import { _overridePtyForTest, _resetPtyStateForTest } from '../server/terminal.ts';
 import { isLoopbackAddress } from '../server/credentials.ts';
 
 const ESC = String.fromCharCode(27);
@@ -25,6 +26,10 @@ describe('claude-login helpers', () => {
     assert.equal(extractToken(`${ESC}[32mYour OAuth token (valid for 1 year):${ESC}[m${CRLF}${ESC}[1m${tok}${ESC}[m${CRLF}`), tok);
     assert.equal(extractToken('no token here'), null);
   });
+  it('does not glue the next line onto the token when ConPTY draws spaces as cursor moves', () => {
+    const tok = 'sk-ant-oat01-' + 'B'.repeat(95);
+    assert.equal(extractToken(`${tok}${ESC}[12;1HStore${ESC}[1Cthis${ESC}[1Ctoken${ESC}[1Csecurely`), tok);
+  });
   it('validates the pasted code and refuses control characters', () => {
     assert.equal(validAuthCode('abcDEF123_-~.%#xyz987654'), true);
     assert.equal(validAuthCode('short'), false);
@@ -37,5 +42,32 @@ describe('claude-login helpers', () => {
   it('treats only loopback callers as the portal host (the CLI opens the sign-in tab there)', () => {
     for (const a of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) assert.equal(isLoopbackAddress(a), true, a);
     for (const a of ['10.0.0.5', '::ffff:192.168.1.2', '', undefined]) assert.equal(isLoopbackAddress(a), false, String(a));
+  });
+});
+
+describe('claude-login without a pasted code', () => {
+  it('keeps the token when the CLI finishes through its own localhost callback', async () => {
+    const tok = 'sk-ant-oat01-' + 'a'.repeat(40);
+    let emit: (d: string) => void = () => {};
+    let exit: () => void = () => {};
+    _overridePtyForTest({ spawn: () => ({
+      onData: (cb: (d: string) => void) => { emit = cb; setTimeout(() => cb(`${ESC}]8;;https://claude.com/cai/oauth/authorize?x=1${ST}link${ESC}]8;;${ST}`), 5); },
+      onExit: (cb: () => void) => { exit = cb; },
+      write: () => {}, kill: () => {}, resize: () => {},
+    }) } as any);
+    const prevCli = process.env.PORTAL_CLAUDE_CLI;
+    process.env.PORTAL_CLAUDE_CLI = process.execPath; // any existing file stands in for the CLI
+    try {
+      const state = await startClaudeLogin('u-cb');
+      assert.equal(state.status, 'awaiting_code');
+      emit(`Your OAuth token (valid for 1 year):${CRLF}${tok}${CRLF}`);
+      exit();
+      assert.equal(getClaudeLoginState('u-cb')?.status, 'complete');
+      assert.equal(await submitClaudeLoginCode('u-cb', ''), tok);
+      assert.equal(getClaudeLoginState('u-cb'), null);
+    } finally {
+      _resetClaudeLoginsForTest(); _resetPtyStateForTest();
+      if (prevCli === undefined) delete process.env.PORTAL_CLAUDE_CLI; else process.env.PORTAL_CLAUDE_CLI = prevCli;
+    }
   });
 });

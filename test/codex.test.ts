@@ -288,6 +288,34 @@ describe('Codex integration', () => {
     } finally { setCodexClientFactoryForTests(fakeFactory); }
   });
 
+  it('gives a trusted run network inside its sandbox and keeps an untrusted run read-only and offline', async () => {
+    const setup = async (trusted: boolean) => {
+      const ctx = await makeContext('ECHO_SETUP');
+      ctx.run.trusted = trusted;
+      return JSON.parse(await runCodex(ctx)).config['sandbox_workspace_write.network_access'];
+    };
+    assert.equal(await setup(true), true);
+    assert.equal(await setup(false), false);
+  });
+
+  it('remembers an approved sandbox escape for the session, but never a network, permission or root request', async () => {
+    const ctx = await makeContext();
+    ctx.run.trusted = true;
+    let asked = 0;
+    ctx.awaitInput = async () => { asked++; return { decision: 'allow', remember: true, message: '' }; };
+    const approve = (params: any) => approveCodexRequest(ctx, 'item/commandExecution/requestApproval', { command: 'ffmpeg -i in.mp4 out.mp4', ...params }, new Map());
+    await approve({ reason: 'May I run ffmpeg?' });
+    assert.deepEqual(await approve({ reason: 'May I run ffmpeg again?' }), { decision: 'accept' });
+    assert.equal(asked, 1, 'the same escaped command is not asked twice');
+    await approve({ command: 'ffmpeg -i other.mp4 out.mp4', reason: 'Another file' });
+    assert.equal(asked, 2, 'a different command still asks');
+    for (const params of [{ additionalPermissions: {} }, { networkApprovalContext: { host: 'example.test' } }, { grantRoot: '/' }]) {
+      await approve(params);
+      await approve(params);
+    }
+    assert.equal(asked, 8, 'network, permission and root requests always ask');
+  });
+
   it('streams text once, persists resume identity, and records token usage', async () => {
     const ctx = await makeContext();
     assert.equal(await runCodex(ctx), 'Hello from Codex');

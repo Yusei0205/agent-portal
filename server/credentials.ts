@@ -1015,7 +1015,7 @@ export function registerCredentialRoutes(): void {
   router.post('/api/claude-login/complete', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
     if (!requireBrowser(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const code = str(body.code as string, 'code', { max: 400 });
+    const code = str(body.code as string, 'code', { max: 400, optional: true });
     const name = (str(body.name as string, 'name', { max: 100, optional: true }).trim()) || 'Claude plan';
     const isDefault = Boolean(body.isDefault ?? false);
     const token = await submitClaudeLoginCode(req.user!.id, code);

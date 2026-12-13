@@ -69,12 +69,16 @@
         "scripts/qa-report.mjs",
         "scripts/deps-update.mjs",
         "scripts/deps-pinned.json",
+        "scripts/merge-gate.mjs",
+        ".claude/settings.json",
+        ".claude/agents/reviewer.md",
         ".claude/skills"
       ],
       "tests": [
         "test/test-pool.test.ts",
         "test/qa-report.test.ts",
         "test/deps-update.test.ts",
+        "test/merge-gate.test.ts",
         "test/repo-claude-skills.test.ts"
       ],
       "smokeIds": []
@@ -1085,6 +1089,8 @@
         "server/review.ts",
         "server/review-result.ts",
         "server/review-lifecycle.ts",
+        "server/review-fix-mode.ts",
+        "web/src/components/MergeProof.jsx",
         "server/pull-requests.ts",
         "server/session-pr.ts",
         "server/session-delivery.ts",
@@ -1107,6 +1113,7 @@
         "test/reviews-repo.test.ts",
         "test/pull-requests.test.ts",
         "test/session-pr.test.ts",
+        "test/review-fix-mode.test.ts",
         "test/session-delivery.test.ts",
         "test/web-session-delivery.test.ts",
         "test/review-create.test.ts",

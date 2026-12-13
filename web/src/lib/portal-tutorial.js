@@ -18,7 +18,7 @@ export const TUTORIAL_LESSONS = [
   { id: 'session', title: 'Start a session', icon: 'terminal', screen: 'New session', page: { tab: 'sessions', project: true }, topics: ['sessions', 'inbox'], steps: [
     { label: 'Workspace & engine', text: 'Open Sessions → New session. Pick your workspace and a usable engine.', result: 'Check the sign-in, model and permissions. Workspaces can preselect AI review and merge, which also trusts all tools.', example: 'Example workspace · Available engine' },
     { label: 'Goal', text: 'Describe one task and what a successful result looks like.', result: 'Example: “Fix invalid email validation and run the relevant tests.”', example: 'Fix email validation. Run tests.' },
-    { label: 'Autonomous delivery', text: 'Tick “AI may review, fix, verify and merge” to let the agent deliver the task.', result: 'Tool calls are allowed. The portal opens a PR, reviews, fixes findings and waits for passing GitHub checks before merging.', example: 'Task → PR → Review → Checks → Merge' },
+    { label: 'Autonomous delivery', text: 'Tick “AI may review, fix, verify and merge” to let the agent deliver the task.', result: 'Tool calls are allowed. The portal opens a PR; a fresh reviewer fixes what it finds; it merges only with recorded proof of passing CI on the reviewed commit.', example: 'Task → PR → Review → Checks → Merge' },
   ] },
   { id: 'inspect', title: 'Follow the work', icon: 'activity', screen: 'Session workspace', page: { tab: 'sessions', project: true }, topics: ['sessions', 'delegation'], steps: [
     { label: 'Conversation', text: 'Read the latest result and send a short correction when needed.', result: 'Stopped sessions keep their history and show no live timer. Send a message to continue.', example: 'Please check the empty email case too.' },
@@ -26,7 +26,7 @@ export const TUTORIAL_LESSONS = [
     { label: 'Browser & agents', text: 'Watch browser work or inspect delegated activity.', result: 'Ask for test results and evidence before calling the task finished.', example: 'Browser · Agents Activity' },
   ] },
   { id: 'verify', title: 'Review and verify', icon: 'review', screen: 'Change verification', page: { tab: 'reviews', sub: 'code', project: true }, topics: ['reviews', 'tests', 'api-simulation', 'pipelines', 'project-journey'], steps: [
-    { label: 'Code review', text: 'Open the linked code review under PR delivery in the session header.', result: 'The review needs the actual pinned changes. Autonomous delivery sends findings back for up to 3 fix attempts.', example: 'Pinned changes → Review → Agent fix' },
+    { label: 'Code review', text: 'Open the linked code review under PR delivery in the session header.', result: 'The review needs the actual pinned changes. In autonomous delivery the reviewer fixes its findings itself and leaves only decisions for a person.', example: 'Pinned changes → Review → Reviewer fix' },
     { label: 'Tests', text: 'Run the relevant scripts and inspect logs and screenshots.', result: 'A finished agent run alone is not proof the change works.', example: 'Expected → Observed → Evidence' },
     { label: 'Pipeline checks', text: 'Check delivery results against the reviewed commit.', result: 'No matching pipeline result means no recorded evidence for that commit.', example: 'Reviewed commit ↔ Pipeline commit' },
     { label: 'PR result', text: 'Open Recent pull requests on the All projects Dashboard.', result: 'Open the portal review, GitHub PR or recorded merge commit.', example: 'Dashboard → PR → Merge commit' },

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { href } from '../../lib/router.js';
+import { MergeProof } from '../../components/MergeProof.jsx';
 
 function progress(record, review) {
   const merged = record.state === 'merged';
   const source = merged && review?.merge_source;
   const reviewState = review?.status === 'done' ? 'complete' : review?.status || (record.reviewId ? 'linked' : 'pending');
-  const checks = source === 'agent' ? 'passed' : record.state === 'checking' ? 'waiting' : merged ? 'see GitHub' : 'unconfirmed';
+  const checks = record.proof ? 'passed (proof recorded)' : source === 'agent' ? 'passed' : record.state === 'checking' ? 'waiting' : merged ? 'see GitHub' : 'unconfirmed';
   const merge = source === 'external' ? 'Merged outside the portal' : source === 'agent' ? 'Merged by agent' : merged ? 'Merged' : 'Merge pending';
   return [record.prNumber ? 'PR #' + record.prNumber : 'PR pending', 'Review ' + reviewState, 'Checks ' + checks, merge].join(' → ');
 }
@@ -55,13 +56,14 @@ export function SessionDelivery({ workflow, projectId, onPolicyChanged }) {
     <section className="session-delivery" aria-label="PR delivery flow">
     <h3>Deliver the result</h3>
     <label className="choice"><input type="checkbox" checked={Boolean(workflow?.auto_merge)} disabled={busy} onChange={(event) => changePolicy(event.target.checked)} />
-      <span>AI may review, fix, verify and merge this session’s PR<span className="muted small"> Enables delivery tool calls without approval. Up to 3 fix attempts; no merge without a completed review and passing GitHub checks on the same commit.</span></span>
+      <span>AI may review, fix, verify and merge this session’s PR<span className="muted small"> Enables delivery tool calls without approval. The agent makes it work; a fresh reviewer makes it good and fixes what it finds. No merge without a completed review and passing CI on the same commit, recorded as proof. Anything that needs a person stops here with the reason.</span></span>
     </label>
     {records.map((record) => <article className="session-delivery-record" key={record.repoId}>
-      <header><strong>{record.repo}</strong><span className={`badge ${record.state === 'merged' ? 'badge-ok' : record.state === 'blocked' ? 'badge-danger' : 'badge-info'}`}>{record.state.replaceAll('-', ' ')}</span></header>
+      <header><strong>{record.repo}</strong><span className={`badge ${record.state === 'merged' ? 'badge-ok' : record.state === 'blocked' ? 'badge-danger' : record.state === 'needs-decision' ? 'badge-warn' : 'badge-info'}`}>{record.state.replaceAll('-', ' ')}</span></header>
       <strong>{progress(record, reviews[record.reviewId])}</strong>
       {reviews[record.reviewId]?.source_sha && <span>Review commit <code>{reviews[record.reviewId].source_sha.slice(0, 8)}</code> · Findings {reviews[record.reviewId].finding_count}</span>}
-      <p role="status">{record.message}</p>
+      <p role="status">{record.state === 'needs-decision' && <strong>Needs a person: </strong>}{record.message}</p>
+      <MergeProof delivery={{ proof: record.proof }} merged={record.state === 'merged' && reviews[record.reviewId]?.merge_source === 'agent'} />
       <nav aria-label={`${record.repo} delivery links`}>
         {record.url && <a href={record.url} target="_blank" rel="noreferrer">PR #{record.prNumber}</a>}
         {record.reviewId && <a href={href(projectId, 'reviews', 'code', record.reviewId)}>Open code review</a>}

@@ -34,6 +34,7 @@ const ALLOWED_EXTS = [
   '.pdf', '.docx', '.xlsx', '.pptx', '.zip',
   '.md', '.txt', '.csv',
   '.drawio', '.mmd', '.svg',
+  '.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi', '.ogv',
 ];
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -43,6 +44,8 @@ const IMAGE_MAX_MB   = 10;
 const DOC_MAX_MB     = 20;
 const IMAGE_MAX_BYTES = IMAGE_MAX_MB * 1024 * 1024;
 const DOC_MAX_BYTES   = DOC_MAX_MB   * 1024 * 1024;
+const VIDEO_EXTS      = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi', '.ogv']);
+const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -67,6 +70,7 @@ function typeLabel(name) {
     '.md': 'Markdown', '.txt': 'Text', '.csv': 'CSV', '.svg': 'SVG',
     '.drawio': 'Diagram', '.mmd': 'Mermaid',
   };
+  if (VIDEO_EXTS.has(getExt(name))) return 'Video';
   const ext = getExt(name);
   return IMAGE_EXTS.has(ext) ? 'Image' : (map[ext] ?? (ext.replace('.', '').toUpperCase() || 'File'));
 }
@@ -227,7 +231,7 @@ export function AttachmentPicker({
         errors.push(`${f.name}: file type not allowed`);
         continue;
       }
-      const maxBytes = maxFileBytes ?? (IMAGE_EXTS.has(ext) ? IMAGE_MAX_BYTES : DOC_MAX_BYTES);
+      const maxBytes = maxFileBytes ?? (IMAGE_EXTS.has(ext) ? IMAGE_MAX_BYTES : VIDEO_EXTS.has(ext) ? VIDEO_MAX_BYTES : DOC_MAX_BYTES);
       const maxMb = maxBytes / 1024 / 1024;
       if (f.size > maxBytes) {
         errors.push(`${f.name}: exceeds ${maxMb} MB limit`);

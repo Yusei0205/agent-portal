@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 // @ts-expect-error pure JavaScript script has no declaration file
-import { classifyJump, loadPinned, pinnedReason, toRows, plan, npmOutdated, markdown } from '../scripts/deps-update.mjs';
+import { classifyJump, loadPinned, pinnedReason, toRows, plan, npmOutdated, markdown, installArgs, checksFor, applyUpdates } from '../scripts/deps-update.mjs';
 
 describe('classifyJump', () => {
   it('classifies patch, minor and major', () => {
@@ -78,5 +78,64 @@ describe('npmOutdated (stubbed npm)', () => {
   it('treats empty output as up to date and surfaces npm errors', () => {
     assert.deepEqual(npmOutdated('.', () => ({ status: 0, stdout: '' })), {});
     assert.throws(() => npmOutdated('.', () => ({ status: 1, stdout: '{"error":{"summary":"offline"}}' })), /offline/);
+  });
+});
+
+describe('plan targets', () => {
+  it('--major reaches the major even when a minor is also available', () => {
+    const rows = toRows('.', { x: { current: '1.0.0', wanted: '1.4.0', latest: '2.1.0', type: 'dependencies' } });
+    assert.deepEqual(plan(rows, [], { major: true }).updates.map((u: any) => [u.target, u.jump]), [['2.1.0', 'major']]);
+    assert.deepEqual(plan(rows, []).updates.map((u: any) => [u.target, u.jump]), [['1.4.0', 'minor']]);
+  });
+  it('updates an exact pin (wanted === current) to the latest of the same major', () => {
+    const rows = toRows('.', { x: { current: '1.2.3', wanted: '1.2.3', latest: '1.5.0', type: 'dependencies' } });
+    assert.deepEqual(plan(rows, []).updates.map((u: any) => [u.target, u.jump]), [['1.5.0', 'minor']]);
+  });
+});
+
+describe('installArgs keeps the declared range style', () => {
+  const u = { name: 'x', target: '1.5.0' };
+  it('caret, tilde and exact', () => {
+    assert.deepEqual(installArgs(u, '^1.2.3'), ['install', 'x@^1.5.0']);
+    assert.deepEqual(installArgs(u, '~1.2.3'), ['install', 'x@~1.5.0']);
+    assert.deepEqual(installArgs(u, '1.2.3'), ['install', 'x@1.5.0', '--save-exact']);
+  });
+});
+
+describe('checksFor', () => {
+  const scripts: Record<string, Record<string, string>> = { '.': { typecheck: 't', build: 'b', test: 't' }, 'agent-runner': { build: 'b', typecheck: 't' }, infra: { build: 'b', cdk: 'c' } };
+  it('runs the repository checks plus each updated root\'s own scripts', () => {
+    const got = checksFor(['agent-runner', 'infra'], (r: string) => scripts[r]).map((c: any) => `${c.root}:${c.name}`);
+    assert.deepEqual(got, ['.:typecheck', '.:build', '.:test', 'agent-runner:typecheck', 'agent-runner:build', 'infra:build']);
+  });
+});
+
+describe('applyUpdates (no npm)', () => {
+  const a = { root: '.', name: 'a', current: '1.0.0', target: '1.1.0' };
+  const b = { root: 'infra', name: 'b', current: '2.0.0', target: '2.0.1' };
+  const io = (over: any = {}) => {
+    const log: string[] = [];
+    return { log, io: { snap: () => 'saved', back: () => log.push('restore'), ci: (r: string) => { log.push(`ci ${r}`); return true; }, install: () => null, checks: () => null, ...over(log) } };
+  };
+  it('keeps the updates when every check passes', () => {
+    const { log, io: o } = io(() => ({}));
+    const r = applyUpdates([a, b], o);
+    assert.equal(r.applied.length, 2); assert.equal(r.failures.length, 0); assert.deepEqual(log, []);
+  });
+  it('rolls back and names the update that breaks the checks', () => {
+    const { log, io: o } = io(() => {
+      let installed: string[] = [];
+      return { install: (u: any) => { installed.push(u.name); return null; }, back: () => { installed = []; log.push('restore'); }, checks: () => (installed.includes('b') ? 'infra: build' : null) };
+    });
+    const r = applyUpdates([a, b], o);
+    assert.deepEqual(r.applied, []);
+    assert.deepEqual(r.failures.map((f: any) => [f.update.name, f.step]), [['b', 'infra: build']]);
+    assert.ok(log.includes('restore')); assert.ok(log.includes('ci .') && log.includes('ci infra'));
+  });
+  it('reports the install error and an npm ci failure after rollback', () => {
+    const { io: o } = io(() => ({ install: (u: any) => (u.name === 'a' ? 'ERESOLVE could not resolve peer' : null), ci: (r: string) => r !== 'infra' }));
+    const r = applyUpdates([a, b], o);
+    assert.match(r.failures[0].step, /install \(ERESOLVE could not resolve peer\)/);
+    assert.deepEqual(r.ciFailed, ['infra']);
   });
 });
