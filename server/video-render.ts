@@ -91,7 +91,7 @@ export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ sh
     const r = await run(['preview', work.file], { signal, timeoutMs: 120_000 });
     const files: string[] = r?.files ?? [];
     return await Promise.all(files.map(async (file, i) => ({ shot: i + 1, data: (await fs.readFile(file)).toString('base64') })));
-  } finally { await fs.rm(work.dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(work.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 
 /** The finished MP4 (720p unless height says otherwise, H.264 + AAC). Rejects above the 25 MB session output limit. */
@@ -102,5 +102,5 @@ export async function renderVideo(job: Job, signal?: AbortSignal, onProgress?: (
     const stat = await fs.stat(work.out);
     if (stat.size > MAX_VIDEO_BYTES) throw new Error('The video is larger than 25 MB. Choose a shorter duration or fewer shots.');
     return await fs.readFile(work.out);
-  } finally { await fs.rm(work.dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(work.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
