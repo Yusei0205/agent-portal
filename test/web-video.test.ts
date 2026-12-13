@@ -59,7 +59,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     const shot={image:1,caption:'Hello',sky:'#112233',horizon:'#554433',camera:'push',objects:[]};
     await page.route(base+'/plan',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{music:false,shots:[shot]}});});
     await page.route(base+'/preview',route=>route.fulfill({json:{frames:[{shot:1,data:tinyPng}]}}));
-    await page.route(base+'/progress',route=>route.fulfill({json:{progress:.5}}));
+    await page.route(base+'/progress',route=>route.fulfill({json:{progress:.5,log:[{at:Date.now(),text:'The model replied (812 characters). Checking the shot list'}]}}));
     await page.route(base+'/render',route=>{rendered=route.request().postDataJSON();return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
     await page.getByLabel('Describe your video').fill('A quiet morning');
     await page.locator('input[type=file]').setInputFiles([
@@ -79,6 +79,8 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     assert.deepEqual(planned,{prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
       credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh'});
     await page.getByAltText('Shot 1 preview').waitFor();
+    await page.getByText('Behind the scenes').waitFor();
+    await page.getByText(/The model replied \(812 characters\)/).waitFor();
     await page.getByLabel('Shot 1').fill('Good morning');
     await page.getByRole('button',{name:'Render video'}).click();
     await page.getByRole('link',{name:'Download MP4'}).waitFor();

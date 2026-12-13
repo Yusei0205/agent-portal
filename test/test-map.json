@@ -1210,7 +1210,8 @@
         "test/resume-retry.test.ts",
         "test/testing-data-repo.test.ts"
       ,
-        "test/text-model-effort.test.ts"],
+        "test/text-model-effort.test.ts",
+        "test/kiro-text-call.test.ts"],
       "smokeIds": [
         "testing-module"
       ]

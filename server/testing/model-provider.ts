@@ -274,6 +274,15 @@ Reply with the requested output only: no explanation, no markdown fences, no que
     }
   }
 
+  // A Kiro sign-in on a portal with no Kiro runner (a local install): run kiro-cli here with the person's own API key.
+  if (personalEngine === 'kiro' && createdBy) {
+    const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);
+    if (!kiroEnv.KIRO_API_KEY) {
+      throw new Error('This Kiro sign-in (Identity Center) can only run through the Kiro runner, and this portal has none. Add a Kiro API key in Connect › Agent sign-ins, or choose another provider.');
+    }
+    return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY);
+  }
+
   // The portal's own provider may be unset (demo) while the person has a credential of their own: that is enough.
   const personalEnv = settings.provider.mode === 'demo' ? await resolveCredentialEnv('claude-code', createdBy, credentialId) : null;
   if (settings.provider.mode === 'demo' && !personalEnv?.CLAUDE_CODE_USE_BEDROCK && !personalEnv?.ANTHROPIC_API_KEY) {
@@ -487,6 +496,7 @@ async function callKiroCli(
   kiroApiKeyEnc: string,
   secretKey: string,
   defaultModel: string,
+  apiKey = '',
 ): Promise<string> {
   const { spawn } = await import('node:child_process');
 
@@ -509,7 +519,8 @@ async function callKiroCli(
   ]);
 
   const childEnv: NodeJS.ProcessEnv = { ...process.env };
-  if (kiroApiKeyEnc) {
+  if (apiKey) childEnv.KIRO_API_KEY = apiKey;
+  else if (kiroApiKeyEnc) {
     try {
       const { decrypt: dec } = await import('../secrets.ts');
       const kiroKey = dec(kiroApiKeyEnc, secretKey);

@@ -54,6 +54,11 @@ test('the director plans shots with the chosen provider, model and effort and re
     assert.equal((await plan()).status,502);
     setCallTextModelOverride(async ()=>'<script>bad()</script>');
     assert.equal((await plan()).status,502);
+    setCallTextModelOverride(async ()=>{ throw new Error('kiro-cli is not installed'); });
+    const failed=await plan();
+    assert.match((failed.body as {error:string}).error,/kiro-cli is not installed/,'the real reason is shown');
+    const {log}=(await fetchJson(baseUrl,url+'/progress',{cookie})).body as {log:{text:string}[]};
+    assert.ok(log.some(l=>/Sending the brief .*effort: default/.test(l.text)) && log.some(l=>/Failed: kiro-cli is not installed/.test(l.text)),'the log says what was tried and why it failed');
   } finally { setCallTextModelOverride(null); await cleanup(); }
 });
 
@@ -75,6 +80,9 @@ test('preview and render run the renderer and report when it is not set up', asy
     assert.equal(render.status,200,JSON.stringify(render.body));
     const mp4=Buffer.from((render.body as {data:string}).data,'base64');
     assert.equal(mp4.toString('ascii',4,8),'ftyp');
+    const done=(await fetchJson(baseUrl,url+'/progress',{cookie})).body as {busy:boolean;log:{text:string}[]};
+    assert.equal(done.busy,false);
+    assert.ok(done.log.some(l=>/Encoded MP4/.test(l.text)));
     assert.deepEqual(JSON.parse(mp4.subarray(12).toString()),{shots:2,seconds:6,portrait:true,music:true,images:1});
 
     process.env.FAKE_RENDERER_MODE='fail';

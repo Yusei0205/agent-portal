@@ -65,7 +65,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const images=files.filter(f=>f.url);
   const choices=useMemo(()=>providerChoices(summary),[summary]);
   const choice=choices.find(c=>c.value===provider)||choices[0];
-  const poll=useRef(null);
+  const [log,setLog]=useState([]);
 
   function reset(){setVideo(null);setPlan(null);setFrames([]);setError('');}
   useEffect(()=>{reset();},[portrait]);
@@ -74,7 +74,14 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     api.get('/api/credentials/summary').then(r=>setSummary(r.summary||[])).catch(()=>{});
   },[endpoint]);
   useEffect(()=>()=>{if(video) URL.revokeObjectURL(video.url);},[video]);
-  useEffect(()=>()=>clearInterval(poll.current),[]);
+  // The server keeps a log of what it is doing; show it while a step runs and once more when it ends.
+  useEffect(()=>{
+    const read=()=>api.get(endpoint+'/progress').then(r=>{setProgress(Math.round(r.progress*100));setLog(r.log||[]);}).catch(()=>{});
+    if(!busy){read();return;}
+    read();
+    const timer=setInterval(read,800);
+    return ()=>clearInterval(timer);
+  },[busy,endpoint]);
   useEffect(()=>{
     setModel('');setModels([]);
     if(!choice?.engine) return;
@@ -133,14 +140,13 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   async function render() {
     const job=controller.current=new AbortController();
     setBusy(true);setError('');setVideo(null);setProgress(0);setStep('Rendering video…');
-    poll.current=setInterval(()=>api.get(endpoint+'/progress').then(r=>setProgress(Math.round(r.progress*100))).catch(()=>{}),1000);
     try {
       const {data}=await api.post(endpoint+'/render',renderBody(plan),job.signal);
       if(job.signal.aborted) return;
       const blob=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'video/mp4'});
       setVideo({url:URL.createObjectURL(blob)});
     } catch(e){if(!job.signal.aborted)setError(e.message);}
-    finally {clearInterval(poll.current);setBusy(false);setStep('');}
+    finally {setBusy(false);setStep('');}
   }
 
   function editShot(i,change){setVideo(null);setPlan({...plan,shots:plan.shots.map((s,j)=>j===i?{...s,...change}:s)});}
@@ -212,6 +218,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <small>Rendering runs on the server and takes a few seconds per second of video.</small>
       </>}
       {error&&<p className="error-note" role="alert">{error}</p>}
+      {log.length>0&&<details className="video-log" open><summary>Behind the scenes</summary>
+        <ol aria-label="Progress log">{log.map((l,i)=><li key={i}><time>{new Date(l.at).toLocaleTimeString()}</time> {l.text}</li>)}</ol></details>}
     </div>
   </>;
 }

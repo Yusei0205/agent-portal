@@ -26,3 +26,7 @@
 .video-reference span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .video-reference img { object-fit:cover; border-radius:4px; }
 .video-monitor:has(.video-controls) { position:static; }
+
+.video-log { width:100%; font-size:13px; border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+.video-log ol { margin:8px 0 0; padding-left:0; list-style:none; display:grid; gap:4px; max-height:220px; overflow:auto; }
+.video-log time { opacity:.6; margin-right:6px; font-variant-numeric:tabular-nums; }
