@@ -4,3 +4,5 @@ numpy>=1.26
 pillow>=10
 # Optional: a bundled FFmpeg when `ffmpeg` is not on PATH.
 imageio-ffmpeg>=0.5
+# Voice-over (Piper neural text-to-speech; the voice file, about 60 MB, downloads on first use).
+piper-tts>=1.3

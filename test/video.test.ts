@@ -62,6 +62,56 @@ test('the director plans shots with the chosen provider, model and effort and re
   } finally { setCallTextModelOverride(null); await cleanup(); }
 });
 
+test('the director writes a scene program, retries when it does not run, and writes narration only when a voice is chosen', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    const program = 'def scene(g, t):\n    return [g.part(g.sphere(), color="#112233", position=[t, 0, 0])]\n';
+    const brief = { prompt: 'An orca ad', notes: '', images: [], seconds: 6, portrait: false };
+    const asked: { system: string; user: string }[] = [];
+    let answers: object[] = [
+      { music: true, shots: [{ ...shot, objects: [], program: 'import os BAD', narration: 'Meet the orca.' }] },
+      { music: true, shots: [{ ...shot, objects: [], program, narration: 'Meet the orca.' }] },
+    ];
+    setCallTextModelOverride(async (system, user) => { asked.push({ system, user }); return JSON.stringify(answers.shift()); });
+    const planned = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { ...brief, voice: 'en_GB-alan-medium' } });
+    assert.equal(planned.status, 200, JSON.stringify(planned.body));
+    assert.equal(asked.length, 2, 'the model is asked again with the problem');
+    assert.match(asked[0].system, /Alan · British English/);
+    assert.match(JSON.parse(asked[1].user).problem, /Shot 1: 'Import' is not allowed/);
+    assert.equal((planned.body as any).shots[0].program, program);
+    assert.equal((planned.body as any).shots[0].narration, 'Meet the orca.');
+    const log = ((await fetchJson(baseUrl, url + '/progress', { cookie })).body as { log: { text: string }[] }).log;
+    assert.ok(log.some(l => /scene program has a problem/.test(l.text)) && log.some(l => /1 custom scene program/.test(l.text) && /voice-over/.test(l.text)));
+
+    answers = [{ music: true, shots: [{ ...shot, objects: [], program, narration: 'Spoken anyway' }] }];
+    const silent = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: brief });
+    assert.equal((silent.body as any).shots[0].narration, '', 'no voice, no narration');
+    assert.match(asked.at(-1)!.system, /No voice-over/);
+
+    answers = Array.from({ length: 3 }, () => ({ music: true, shots: [{ ...shot, objects: [], program: 'BAD' }] }));
+    const broken = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: brief });
+    assert.equal(broken.status, 502);
+    assert.match((broken.body as { error: string }).error, /could not write a working scene program/);
+    assert.equal((await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { ...brief, voice: '../../etc/passwd' } })).status, 400);
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});
+
+test('the renderer receives the voice and the narration, and the page lists the voices', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    const voices = ((await fetchJson(baseUrl, url, { cookie })).body as { voices: { id: string; ready: boolean }[] }).voices;
+    assert.ok(voices.some(v => v.id === 'en_US-lessac-medium'));
+    const body = { plan: { music: false, shots: [{ ...shot, narration: 'Hello there' }] }, portrait: false, seconds: 6, voice: 'en_US-lessac-medium', images: [] };
+    const render = await fetchJson(baseUrl, url + '/render', { method: 'POST', cookie, body });
+    assert.equal(render.status, 200, JSON.stringify(render.body));
+    const echoed = JSON.parse(Buffer.from((render.body as { data: string }).data, 'base64').subarray(12).toString());
+    assert.deepEqual([echoed.voice, echoed.narrations], ['en_US-lessac-medium', ['Hello there']]);
+    const log = ((await fetchJson(baseUrl, url + '/progress', { cookie })).body as { log: { text: string }[] }).log;
+    assert.ok(log.some(l => /Voice-over with en_US-lessac-medium/.test(l.text)));
+    assert.equal((await fetchJson(baseUrl, url + '/render', { method: 'POST', cookie, body: { ...body, voice: 'nope' } })).status, 400);
+  } finally { await cleanup(); }
+});
+
 test('preview and render run the renderer and report when it is not set up', async () => {
   const { baseUrl, cookie, url } = await signedIn();
   try {
@@ -83,7 +133,7 @@ test('preview and render run the renderer and report when it is not set up', asy
     const done=(await fetchJson(baseUrl,url+'/progress',{cookie})).body as {busy:boolean;log:{text:string}[]};
     assert.equal(done.busy,false);
     assert.ok(done.log.some(l=>/Encoded MP4/.test(l.text)));
-    assert.deepEqual(JSON.parse(mp4.subarray(12).toString()),{shots:2,seconds:6,portrait:true,music:true,images:1});
+    assert.deepEqual(JSON.parse(mp4.subarray(12).toString()),{shots:2,seconds:6,portrait:true,music:true,images:1,voice:null,narrations:['','']});
 
     process.env.FAKE_RENDERER_MODE='fail';
     const failed=await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body});

@@ -1,7 +1,7 @@
 import { router, sendJson } from './http.ts';
 import { requireProjectOwnerOrAdmin } from './project-access-routes.ts';
 import { directVideo, directorInput, renderInput } from './video-director.ts';
-import { previewShots, renderVideo, rendererStatus } from './video-render.ts';
+import { previewShots, renderVideo, rendererStatus, voiceStatus } from './video-render.ts';
 
 const active = new Set<string>();
 const progress = new Map<string, number>();
@@ -27,7 +27,7 @@ export function registerVideoRoutes(): void {
   /** Renderer readiness: Python, ModernGL, numpy, Pillow, FFmpeg and an OpenGL context. */
   router.get(route, async (req, res) => {
     if (!await requireProjectOwnerOrAdmin(req, res, req.params.id)) return;
-    sendJson(res, 200, await rendererStatus(req.query?.get('refresh') === '1'));
+    sendJson(res, 200, { ...await rendererStatus(req.query?.get('refresh') === '1'), voices: await voiceStatus() });
   });
   router.get(route + '/progress', async (req, res) => {
     if (!await guard(req, res)) return;
@@ -86,6 +86,7 @@ export function registerVideoRoutes(): void {
     active.add(user);
     progress.set(user, 0);
     fresh(user, `Rendering ${input.data.seconds}s of video on ${status.gpu ?? 'the GPU'}, then encoding with FFmpeg`);
+    if (input.data.voice) note(user, `Voice-over with ${input.data.voice}: the voice file (about 60 MB) downloads the first time it is used`);
     let last = 0;
     const stop = new AbortController();
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });

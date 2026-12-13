@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
+import { config } from './config.ts';
 import type { renderInput } from './video-director.ts';
 
 /**
@@ -15,8 +16,31 @@ const SCRIPT = process.env.PORTAL_VIDEO_RENDERER || path.join(path.dirname(fileU
 export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 export const INSTALL_HINT = 'pip install -r server/video-render/requirements.txt (Python 3.10+ with an OpenGL 3.3 driver; FFmpeg on PATH or via imageio-ffmpeg)';
 
-type Job = z.infer<typeof renderInput>;
+type Job = z.input<typeof renderInput>;
+
+/** Piper voices the director can use. Each downloads once (about 60 MB) into the voice folder on first use. */
+export const VOICES = [
+  { id: 'en_US-lessac-medium', label: 'Lessac · US English, female', lang: 'English' },
+  { id: 'en_US-amy-medium', label: 'Amy · US English, female', lang: 'English' },
+  { id: 'en_US-ryan-medium', label: 'Ryan · US English, male', lang: 'English' },
+  { id: 'en_GB-alan-medium', label: 'Alan · British English, male', lang: 'English' },
+  { id: 'en_GB-jenny_dioco-medium', label: 'Jenny · British English, female', lang: 'English' },
+  { id: 'zh_CN-huayan-medium', label: 'Huayan · Mandarin Chinese, female', lang: 'Mandarin Chinese' },
+  { id: 'es_ES-davefx-medium', label: 'Davefx · Spanish, male', lang: 'Spanish' },
+  { id: 'fr_FR-siwis-medium', label: 'Siwis · French, female', lang: 'French' },
+  { id: 'de_DE-thorsten-medium', label: 'Thorsten · German, male', lang: 'German' },
+] as const;
+export const VOICE_IDS = VOICES.map(v => v.id) as [string, ...string[]];
+export const voiceDir = () => {
+  if (process.env.PORTAL_VIDEO_VOICE_DIR) return process.env.PORTAL_VIDEO_VOICE_DIR;
+  try { return path.join(config.dataDir, 'video-voices'); } catch { return path.resolve('data', 'video-voices'); } // before the server has loaded its config (standalone tests)
+};
 export interface RendererStatus { ok: boolean; missing?: string[]; gpu?: string; error?: string; install: string }
+
+/** Which voices are already on this server (the others download when first used). */
+export async function voiceStatus() {
+  return Promise.all(VOICES.map(async v => ({ ...v, ready: await fs.access(path.join(voiceDir(), v.id + '.onnx')).then(() => true, () => false) })));
+}
 
 function python() { return process.env.PORTAL_VIDEO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'); }
 
@@ -57,6 +81,18 @@ function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; on
 
 let cached: { at: number; value: RendererStatus } | null = null;
 
+/** Run each shot's scene program at three moments. Resolves to the first problem found, or null when all is well. */
+export async function checkPrograms(shots: { program?: string }[], signal?: AbortSignal): Promise<string | null> {
+  if (!shots.some(s => s.program)) return null;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
+  try {
+    const file = path.join(dir, 'job.json');
+    await fs.writeFile(file, JSON.stringify({ shots }));
+    const r = await run(['validate', file], { signal, timeoutMs: 40_000 });
+    return r?.ok ? null : String(r?.error || 'The scene program failed.');
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+}
+
 export async function rendererStatus(force = false): Promise<RendererStatus> {
   if (!force && cached && Date.now() - cached.at < 30_000) return cached.value;
   let value: RendererStatus;
@@ -73,14 +109,14 @@ export async function rendererStatus(force = false): Promise<RendererStatus> {
 async function stage(job: Job, extra: Record<string, unknown>) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
   const images: string[] = [];
-  for (const [i, image] of job.images.entries()) {
+  for (const [i, image] of (job.images ?? []).entries()) {
     const file = path.join(dir, `image-${i + 1}.${image.mime_type === 'image/png' ? 'png' : image.mime_type === 'image/webp' ? 'webp' : 'jpg'}`);
     await fs.writeFile(file, Buffer.from(image.data, 'base64'));
     images.push(file);
   }
   const seed = [...JSON.stringify(job.plan)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
   const file = path.join(dir, 'job.json');
-  await fs.writeFile(file, JSON.stringify({ portrait: job.portrait, seconds: job.seconds, music: job.plan.music, shots: job.plan.shots, images, seed, ...extra, out: path.join(dir, 'video.mp4'), outDir: path.join(dir, 'preview') }));
+  await fs.writeFile(file, JSON.stringify({ portrait: job.portrait, seconds: job.seconds, music: job.plan.music, shots: job.plan.shots, images, seed, voice: job.voice ?? null, voiceDir: voiceDir(), ...extra, out: path.join(dir, 'video.mp4'), outDir: path.join(dir, 'preview') }));
   return { dir, file, out: path.join(dir, 'video.mp4') };
 }
 
@@ -98,7 +134,7 @@ export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ sh
 export async function renderVideo(job: Job, signal?: AbortSignal, onProgress?: (fraction: number) => void, height = 720): Promise<Buffer> {
   const work = await stage(job, { height });
   try {
-    await run(['render', work.file], { signal, timeoutMs: 15 * 60_000, onLine: l => { if (typeof l.progress === 'number') onProgress?.(l.progress); } });
+    await run(['render', work.file], { signal, timeoutMs: 20 * 60_000, onLine: l => { if (typeof l.progress === 'number') onProgress?.(l.progress); } });
     const stat = await fs.stat(work.out);
     if (stat.size > MAX_VIDEO_BYTES) throw new Error('The video is larger than 25 MB. Choose a shorter duration or fewer shots.');
     return await fs.readFile(work.out);

@@ -21,7 +21,7 @@ async function withStudio(check: (page: import('playwright').Page) => Promise<vo
       if (route.request().url().endsWith('/studio.js')) return route.fulfill({
         contentType:'text/javascript',body:bundle.outputFiles.find(f=>f.path.endsWith('.js'))!.text,
       });
-      if (route.request().url().endsWith('/video')) return route.fulfill({json:{ok:true,gpu:'Test GPU',install:'pip install'}});
+      if (route.request().url().endsWith('/video')) return route.fulfill({json:{ok:true,gpu:'Test GPU',install:'pip install',voices:[{id:'en_US-lessac-medium',label:'Lessac · US English, female',ready:false}]}});
       if (route.request().url().endsWith('/api/credentials/summary')) return route.fulfill({json:{summary:[
         {engine:'claude-code',configured:true,credentials:[{id:'c1',name:'Work plan',mode:'api_key',isDefault:true}]},
         {engine:'kiro',configured:false,credentials:[]},{engine:'codex',configured:true,credentials:[]}]}});
@@ -77,7 +77,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByRole('button',{name:'Generate scenes'}).click();
     await page.getByLabel('Shot 1').waitFor();
     assert.deepEqual(planned,{prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
-      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh'});
+      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',voice:null});
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
     await page.getByText(/The model replied \(812 characters\)/).waitFor();
@@ -97,5 +97,30 @@ test('AI director explains how to install the renderer when the server has none'
     await page.getByText(/missing moderngl/).waitFor();
     await page.getByLabel('Describe your video').fill('A rocket');
     assert.equal(await page.getByRole('button',{name:'Generate scenes'}).isDisabled(),true);
+  });
+});
+
+test('AI director with a voice shows editable narration and the scene code, and sends the voice to the renderer', async () => {
+  await withStudio(async page=>{
+    const base='http://localhost/api/projects/test/video';
+    let planned:any, rendered:any;
+    await page.route(base+'/plan',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{music:true,shots:[
+      {image:0,caption:'',sky:'#112233',horizon:'#554433',camera:'orbit',objects:[],narration:'Meet Orca Cloud.',program:'def scene(g, t):\n    return []'}]}});});
+    await page.route(base+'/preview',route=>route.fulfill({json:{frames:[]}}));
+    await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[]}}));
+    await page.route(base+'/render',route=>{rendered=route.request().postDataJSON();return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
+    await page.getByLabel('Describe your video').fill('An advert for Orca Cloud');
+    await page.getByLabel('Voice-over').selectOption('en_US-lessac-medium');
+    await page.getByRole('button',{name:'Generate scenes'}).click();
+    assert.equal(planned.voice,'en_US-lessac-medium');
+    const narration=page.getByLabel('Narration 1');
+    assert.equal(await narration.inputValue(),'Meet Orca Cloud.');
+    await page.getByText('Scene code 1').click();
+    await page.getByText('def scene(g, t):').waitFor();
+    await narration.fill('Meet Orca Cloud, now faster.');
+    await page.getByRole('button',{name:'Render video'}).click();
+    await page.getByRole('link',{name:'Download MP4'}).waitFor();
+    assert.equal(rendered.voice,'en_US-lessac-medium');
+    assert.equal(rendered.plan.shots[0].narration,'Meet Orca Cloud, now faster.');
   });
 });

@@ -62,6 +62,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [models,setModels]=useState([]);
   const [model,setModel]=useState('');
   const [effort,setEffort]=useState('');
+  const [voice,setVoice]=useState('');
   const images=files.filter(f=>f.url);
   const choices=useMemo(()=>providerChoices(summary),[summary]);
   const choice=choices.find(c=>c.value===provider)||choices[0];
@@ -105,7 +106,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     } catch(e){setError(e.message);} finally {setReading(false);}
   }
 
-  const renderBody=(current)=>({plan:current,portrait,seconds,images:images.map(f=>({mime_type:f.type,data:f.url.split(',')[1]}))});
+  const renderBody=(current)=>({plan:current,portrait,seconds,voice:voice||null,images:images.map(f=>({mime_type:f.type,data:f.url.split(',')[1]}))});
 
   async function preview(current,job){
     setStep('Rendering preview frames on the GPU…');
@@ -120,7 +121,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       setStep('The director is planning your scenes…');
       const result=await api.post(endpoint+'/plan',{
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
-        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,
+        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,
       },job.signal);
       if(job.signal.aborted) return;
       setPlan(result);
@@ -179,13 +180,17 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{reset();setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
+        <label>Voice-over<select value={voice} onChange={e=>{reset();setVoice(e.target.value);}}>
+          <option value="">No voice (music only)</option>
+          {(renderer?.voices||[]).map(v=><option key={v.id} value={v.id}>{v.label}{v.ready?'':' · downloads on first use'}</option>)}
+        </select></label>
         <label>Duration<select value={seconds} onChange={e=>{reset();setSeconds(Number(e.target.value));}}>
           {[6,10,15,20,30].map(n=><option key={n} value={n}>{n} seconds</option>)}
         </select></label>
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
       {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API or Bedrock) or Codex; pick a provider to also choose the model.</small>}
-      <small>The director model plans the shots. A GPU renders them with ModernGL and GLSL, the soundtrack is synthesized, FFmpeg encodes the MP4. The model receives your prompt, text and image filenames. Images stay on this server.</small>
+      <small>The director model plans the shots and writes custom 3D scene code for subjects such as animals or vehicles. A GPU renders them with ModernGL and GLSL, Piper speaks the voice-over locally, numpy synthesizes the music bed, and FFmpeg encodes the MP4. With a voice, each shot lasts as long as its narration needs. The model receives your prompt, text and image filenames. Images stay on this server.</small>
       {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. Install: <code>{renderer.install}</code></p>}
       <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer}
         onClick={generate}>{plan?'Regenerate scenes':'Generate scenes'}</button>
@@ -207,10 +212,12 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       {plan&&!busy&&<>
         {plan.shots.map((shot,i)=><div className="video-controls" key={i}>
           <label>Shot {i+1}<input value={shot.caption} maxLength={100} placeholder="Optional caption" onChange={e=>editShot(i,{caption:e.target.value})}/></label>
+          {voice&&<label>Narration {i+1}<textarea rows={2} maxLength={600} value={shot.narration||''} placeholder="What the voice says in this shot" onChange={e=>editShot(i,{narration:e.target.value})}/></label>}
+          {shot.program&&<details><summary>Scene code {i+1}</summary><pre className="video-code">{shot.program}</pre></details>}
           {images.length>0&&<label>Background<select value={shot.image} onChange={e=>editShot(i,{image:Number(e.target.value)})}>
             <option value={0}>Gradient</option>{images.map((f,j)=><option key={j} value={j+1}>{f.name}</option>)}</select></label>}
         </div>)}
-        <label className="choice"><input type="checkbox" checked={plan.music} onChange={e=>{setVideo(null);setPlan({...plan,music:e.target.checked});}}/>Synthesized ambient music</label>
+        <label className="choice"><input type="checkbox" checked={plan.music} onChange={e=>{setVideo(null);setPlan({...plan,music:e.target.checked});}}/>{voice?'Quiet music under the voice':'Synthesized ambient music'}</label>
         <div className="video-controls">
           <button type="button" className="btn" onClick={refresh}>Refresh preview</button>
           <button type="button" className="btn btn-primary" onClick={render}>Render video</button>

@@ -698,7 +698,7 @@ export const HELP_TOPICS = [
         rows: [
           ['Diagrams', 'Architecture diagrams drawn by an agent from your repositories. View, edit, redraw and download.'],
           ['Documents', 'AI-generated Word documents from your repositories and knowledge.'],
-          ['Video', 'Give **AI director** a short idea like "Luxury perfume reveal". Choose its provider, model and effort, then **Generate scenes**. The server renders a preview frame of each shot on its GPU. Edit captions and music, then **Render video** for an MP4 with a synthesized soundtrack. Use **Motion graphics** for manual titles. Download before leaving the tab.'],
+          ['Video', 'Give **AI director** a short idea like "Luxury perfume reveal". Choose its provider, model and effort, then **Generate scenes**. Pick a **Voice-over** for an advert or explainer; the director writes custom 3D code for subjects like animals or vehicles. The server renders a preview frame of each shot on its GPU. Edit captions and music, then **Render video** for an MP4 with a synthesized soundtrack. Use **Motion graphics** for manual titles. Download before leaving the tab.'],
           ['Decks', 'AI-generated PowerPoint decks from your project content.'],
           ['Blueprints', 'Explain an existing system or design a change, with a component map, flows, before/after, decisions and tasks.'],
           ['Cost review', 'An agent prices a solution\'s AWS architecture as monthly ranges, lists its assumptions and finds savings and design improvements. Estimates, not a quote. Download as JSON, Markdown or Word.'],

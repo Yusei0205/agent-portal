@@ -32,3 +32,13 @@ It skips with the reason where the renderer is not installed, except in CI, whic
 - Not run on Linux or with Mesa software rendering locally. CI covers that on its first run.
 - The UI was tested with stubbed endpoints in headless Chromium; it was not driven against the live portal with a real sign-in.
 - The full local `npm run qa:full` was not run (low memory); CI runs the suite.
+
+## Custom scene programs and voice-over (added after the first release)
+
+Evidence (this Windows machine, RTX 5060 Ti, Python 3.14, piper-tts 1.9.1):
+
+- `render.py validate` accepts a lathe/extrusion "orca" program and rejects `import`, `__class__`, f-strings, `.format`, `.tofile`, huge arrays, bad colours, runtime errors and a missing `scene` (test/video-render.test.ts).
+- A two-shot advert with the real Piper voice `en_US-lessac-medium` rendered in 36 s to a 7.4 s 640x360 MP4 with H.264 and AAC (shots stretched to fit the narration; mean volume -18.6 dB, peak -0.5 dB). The voice model was downloaded once (63 MB, Hugging Face rhasspy/piper-voices).
+- CI and the test suite use `PORTAL_VIDEO_FAKE_VOICE=1` (a tone as long as the words would take) because tests must not use the network.
+
+Gaps: the program checker is a whitelist plus a time limit inside the renderer subprocess, not an operating-system sandbox, so run the renderer in a container on a shared server. The director has not yet been run against a real model to write a program (only against stubs). Piper voice quality was not listened to by the author.

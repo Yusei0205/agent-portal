@@ -11,8 +11,10 @@ Commands (all print JSON lines on stdout):
   render.py check
   render.py preview JOB.json   one PNG per shot into JOB["outDir"]
   render.py render  JOB.json   JOB["out"] = the MP4; {"progress": 0..1} lines while it runs
+  render.py validate JOB.json  check and dry-run the shots' scene programs; {"ok": bool, "error": str}
 
-JOB: {portrait, seconds, fps, music, seed, images:[paths], shots:[...]}; shots use the director's schema.
+JOB: {portrait, seconds, fps, music, seed, images:[paths], voice, voiceDir, shots:[...]}; shots use the director's schema
+(objects from the built-in shapes, or a `program`, see program.py; `narration` is spoken with Piper when `voice` is set).
 """
 import json
 import math
@@ -25,6 +27,9 @@ import wave
 import zlib
 
 import numpy as np
+
+import program as scene_program
+import voice as voiceover
 
 # ── math ──────────────────────────────────────────────────────────────────────
 
@@ -442,6 +447,7 @@ class Scene:
         self.hdr = ctx.framebuffer([self.hdr_tex])
         self.out = ctx.framebuffer([ctx.renderbuffer((width, height), 3)])
         self.meshes = {}
+        self.programs = {}
         self.images = {}
         for i, path in enumerate(images, 1):
             self.images[i] = self._load_image(path)
@@ -460,6 +466,21 @@ class Scene:
             buf = self.ctx.buffer(data.tobytes())
             self.meshes[key] = (self.ctx.vertex_array(self.mesh_prog, [(buf, "3f 3f 8x 1f", "in_pos", "in_nrm", "in_part")]), buf)
         return self.meshes[key][0]
+
+    def _program(self, source):
+        if source not in self.programs:
+            self.programs[source] = scene_program.load(source, sys.modules[__name__])
+        return self.programs[source]
+
+    def _draw(self, mp, proj, view, vao, pos, rot, size, color, surface, kind):
+        model = translate(pos) @ rotation(*rot) @ scale(size)
+        mp["u_model"].write(gl(model))
+        mp["u_mvp"].write(gl(proj @ view @ model))
+        mp["u_nmat"].write(np.ascontiguousarray(np.linalg.inv(model[:3, :3]), dtype="f4").tobytes())  # inverse-transpose, as GL reads it transposed
+        put(mp, "u_albedo", linear(color))
+        put(mp, "u_surface", SURFACE.get(surface or "gloss", 2))
+        put(mp, "u_kind", kind)
+        vao.render(self.mgl.TRIANGLES)
 
     def frame(self, shot, t, clock, fade, seconds):
         """Render one frame at shot-progress t (0..1). clock is seconds since the video start."""
@@ -508,14 +529,15 @@ class Scene:
             pos = np.array(obj["position"], dtype=float) + np.array(obj.get("move", (0, 0, 0)), dtype=float) * e
             rot = np.array(obj.get("rotation", (0.4, 0, 0) if shape == "saturn" else (0, 0, 0)), dtype=float)
             rot = rot + np.array(obj.get("spin", (0, 0, 0)), dtype=float) * t
-            model = translate(pos) @ rotation(*rot) @ scale(obj["size"])
-            mp["u_model"].write(gl(model))
-            mp["u_mvp"].write(gl(proj @ view @ model))
-            mp["u_nmat"].write(np.ascontiguousarray(np.linalg.inv(model[:3, :3]), dtype="f4").tobytes())  # inverse-transpose, as GL reads it transposed
-            put(mp, "u_albedo", linear(obj["color"]))
-            put(mp, "u_surface", SURFACE.get(obj.get("surface") or "gloss", 2))
-            put(mp, "u_kind", KIND.get(shape, 0))
-            vao.render(self.mgl.TRIANGLES)
+            self._draw(mp, proj, view, vao, pos, rot, obj["size"], obj["color"], obj.get("surface"), KIND.get(shape, 0))
+        if shot.get("program"):
+            for part in self._program(shot["program"])(t):
+                buf = self.ctx.buffer(np.ascontiguousarray(part["mesh"], dtype="f4").tobytes())
+                vao = self.ctx.vertex_array(mp, [(buf, "3f 3f 8x 1f", "in_pos", "in_nrm", "in_part")])
+                try:
+                    self._draw(mp, proj, view, vao, part["position"], part["rotation"], part["size"], part["color"], part["surface"], 0)
+                finally:
+                    vao.release(); buf.release()
 
         ctx.copy_framebuffer(self.hdr, self.msaa)
         self.out.use()
@@ -681,6 +703,54 @@ def timeline(job):
     return each, [i * each for i in range(1, len(shots))]
 
 
+def plan_timeline(job, out):
+    """Shot durations (a shot lasts as long as its narration needs) and the narration clips (mono float32 at 44.1 kHz)."""
+    shots = job["shots"]
+    base = float(job["seconds"]) / len(shots)
+    durs, clips = [base] * len(shots), [None] * len(shots)
+    if job.get("voice"):
+        for i, shot in enumerate(shots):
+            text = (shot.get("narration") or "").strip()
+            if not text:
+                continue
+            path = f"{out}.voice{i}.wav"
+            try:
+                voiceover.speak(text, job["voice"], job.get("voiceDir") or ".", path)
+                clips[i] = voiceover.read_mono(path)
+            finally:
+                if os.path.exists(path):
+                    os.remove(path)
+            durs[i] = max(base, len(clips[i]) / SR + 0.9)
+            print(json.dumps({"progress": 0, "stage": f"voice {i + 1}/{len(shots)}"}), flush=True)
+    return durs, clips
+
+
+def mix_audio(job, durs, clips):
+    """Music bed (ducked under the voice) plus the narration, int16 stereo; None when there is neither."""
+    total = sum(durs)
+    starts = [sum(durs[:i]) for i in range(len(durs))]
+    music = synth_audio(total, starts[1:], int(job.get("seed") or 7)).astype("f4") / 32767.0 if job.get("music") else None
+    if not any(c is not None for c in clips):
+        return None if music is None else (music * 32767).astype("<i2")
+    n = int(total * SR)
+    voice, duck = np.zeros(n, dtype="f4"), np.zeros(n, dtype="f4")
+    for start, clip in zip(starts, clips):
+        if clip is None:
+            continue
+        peak = float(np.max(np.abs(clip))) or 1.0
+        a = int((start + 0.35) * SR)
+        b = min(n, a + len(clip))
+        voice[a:b] += clip[:b - a] / peak * 0.9
+        duck[max(0, a - SR // 4):min(n, b + SR // 2)] = 1.0
+    kernel = np.hanning(int(0.25 * SR)); kernel /= kernel.sum()
+    duck = np.convolve(duck, kernel, mode="same")
+    mixed = np.stack([voice, voice], axis=1)
+    if music is not None:
+        mixed += music[:n] * (1 - 0.7 * duck)[:, None] * 0.9
+    peak = float(np.max(np.abs(mixed))) or 1.0
+    return (mixed / max(1.0, peak / 0.98) * 32767).astype("<i2")
+
+
 def render_preview(job):
     width, height = 640, 360
     if job["portrait"]:
@@ -715,14 +785,16 @@ def render_video(job):
     exe = ffmpeg_exe()
     if not exe:
         raise SystemExit("FFmpeg not found. Install ffmpeg or `pip install imageio-ffmpeg`.")
-    seconds = float(job["seconds"])
-    each, cuts = timeline(job)
-    total = int(round(seconds * fps))
     out = job["out"]
+    durs, clips = plan_timeline(job, out)
+    seconds = sum(durs)
+    starts = [sum(durs[:i]) for i in range(len(durs))]
+    total = int(round(seconds * fps))
     wav = None
-    if job.get("music"):
+    audio = mix_audio(job, durs, clips)
+    if audio is not None:
         wav = out + ".wav"
-        write_wav(wav, synth_audio(seconds, cuts, int(job.get("seed") or 7)))
+        write_wav(wav, audio)
     scene = Scene(width, height, job.get("images", []))
     layers = [caption_layer(s.get("caption", ""), width, height) for s in job["shots"]]
     cmd = [exe, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "-"]
@@ -736,8 +808,9 @@ def render_video(job):
     try:
         for f in range(total):
             clock = f / fps
-            i = min(len(job["shots"]) - 1, int(clock / each))
-            local = clock - i * each
+            i = max(k for k in range(len(starts)) if starts[k] <= clock + 1e-9)
+            each = durs[i]
+            local = clock - starts[i]
             t = min(1.0, local / each)
             edge = 0.3
             fade = min(smooth(local / edge), smooth((each - local) / edge))
@@ -756,6 +829,27 @@ def render_video(job):
         if wav and os.path.exists(wav):
             os.remove(wav)
     print(json.dumps({"progress": 1, "out": out, "bytes": os.path.getsize(out), "width": width, "height": height, "fps": fps}), flush=True)
+
+
+def validate(job):
+    """Check every shot's program and run it at three moments, so the director can fix mistakes before any rendering."""
+    for n, shot in enumerate(job["shots"], 1):
+        source = shot.get("program")
+        if not source:
+            continue
+        try:
+            run = scene_program.load(source, sys.modules[__name__])
+            for t in (0.0, 0.5, 1.0):
+                for part in run(t):
+                    if not np.all(np.isfinite(part["mesh"][:, 0:6])):
+                        raise scene_program.ProgramError("The mesh has NaN or infinite values (check divisions and sqrt).")
+        except scene_program.ProgramError as error:
+            print(json.dumps({"ok": False, "error": f"Shot {n}: {error}"}), flush=True)
+            return
+        except Exception as error:
+            print(json.dumps({"ok": False, "error": f"Shot {n}: {type(error).__name__}: {str(error)[:200]}"}), flush=True)
+            return
+    print(json.dumps({"ok": True}), flush=True)
 
 
 def check():
@@ -785,13 +879,13 @@ def check():
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("check", "preview", "render"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("check", "preview", "render", "validate"):
         raise SystemExit(__doc__)
     if sys.argv[1] == "check":
         return check()
     with open(sys.argv[2], encoding="utf8") as handle:
         job = json.load(handle)
-    (render_preview if sys.argv[1] == "preview" else render_video)(job)
+    {"preview": render_preview, "render": render_video, "validate": validate}[sys.argv[1]](job)
 
 
 if __name__ == "__main__":

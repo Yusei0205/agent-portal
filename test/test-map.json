@@ -776,6 +776,8 @@
         "server/video-director.ts",
         "server/video-render.ts",
         "server/video-render/render.py",
+        "server/video-render/program.py",
+        "server/video-render/voice.py",
         "server/video-motion.ts",
         "web/src/lib/video-render.js",
         "web/src/lib/video-render.d.ts",
