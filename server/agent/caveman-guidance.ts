@@ -52,9 +52,15 @@ export async function setPonytailMode(workflowId: string, on: boolean): Promise<
   await setSetting(getDb(), ponytailKey(workflowId), on ? '1' : '0');
 }
 
-/** The ponytail ruleset: the compact always-on version (AGENTS.md) that ponytail ships for agents that read a rules file. */
+const bundled = (name: string, file: string): string => BUNDLED_SKILLS.find((s) => s.name === name)?.files[file] ?? '';
+
+/**
+ * The lean-code ruleset: ponytail's compact always-on version (AGENTS.md), then the laziness protocol (its SKILL.md without
+ * front matter). It goes into the prompt, so every engine (Claude, Codex, Kiro, Cursor) follows it, not only those that read skills.
+ */
 export function ponytailInstructions(): string {
-  return (BUNDLED_SKILLS.find((s) => s.name === 'ponytail')?.files['AGENTS.md'] ?? '').trim();
+  const laziness = bundled('principle-laziness-protocol', 'SKILL.md').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim();
+  return [bundled('ponytail', 'AGENTS.md').trim(), laziness].filter(Boolean).join('\n\n');
 }
 
 export const PONYTAIL_REMINDER = 'Coding rules: ponytail (the smallest change that fully solves the task), as set at the start of this session, until the person says "stop ponytail" or "normal mode".';
@@ -71,7 +77,17 @@ export function withPonytailGuidance(prompt: string, on: boolean, firstTurn: boo
   return text + prompt;
 }
 
-/** Both session styles (terse replies, ponytail) for a session. Each engine calls this on the prompt it sends. */
+/** The bundled principle skills, by name: a session's work folder has each under .claude/skills/<name>/SKILL.md. */
+const PRINCIPLE_SKILLS = BUNDLED_SKILLS.map((s) => s.name).filter((n) => n.startsWith('principle-') || n === 'show-me-your-work' || n === 'why');
+
+/** One line naming the principle skills, so an engine that does not load skills by itself (Codex, Kiro, Cursor) can open the one it needs. */
+export const PRINCIPLES_INDEX = `Engineering principle skills are in .claude/skills/<name>/SKILL.md of the work folder: ${PRINCIPLE_SKILLS.join(', ')}. When one fits the task (a refactor, a bug's root cause, a design choice, proving a change works, explaining why something is the way it is), open it and follow it.`;
+
+/**
+ * Both session styles (terse replies, ponytail) for a session, and on its first turn the index of principle skills. Each engine
+ * calls this on the prompt it sends.
+ */
 export function withSessionGuidance(prompt: string, workflowId: string | null | undefined, firstTurn: boolean): string {
-  return withPonytailGuidance(withCavemanGuidance(prompt, cavemanMode(workflowId), firstTurn), ponytailMode(workflowId), firstTurn);
+  const withIndex = firstTurn ? `${prompt}\n\n${PRINCIPLES_INDEX}` : prompt;
+  return withPonytailGuidance(withCavemanGuidance(withIndex, cavemanMode(workflowId), firstTurn), ponytailMode(workflowId), firstTurn);
 }
