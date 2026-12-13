@@ -377,6 +377,96 @@ async function createOnGitHub(input: CreatePrInput, title: string, body: string)
   throw failed(`GitHub refused the pull request (${res.status}): ${detail}`);
 }
 
+// ── CI workflow ───────────────────────────────────────────────────────────────
+
+export const CI_BRANCH = 'portal/add-ci';
+
+/** The workflow the portal proposes for a Node project: install, test and build on every pull request and push to the default branch. */
+export function nodeCiWorkflow(opts: { lockfile: boolean; branch: string }): string {
+  return [
+    'name: CI',
+    '',
+    'on:',
+    '  pull_request:',
+    '  push:',
+    `    branches: [${opts.branch}]`,
+    '',
+    'jobs:',
+    '  test:',
+    '    name: Test and build',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - uses: actions/checkout@v4',
+    '      - uses: actions/setup-node@v4',
+    '        with:',
+    "          node-version: '22'",
+    ...(opts.lockfile ? ['          cache: npm'] : []),
+    `      - run: ${opts.lockfile ? 'npm ci' : 'npm install'}`,
+    '      - run: npm test --if-present',
+    '      - run: npm run build --if-present',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Open a pull request that adds a CI workflow to a GitHub repository that has none. Node projects only (a package.json on the
+ * default branch). Refuses when the repository already has workflows, so it never overwrites anyone's CI.
+ */
+export async function proposeCiWorkflow(repo: Repository): Promise<CreatedPr & { testScript: boolean }> {
+  const slug = parseGitHubOwnerRepo(repo.url);
+  if (hostKind(repo) !== 'github' || !slug) throw new PullRequestError('unsupported', 'The portal can add a CI workflow to GitHub repositories only.');
+  const creds = await clients.credentials(repo, 'github');
+  if (!creds || creds.kind !== 'github') throw noPermission(repo);
+  const api = `https://api.github.com/repos/${encodeURIComponent(slug.owner)}/${encodeURIComponent(slug.repo)}`;
+  const call = async (method: string, path: string, body?: unknown): Promise<{ status: number; json: any }> => {
+    let res: Response;
+    try {
+      res = await clients.fetch(`${api}/${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${creds.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20_000),
+      });
+    } catch (e: any) { throw failed(`GitHub could not be reached: ${e?.message ?? e}`); }
+    if (res.status === 401 || res.status === 403) throw noPermission(repo);
+    return { status: res.status, json: await res.json().catch(() => null) };
+  };
+
+  const info = await call('GET', '');
+  const base = String(info.json?.default_branch ?? '');
+  if (info.status !== 200 || !base) throw failed(`GitHub did not return the repository (${info.status}).`);
+  const ref = encodeURIComponent(base);
+  const existing = await call('GET', `contents/.github/workflows?ref=${ref}`);
+  if (existing.status === 200 && Array.isArray(existing.json) && existing.json.length) throw failed('This repository already has a workflow in .github/workflows. The portal does not change existing CI.');
+  const pkg = await call('GET', `contents/package.json?ref=${ref}`);
+  if (pkg.status !== 200 || typeof pkg.json?.content !== 'string') throw failed('The portal can generate a CI workflow for Node projects only (a package.json on the default branch). Add a workflow for this repository by hand.');
+  let testScript = false;
+  try { testScript = typeof JSON.parse(Buffer.from(pkg.json.content, 'base64').toString('utf8'))?.scripts?.test === 'string'; } catch { /* a package.json we cannot read has no known test script */ }
+  const lockfile = (await call('GET', `contents/package-lock.json?ref=${ref}`)).status === 200;
+
+  const head = await call('GET', `git/ref/heads/${ref}`);
+  const sha = String(head.json?.object?.sha ?? '');
+  if (head.status !== 200 || !/^[a-f0-9]{40}$/i.test(sha)) throw failed(`GitHub did not return the ${base} branch (${head.status}).`);
+  const made = await call('POST', 'git/refs', { ref: `refs/heads/${CI_BRANCH}`, sha });
+  if (made.status !== 201 && !(made.status === 422 && /already exists/i.test(String(made.json?.message ?? '')))) throw failed(`GitHub could not create the ${CI_BRANCH} branch (${made.status}).`);
+  const put = await call('PUT', 'contents/.github/workflows/ci.yml', {
+    message: 'ci: add a workflow that runs the tests and the build',
+    content: Buffer.from(nodeCiWorkflow({ lockfile, branch: base }), 'utf8').toString('base64'),
+    branch: CI_BRANCH,
+  });
+  if (put.status !== 201 && put.status !== 200) throw failed(`GitHub could not add the workflow file (${put.status}${put.json?.message ? `: ${String(put.json.message).slice(0, 160)}` : ''}).`);
+  const pr = await createPullRequest({
+    repo, base, head: CI_BRANCH, title: 'ci: run the tests and the build on every pull request',
+    body: [
+      'Adds `.github/workflows/ci.yml`, opened from the portal: install, `npm test` and `npm run build` run on every pull request and on pushes to the default branch.',
+      '',
+      testScript ? 'This repository has an `npm test` script, so the check runs it.' : 'This repository has no `npm test` script yet, so the check only installs and builds. Add tests and the check will run them.',
+      '',
+      'Review the file before merging. Once it is merged, pull requests get a check, and the portal can merge a reviewed pull request after that check passes.',
+    ].join('\n'),
+  });
+  return { ...pr, testScript };
+}
+
 /** GitHub's compare API lists at most this many files for a comparison (only on the first page); a list this long may be cut. */
 export const GITHUB_COMPARE_FILES_MAX = 300;
 

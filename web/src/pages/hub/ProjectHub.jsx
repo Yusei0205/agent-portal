@@ -1287,6 +1287,9 @@ function PullRequestsTab({ projectId, canEdit, toast }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [newBranch, setNewBranch] = useState('');
+  const [repos, setRepos] = useState([]);
+  const [ciRepo, setCiRepo] = useState('');
+  const [ciPr, setCiPr] = useState(null);
 
   useEffect(() => {
     let live = true;
@@ -1295,6 +1298,19 @@ function PullRequestsTab({ projectId, canEdit, toast }) {
       .catch((e) => { if (live) setError(e.message || 'Could not load the pull request settings'); });
     return () => { live = false; };
   }, [projectId]);
+
+  useEffect(() => {
+    let live = true;
+    api.get(`/api/projects/${projectId}/repos`).then((r) => { if (live) setRepos((r.repos || []).filter((x) => /github\.com/i.test(x.url || ''))); }).catch(() => {});
+    return () => { live = false; };
+  }, [projectId]);
+
+  const addCi = async () => {
+    setBusy(true); setCiPr(null);
+    try { setCiPr(await api.post(`/api/projects/${projectId}/pull-request-settings/ci-workflow`, { repoId: ciRepo })); }
+    catch (err) { toast(err.message || 'Could not open the pull request', 'error'); }
+    finally { setBusy(false); }
+  };
 
   const save = async (patch) => {
     setBusy(true);
@@ -1336,6 +1352,29 @@ function PullRequestsTab({ projectId, canEdit, toast }) {
         Include coding sessions without a Jira ticket: create a PR and start its review when work finishes
       </label>
       <p className="muted small">Merge is an explicit action in Reviews unless the session’s creator enables autonomous delivery for that session.</p>
+
+      <div>
+        <h3>Repositories without CI</h3>
+        <label className="check-label"><input type="checkbox" checked={Boolean(settings.mergeWithoutCi)} disabled={!canEdit || busy}
+          onChange={(event) => save({ mergeWithoutCi: event.target.checked })} />
+          Merge on a clean review when the repository has no CI
+        </label>
+        <p className="muted small">Off by default. When on, autonomous delivery merges a repository that never reports a check, but only after a clean review in which the reviewer ran the repository’s tests and they passed. The merge record says that no CI ran.</p>
+        {repos.length > 0 && (
+          <div className="row wrap gap-sm">
+            <div className="field">
+              <label htmlFor="pr-ci-repo">Add a CI workflow</label>
+              <select id="pr-ci-repo" className="input" value={ciRepo} disabled={!canEdit || busy} onChange={(e) => { setCiRepo(e.target.value); setCiPr(null); }}>
+                <option value="">Choose a repository</option>
+                {repos.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            </div>
+            <button type="button" className="btn" disabled={!canEdit || busy || !ciRepo} onClick={addCi}>Open a pull request that adds CI</button>
+          </div>
+        )}
+        <p className="muted small">Opens a pull request that adds a GitHub Actions workflow (install, test, build) to a Node project that has none. You review and merge it.</p>
+        {ciPr && <p className="small" role="status">{ciPr.existing ? 'A pull request already exists: ' : 'Opened: '}<a href={ciPr.url} target="_blank" rel="noreferrer">{ciPr.url}</a>{ciPr.testScript ? '' : ' (this project has no npm test script yet, so the check only builds)'}</p>}
+      </div>
 
       <div>
         <h3>Who reviews them</h3>

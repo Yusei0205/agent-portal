@@ -16,10 +16,14 @@ import { getDb } from './db.ts';
 import { getSetting, setSetting } from './settings.ts';
 import { appendAudit } from './audit.ts';
 import { getMemberRow, getProjectRow } from './project-access.ts';
+import { getGitReposRepository } from './repositories/git-repos.ts';
+import { proposeCiWorkflow, PullRequestError } from './pull-requests.ts';
 
 export interface PullRequestSettings {
   openPullRequests: boolean;
   reviewAllSessions: boolean;
+  /** Opt-in: with no CI in the repository, merge on a clean fix-mode review whose own checks passed (default off). */
+  mergeWithoutCi: boolean;
   protectedBranches: string[];
   /** The engine that reviews pull requests a session opens (null: the portal's provider), and its model (null: the engine's default). */
   reviewEngine: ReviewEngine | null;
@@ -59,6 +63,7 @@ export function getPullRequestSettings(projectId: string): PullRequestSettings {
     reviewModel: typeof model === 'string' && MODEL_RE.test(model) ? model : null,
     openPullRequests: typeof open === 'boolean' ? open : true,
     reviewAllSessions: readJson(`project:${projectId}:reviewAllSessions`) === true,
+    mergeWithoutCi: readJson(`project:${projectId}:mergeWithoutCi`) === true,
     protectedBranches: Array.isArray(branches) && branches.every((b) => typeof b === 'string')
       ? (branches as string[])
       : [...DEFAULT_PROTECTED_BRANCHES],
@@ -88,9 +93,10 @@ function cleanBranches(v: unknown): string[] {
  */
 export async function setPullRequestSettings(
   projectId: string,
-  patch: { openPullRequests?: unknown; protectedBranches?: unknown; reviewEngine?: unknown; reviewModel?: unknown; reviewAllSessions?: unknown },
+  patch: { openPullRequests?: unknown; protectedBranches?: unknown; reviewEngine?: unknown; reviewModel?: unknown; reviewAllSessions?: unknown; mergeWithoutCi?: unknown },
 ): Promise<PullRequestSettings> {
   if (patch.reviewAllSessions !== undefined && typeof patch.reviewAllSessions !== 'boolean') throw new Error('reviewAllSessions must be true or false');
+  if (patch.mergeWithoutCi !== undefined && typeof patch.mergeWithoutCi !== 'boolean') throw new Error('mergeWithoutCi must be true or false');
   let open: boolean | undefined;
   let branches: string[] | undefined;
   let engine: ReviewEngine | null | undefined;
@@ -114,6 +120,7 @@ export async function setPullRequestSettings(
   if (engine !== undefined && model === undefined && engine !== getPullRequestSettings(projectId).reviewEngine) model = null;
   if (open !== undefined) await setSetting(getDb(), openKey(projectId), JSON.stringify(open));
   if (patch.reviewAllSessions !== undefined) await setSetting(getDb(), `project:${projectId}:reviewAllSessions`, JSON.stringify(patch.reviewAllSessions));
+  if (patch.mergeWithoutCi !== undefined) await setSetting(getDb(), `project:${projectId}:mergeWithoutCi`, JSON.stringify(patch.mergeWithoutCi));
   if (branches !== undefined) await setSetting(getDb(), protectedKey(projectId), JSON.stringify(branches));
   if (engine !== undefined) await setSetting(getDb(), reviewEngineKey(projectId), JSON.stringify(engine));
   if (model !== undefined) await setSetting(getDb(), reviewModelKey(projectId), JSON.stringify(model));
@@ -134,6 +141,22 @@ async function requireAccess(req: PortalRequest, res: PortalResponse, projectId:
 }
 
 export function registerProjectPullRequestSettingsRoutes(): void {
+  // Open a pull request that adds a CI workflow to one of the project's repositories (GitHub, Node projects).
+  router.post('/api/projects/:id/pull-request-settings/ci-workflow', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
+    const pid = req.params.id;
+    if (!await requireAccess(req, res, pid, true)) return;
+    const repoId = String((req.body as Record<string, unknown> | undefined)?.repoId ?? '');
+    const repo = repoId ? await getGitReposRepository().getById(repoId) : null;
+    if (!repo || repo.project_id !== pid) { sendJson(res, 404, { error: 'Repository not found in this project' }); return; }
+    try {
+      const pr = await proposeCiWorkflow(repo as any);
+      try { appendAudit(null, req.user!.id, 'project.ci-workflow-pr', pid, null, null); } catch { /* audit must not break a request */ }
+      sendJson(res, 200, pr);
+    } catch (e) {
+      sendJson(res, e instanceof PullRequestError && e.code === 'no-permission' ? 403 : 400, { error: (e as Error).message });
+    }
+  });
+
   router.get('/api/projects/:id/pull-request-settings', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
     const pid = req.params.id;
     if (!await requireAccess(req, res, pid, false)) return;

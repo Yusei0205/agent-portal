@@ -49,6 +49,8 @@ export interface MergeProof {
   reviewerChecks: Array<{ command: string; result: 'pass' | 'fail'; detail: string }>;
   ciChecks: VerifiedCheck[];
   verifiedAt: string;
+  /** The repository has no CI: merged on a clean fix-mode review whose own test run passed (project setting 'merge without CI'). */
+  noCi?: boolean;
   mergeCommitSha?: string | null;
   /** Recorded after the merge, for a PR merged before proof was stored: read back from GitHub, not checked before merging. */
   backfilled?: boolean;
@@ -247,12 +249,18 @@ export async function processPendingSessionMerges(): Promise<void> {
       if (readiness.state === 'stale') { staleSessions.add(w.id); await save({ ...record, state: 'reviewing', message: readiness.reason }); continue; }
       if (readiness.state === 'failed') { await requestFix(w, record, `${readiness.reason}\nInspect the logs at ${record.url}/checks`); continue; }
       if (readiness.state === 'needs-decision') { await save({ ...record, state: 'needs-decision', message: readiness.reason }); continue; }
+      // A repository with no CI at all: with the project's opt-in setting, a clean fix-mode review whose own checks passed is enough.
+      let noCiMerge = false;
       if (readiness.state === 'waiting') {
         const since = readiness.noChecks ? record.noChecksSince || now() : null;
         if (since && Date.now() - Date.parse(since) > NO_CI_GRACE_MS) {
-          await save({ ...record, noChecksSince: since, state: 'needs-decision', message: `No CI check ran on the reviewed commit ${review.source_sha.slice(0, 8)}. Without passing CI there is no proof the change works, so the portal will not merge it. Add CI to the repository, or verify and merge it yourself.` });
-        } else await save({ ...record, noChecksSince: since, state: 'checking', message: readiness.reason });
-        continue;
+          const checks = (await prReviewRounds(record.projectId, record.repoId, review.pr_number)).reviewerChecks;
+          noCiMerge = fixMode && getPullRequestSettings(record.projectId).mergeWithoutCi && checks.some((c) => c.result === 'pass') && !checks.some((c) => c.result === 'fail');
+          if (!noCiMerge) {
+            await save({ ...record, noChecksSince: since, state: 'needs-decision', message: `No CI check ran on the reviewed commit ${review.source_sha.slice(0, 8)}. Without passing CI there is no proof the change works, so the portal will not merge it. Add CI to the repository (Project › Pull requests › Add a CI workflow), turn on "Merge on a clean review when the repository has no CI" there, or verify and merge it yourself.` });
+            continue;
+          }
+        } else { await save({ ...record, noChecksSince: since, state: 'checking', message: readiness.reason }); continue; }
       }
       if (readiness.state === 'merged') {
         await getReviewsRepository().update(review.id, { merged_at: readiness.mergedAt || now(), merged_by: null, merge_source: 'external', merge_commit_sha: readiness.mergeCommitSha || null });
@@ -261,14 +269,14 @@ export async function processPendingSessionMerges(): Promise<void> {
       }
       // No merge without proof: a finished review of this exact commit with no open findings, and passing CI on that same commit.
       const ciChecks = readiness.checks ?? [];
-      if (!ciChecks.length || ciChecks.some((c) => !['success', 'neutral', 'skipped'].includes(c.conclusion))) {
+      if ((!ciChecks.length && !noCiMerge) || ciChecks.some((c) => !['success', 'neutral', 'skipped'].includes(c.conclusion))) {
         await save({ ...record, state: 'needs-decision', message: 'The portal could not record passing CI on the reviewed commit, so it will not merge. A person must verify the PR.' });
         continue;
       }
       const rounds = await prReviewRounds(record.projectId, record.repoId, review.pr_number);
       const proof: MergeProof = {
         reviewId: review.id, reviewedSha: review.source_sha, reviewRound: rounds.count, threshold, openFindings: open.length,
-        fixed: rounds.fixed, reviewerChecks: rounds.reviewerChecks, ciChecks, verifiedAt: now(),
+        fixed: rounds.fixed, reviewerChecks: rounds.reviewerChecks, ciChecks, verifiedAt: now(), ...(noCiMerge ? { noCi: true } : {}),
       };
       await refreshSnapshotIfStale();
       if (!sessionAutoMerge(w.id) || !await canDeliver(w)) continue; // Consent/permissions may have changed during host checks.
@@ -277,7 +285,7 @@ export async function processPendingSessionMerges(): Promise<void> {
       proof.mergeCommitSha = sha;
       await getReviewsRepository().update(review.id, { merged_at: mergedAt, merged_by: w.created_by, merge_source: 'agent', merge_commit_sha: sha });
       appendAudit(getDb(), w.created_by!, 'session.delivery.merge', `review:${review.id}`, { workflowId: w.id, prNumber: review.pr_number, reviewedSha: review.source_sha, mergeCommitSha: sha, ciChecks: ciChecks.map((c) => `${c.name}:${c.conclusion}`) }, null);
-      await save({ ...record, state: 'merged', message: `PR merged after review and ${ciChecks.length} passing CI check${ciChecks.length === 1 ? '' : 's'} on ${review.source_sha.slice(0, 8)}.`, mergedAt, mergeCommitSha: sha, proof });
+      await save({ ...record, state: 'merged', message: noCiMerge ? `PR merged on a clean review of ${review.source_sha.slice(0, 8)}; the repository has no CI, and the reviewer's own checks passed.` : `PR merged after review and ${ciChecks.length} passing CI check${ciChecks.length === 1 ? '' : 's'} on ${review.source_sha.slice(0, 8)}.`, mergedAt, mergeCommitSha: sha, proof });
     } catch (error) { await save({ ...record, state: 'blocked', message: scrubSecrets(error instanceof Error ? error.message : String(error)).slice(0, 800) }); }
     finally { locks.delete(record.sessionId); }
   }

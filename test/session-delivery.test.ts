@@ -9,6 +9,7 @@ import { getReviewsRepository } from '../server/repositories/reviews.ts';
 import { saveReviewFixResult } from '../server/review-lifecycle.ts';
 import { reviewFixInstructions } from '../server/review.ts';
 import { MAX_REVIEW_ROUNDS, NO_CI_GRACE_MS } from '../server/session-delivery.ts';
+import { setPullRequestSettings, getPullRequestSettings } from '../server/project-settings-pr.ts';
 
 let owner: string, project: string, repo: string, session: string, baseUrl: string, cookie: string;
 let reviews: number, merges: string[], fixes: number, head: string;
@@ -204,6 +205,49 @@ test('a reviewed commit with no CI at all waits, then asks a person after the gr
   const after = (await sessionDeliveries(session))[0];
   assert.equal(after.state, 'needs-decision');
   assert.match(after.message, /No CI check ran/);
+});
+
+async function noCiAfterGrace(verification: Array<{ command: string; result: 'pass' | 'fail'; detail: string }>) {
+  await setSessionAutoMerge(session, true);
+  _setSessionDeliveryDeps({
+    ...baseStubs,
+    review: async (input) => { reviews++; const id = fixModeReview(input.sourceSha!); await saveReviewFixResult(id, fixResult({ verification })); return (await getReviewsRepository().getById(id))!; },
+    checks: async () => ({ state: 'waiting', reason: 'No CI check has reported yet.', noChecks: true }),
+    merge: async (_r, _n, sha) => { merges.push(sha); return 'c'.repeat(40); },
+  });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  assert.equal((await sessionDeliveries(session))[0].state, 'checking', 'waits for CI to start first');
+  const [record] = await sessionDeliveries(session);
+  run('UPDATE settings SET value=? WHERE key=?', JSON.stringify({ ...record, noChecksSince: new Date(Date.now() - NO_CI_GRACE_MS - 1000).toISOString() }), `session-delivery:record:${session}:${repo}`);
+  await processPendingSessionMerges();
+  return (await sessionDeliveries(session))[0];
+}
+
+test('no CI, "merge without CI" on, clean fix-mode review whose tests passed: merges and the proof says no CI ran', async () => {
+  await setPullRequestSettings(project, { mergeWithoutCi: true });
+  const after = await noCiAfterGrace([{ command: 'npm test', result: 'pass', detail: '4 passed' }]);
+  assert.equal(after.state, 'merged');
+  assert.deepEqual(merges, [head]);
+  assert.equal(after.proof?.noCi, true);
+  assert.deepEqual(after.proof?.ciChecks, []);
+  assert.equal(after.proof?.reviewerChecks[0].command, 'npm test');
+  assert.match(after.message, /no CI/);
+});
+
+test('no CI, "merge without CI" on, but the reviewer ran no passing test: still asks a person', async () => {
+  await setPullRequestSettings(project, { mergeWithoutCi: true });
+  const after = await noCiAfterGrace([]);
+  assert.equal(after.state, 'needs-decision');
+  assert.deepEqual(merges, []);
+  assert.match(after.message, /Merge on a clean review/);
+});
+
+test('no CI and the setting off (default): never merges, even after a clean review with passing tests', async () => {
+  assert.equal(getPullRequestSettings(project).mergeWithoutCi, false);
+  const after = await noCiAfterGrace([{ command: 'npm test', result: 'pass', detail: '4 passed' }]);
+  assert.equal(after.state, 'needs-decision');
+  assert.deepEqual(merges, []);
 });
 
 test('a host decision (branch protection or conflict) is stated, not merged', async () => {

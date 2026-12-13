@@ -5,7 +5,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createPullRequest, PullRequestError, _setPullRequestClients, type CodeCommitLike,
-  findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest,
+  findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, proposeCiWorkflow, nodeCiWorkflow,
 } from '../server/pull-requests.ts';
 import type { Repository } from '../server/repos.ts';
 
@@ -286,5 +286,69 @@ describe('createPullRequest on other hosts', () => {
         (e: any) => e instanceof PullRequestError && e.code === 'unsupported',
       );
     }
+  });
+});
+
+describe('proposeCiWorkflow', () => {
+  afterEach(() => _setPullRequestClients());
+  const b64 = (v: unknown) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64');
+  /** The GitHub answers for a Node repository with no workflows. */
+  const fresh = (over: Record<string, { status: number; json?: unknown }> = {}) => ({
+    'GET /repos/acme/shop': { status: 200, json: { default_branch: 'main' } },
+    'GET contents/.github/workflows': { status: 404, json: {} },
+    'GET contents/package.json': { status: 200, json: { content: b64({ scripts: { test: 'node --test' } }) } },
+    'GET contents/package-lock.json': { status: 200, json: {} },
+    'GET git/ref/heads/main': { status: 200, json: { object: { sha: 'a'.repeat(40) } } },
+    'POST git/refs': { status: 201, json: {} },
+    'PUT contents/.github/workflows/ci.yml': { status: 201, json: {} },
+    'POST pulls': { status: 201, json: { number: 7, html_url: 'https://github.com/acme/shop/pull/7' } },
+    ...over,
+  });
+  function stub(answers: Record<string, { status: number; json?: unknown }>, calls: Call[]) {
+    _setPullRequestClients({
+      credentials: ghCreds,
+      fetch: (async (url: any, init: any) => {
+        const u = String(url).replace('https://api.github.com', '').replace(/\/$/, '');
+        const path = u.replace('/repos/acme/shop/', '').replace(/\?.*$/, '');
+        const key = `${init?.method ?? 'GET'} ${u === '/repos/acme/shop' ? u : path}`;
+        calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null, auth: init?.headers?.Authorization ?? null });
+        const a = answers[key];
+        if (!a) return new Response('{}', { status: 404 });
+        return new Response(JSON.stringify(a.json ?? {}), { status: a.status });
+      }) as typeof fetch,
+    });
+  }
+
+  it('opens a pull request that adds a Node CI workflow on a new branch, and never touches the default branch', async () => {
+    const calls: Call[] = [];
+    stub(fresh(), calls);
+    const pr = await proposeCiWorkflow(repo());
+    assert.deepEqual({ number: pr.number, testScript: pr.testScript }, { number: 7, testScript: true });
+    const put = calls.find((c) => c.method === 'PUT')!;
+    assert.equal(put.body.branch, 'portal/add-ci');
+    const yaml = Buffer.from(put.body.content, 'base64').toString('utf8');
+    assert.match(yaml, /npm ci/);
+    assert.match(yaml, /npm test --if-present/);
+    assert.match(yaml, /branches: \[main\]/);
+    assert.equal(calls.find((c) => c.method === 'POST' && c.url.endsWith('/git/refs'))!.body.sha, 'a'.repeat(40));
+    assert.deepEqual(calls.filter((c) => c.method === 'PUT').length, 1);
+  });
+
+  it('refuses a repository that already has workflows, and one that is not a Node project', async () => {
+    const calls: Call[] = [];
+    stub(fresh({ 'GET contents/.github/workflows': { status: 200, json: [{ name: 'ci.yml' }] } }), calls);
+    await assert.rejects(() => proposeCiWorkflow(repo()), /already has a workflow/);
+    stub(fresh({ 'GET contents/package.json': { status: 404 } }), calls);
+    await assert.rejects(() => proposeCiWorkflow(repo()), /Node projects only/);
+    assert.equal(calls.filter((c) => c.method !== 'GET').length, 0, 'nothing was written');
+  });
+
+  it('uses npm install without a lockfile, says when there is no test script, and is GitHub only', async () => {
+    assert.match(nodeCiWorkflow({ lockfile: false, branch: 'main' }), /npm install/);
+    const calls: Call[] = [];
+    stub(fresh({ 'GET contents/package-lock.json': { status: 404 }, 'GET contents/package.json': { status: 200, json: { content: b64({ scripts: {} }) } } }), calls);
+    assert.equal((await proposeCiWorkflow(repo())).testScript, false);
+    assert.match(Buffer.from(calls.find((c) => c.method === 'PUT')!.body.content, 'base64').toString('utf8'), /npm install/);
+    await assert.rejects(() => proposeCiWorkflow(ccRepo()), /GitHub repositories only/);
   });
 });
