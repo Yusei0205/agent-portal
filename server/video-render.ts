@@ -91,7 +91,7 @@ export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ sh
     const r = await run(['preview', work.file], { signal, timeoutMs: 120_000 });
     const files: string[] = r?.files ?? [];
     return await Promise.all(files.map(async (file, i) => ({ shot: i + 1, data: (await fs.readFile(file)).toString('base64') })));
-  } finally { await fs.rm(work.dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(work.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 
 /** The finished MP4 (720p unless height says otherwise, H.264 + AAC). Rejects above the 25 MB session output limit. */
@@ -102,5 +102,19 @@ export async function renderVideo(job: Job, signal?: AbortSignal, onProgress?: (
     const stat = await fs.stat(work.out);
     if (stat.size > MAX_VIDEO_BYTES) throw new Error('The video is larger than 25 MB. Choose a shorter duration or fewer shots.');
     return await fs.readFile(work.out);
-  } finally { await fs.rm(work.dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(work.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+}
+
+/** Join generated MP4 clips into one video: cropped to the format, captioned, with a synthesized soundtrack. */
+export async function composeClips(clips: Buffer[], captions: string[], opts: { portrait: boolean; music: boolean; clipSeconds: number }, signal?: AbortSignal, onProgress?: (fraction: number) => void, height = 720): Promise<Buffer> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
+  try {
+    const files = await Promise.all(clips.map(async (bytes, i) => { const f = path.join(dir, `clip-${i + 1}.mp4`); await fs.writeFile(f, bytes); return f; }));
+    const out = path.join(dir, 'video.mp4'), job = path.join(dir, 'job.json');
+    await fs.writeFile(job, JSON.stringify({ clips: files, captions, portrait: opts.portrait, music: opts.music, clipSeconds: opts.clipSeconds, height, out, seed: clips.length * 17 }));
+    await run(['compose', job], { signal, timeoutMs: 10 * 60_000, onLine: l => { if (typeof l.progress === 'number') onProgress?.(l.progress); } });
+    const stat = await fs.stat(out);
+    if (stat.size > MAX_VIDEO_BYTES) throw new Error('The video is larger than 25 MB. Choose a shorter duration.');
+    return await fs.readFile(out);
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }

@@ -774,6 +774,7 @@
       "sources": [
         "server/video.ts",
         "server/video-director.ts",
+        "server/video-footage.ts",
         "server/video-render.ts",
         "server/video-render/render.py",
         "server/video-motion.ts",
@@ -783,7 +784,7 @@
         "web/src/pages/VideoDirector.jsx",
         "web/src/styles/video-studio.css"
       ],
-      "tests": ["test/video.test.ts", "test/video-render.test.ts", "test/web-video.test.ts"],
+      "tests": ["test/video.test.ts", "test/video-footage.test.ts", "test/video-render.test.ts", "test/web-video.test.ts"],
       "smokeIds": ["create"]
     },
     "presentations": {
