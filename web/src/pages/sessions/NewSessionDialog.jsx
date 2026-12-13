@@ -273,8 +273,9 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
       : initialGoal,
   );
   const [engine, setEngine] = useState('demo');
-  const [trustTools, setTrustTools] = useState(false);
-  const [autoMerge, setAutoMerge] = useState(false);
+  // Autonomous delivery is ticked by default; untick it for a session you want to merge yourself.
+  const [trustTools, setTrustTools] = useState(true);
+  const [autoMerge, setAutoMerge] = useState(true);
   // Terse (caveman) replies for a Claude, Kiro or Codex session; the choice is remembered on this browser.
   const [caveman, setCaveman] = useState(() => { try { return localStorage.getItem('portal.newSession.caveman') === '1'; } catch { return false; } });
   // Lean code (ponytail): the smallest change that solves the task; also remembered on this browser.
@@ -371,11 +372,11 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
   }, [onClose]);
 
   // Apply workspace defaults when the picker changes, in the same update as the choice itself, so no render shows the previous
-  // workspace's elevated permissions. Never carry workspace permissions into Playground.
+  // workspace's elevated permissions. Without a workspace the defaults are the ticked ones (autonomous delivery on).
   // Re-applies every time the workspace picker changes, even if the user already modified a field.
   function selectWorkspace(workspaceId) {
     setWorkspaceId(workspaceId);
-    if (!workspaceId) { setAutoMerge(false); setTrustTools(false); setWsDefaultNote(''); return; }
+    if (!workspaceId) { setAutoMerge(true); setTrustTools(true); setWsDefaultNote(''); return; }
     const ws = workspaces.find((w) => w.id === workspaceId);
     if (!ws) { setWsDefaultNote(''); return; }
     setAutoMerge(Boolean(ws.default_auto_merge));

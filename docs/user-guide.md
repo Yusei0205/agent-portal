@@ -1167,7 +1167,7 @@ Set a portal-wide monthly spend cap in USD. New runs are blocked once the cap is
 | **PR comment mode** | **Manual** — you click "Post to GitHub" on the review page. **Automatic** — findings post immediately when a review completes. |
 | **LiteLLM gateway** | Optional OpenAI-compatible gateway URL, model, and API key for code review. Note: the gateway operator can read code being reviewed. |
 | **Cross-account Bedrock** | When the portal runs in one AWS account and Bedrock is in another, use the policy helper to generate the IAM trust policy and permissions policy for the cross-account role. |
-| **Merge threshold** | The worst severity that is still allowed to merge. Options: No gate, High or lower (default), Medium or lower, Low or lower, Info only, Zero findings. |
+| **Merge threshold** | The worst severity that is still allowed to merge. Options: No gate, High or lower, Medium or lower, Low or lower (default), Info only, Zero findings. |
 | **Token rate card** | USD per 1 million tokens for input, output, cache write, and cache read. Used for cost estimates. |
 | **Full-scan allowlist** | Check which non-admin users are allowed to start branch scans. |
 
