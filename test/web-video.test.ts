@@ -77,7 +77,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByRole('button',{name:'Generate scenes'}).click();
     await page.getByLabel('Shot 1').waitFor();
     assert.deepEqual(planned,{prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
-      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',visuals:'scene'});
+      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh'});
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
     await page.getByText(/The model replied \(812 characters\)/).waitFor();
@@ -97,30 +97,5 @@ test('AI director explains how to install the renderer when the server has none'
     await page.getByText(/missing moderngl/).waitFor();
     await page.getByLabel('Describe your video').fill('A rocket');
     assert.equal(await page.getByRole('button',{name:'Generate scenes'}).isDisabled(),true);
-  });
-});
-
-test('AI director with a video model asks for confirmation before the paid generation', async () => {
-  await withStudio(async page=>{
-    const base='http://localhost/api/projects/test/video';
-    let planned:any, made:any;
-    await page.route(base,route=>route.fulfill({json:{ok:true,gpu:'Test GPU',install:'x',footage:{configured:true,model:'Wan 2.2 (fal.ai)'}}}));
-    await page.route(base+'/plan',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{music:true,shots:[{caption:'Paws up',prompt:'A happy corgi dances in a sunlit living room, medium shot, warm light.'}]}});});
-    await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[]}}));
-    await page.route(base+'/footage',route=>{made=route.request().postDataJSON();return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
-    await page.reload();
-    await page.getByLabel('Describe your video').fill('A corgi dancing');
-    assert.equal(await page.getByLabel('Visuals').inputValue(),'footage','realistic footage is the default when a key is set');
-    await page.getByRole('button',{name:'Generate scenes'}).click();
-    await page.getByLabel('Video prompt').waitFor();
-    assert.equal(planned.visuals,'footage');
-    const generate=page.getByRole('button',{name:'Generate video'});
-    assert.equal(await generate.isDisabled(),true);
-    await page.getByLabel('Video prompt').fill('A happy corgi dances on its hind legs in a cozy living room, full-body shot, static camera.');
-    await page.getByLabel(/I understand this sends 1 paid request/).check();
-    await generate.click();
-    await page.getByRole('link',{name:'Download MP4'}).waitFor();
-    assert.equal(made.confirmCharge,true);
-    assert.match(made.plan.shots[0].prompt,/hind legs/);
   });
 });

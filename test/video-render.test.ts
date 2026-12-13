@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { composeClips, previewShots, renderVideo, rendererStatus } from '../server/video-render.ts';
+import { previewShots, renderVideo, rendererStatus } from '../server/video-render.ts';
 
 // The real renderer: ModernGL on the machine's OpenGL driver, numpy audio, Pillow, FFmpeg. Runs where those are installed
 // (pip install -r server/video-render/requirements.txt) and says why when it cannot.
@@ -45,22 +44,4 @@ test('cancelling stops a running render', { skip: skipUnlessReady }, async () =>
   const run = renderVideo({ ...job(false), seconds: 30 }, stop.signal, undefined, 360);
   setTimeout(() => stop.abort(), 600);
   await assert.rejects(run, /Cancelled/);
-});
-
-test('generated clips are cropped to the format, captioned and joined with a synthesized soundtrack', { skip: skipUnlessReady }, async () => {
-  const py = process.env.PORTAL_VIDEO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-  const found = spawnSync(py, ['-c', 'import shutil,imageio_ffmpeg;print(shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe())'], { encoding: 'utf8' });
-  const exe = found.stdout.trim();
-  const clip = (color: string) => {
-    const r = spawnSync(exe, ['-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=size=640x360:rate=16:duration=1,format=yuv420p`, '-vf', `colorchannelmixer=${color}`, '-c:v', 'libx264', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', 'pipe:1'], { maxBuffer: 1 << 24 });
-    assert.equal(r.status, 0, String(r.stderr));
-    return r.stdout;
-  };
-  const progress: number[] = [];
-  const mp4 = await composeClips([clip('rr=1'), clip('gg=1')], ['Hello', ''], { portrait: true, music: true, clipSeconds: 1 }, undefined, p => progress.push(p), 180);
-  assert.equal(mp4.toString('ascii', 4, 8), 'ftyp');
-  assert.ok(mp4.includes('avc1') && mp4.includes('mp4a'));
-  assert.equal(progress.at(-1), 1);
-  const probe = spawnSync(exe, ['-hide_banner', '-i', 'pipe:0'], { input: mp4, encoding: 'utf8' });
-  assert.match(probe.stderr, /Video: h264.*, 101x180|Video: h264.*, 100x180/, probe.stderr);
 });

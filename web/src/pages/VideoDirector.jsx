@@ -62,18 +62,12 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [models,setModels]=useState([]);
   const [model,setModel]=useState('');
   const [effort,setEffort]=useState('');
-  const [visuals,setVisuals]=useState('');
-  const [paid,setPaid]=useState(false);
   const images=files.filter(f=>f.url);
   const choices=useMemo(()=>providerChoices(summary),[summary]);
-  const footageReady=Boolean(renderer?.footage?.configured);
-  const mode=visuals||(footageReady?'footage':'scene');
-  const footage=mode==='footage';
-  const clips=Math.max(1,Math.min(6,Math.round(seconds/5)));
   const choice=choices.find(c=>c.value===provider)||choices[0];
   const [log,setLog]=useState([]);
 
-  function reset(){setVideo(null);setPlan(null);setFrames([]);setError('');setPaid(false);}
+  function reset(){setVideo(null);setPlan(null);setFrames([]);setError('');}
   useEffect(()=>{reset();},[portrait]);
   useEffect(()=>{
     api.get(endpoint).then(setRenderer).catch(e=>setRenderer({ok:false,error:e.message}));
@@ -126,11 +120,11 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       setStep('The director is planning your scenes…');
       const result=await api.post(endpoint+'/plan',{
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
-        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,visuals:mode,
+        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,
       },job.signal);
       if(job.signal.aborted) return;
       setPlan(result);
-      if(!footage) await preview(result,job);
+      await preview(result,job);
     } catch(e){if(!job.signal.aborted)setError(e.message);}
     finally {setBusy(false);setStep('');}
   }
@@ -148,18 +142,6 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     setBusy(true);setError('');setVideo(null);setProgress(0);setStep('Rendering video…');
     try {
       const {data}=await api.post(endpoint+'/render',renderBody(plan),job.signal);
-      if(job.signal.aborted) return;
-      const blob=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'video/mp4'});
-      setVideo({url:URL.createObjectURL(blob)});
-    } catch(e){if(!job.signal.aborted)setError(e.message);}
-    finally {setBusy(false);setStep('');}
-  }
-
-  async function makeFootage() {
-    const job=controller.current=new AbortController();
-    setBusy(true);setError('');setVideo(null);setProgress(0);setStep('Generating clips with the video model…');
-    try {
-      const {data}=await api.post(endpoint+'/footage',{plan,portrait,confirmCharge:true},job.signal);
       if(job.signal.aborted) return;
       const blob=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'video/mp4'});
       setVideo({url:URL.createObjectURL(blob)});
@@ -187,13 +169,6 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <button type="button" className="btn btn-sm" aria-label={'Remove '+f.name} onClick={()=>{reset();setFiles(files.filter(item=>item!==f));}}>Remove</button>
       </div>)}
       <div className="video-controls">
-        <label>Visuals<select value={mode} onChange={e=>{reset();setVisuals(e.target.value);}}>
-          <option value="footage">Realistic footage (video model)</option>
-          <option value="scene">3D scene (ModernGL)</option>
-        </select></label>
-      </div>
-      {footage&&!footageReady&&<p role="alert" className="error-note">Realistic footage needs a fal.ai API key. Set <code>PORTAL_VIDEO_FAL_KEY</code> on the server and restart the portal, or choose 3D scene.</p>}
-      <div className="video-controls">
         <label>Director provider<select value={choice?.value||'auto'} onChange={e=>{reset();setProvider(e.target.value);}}>
           {choices.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
         </select></label>
@@ -210,11 +185,9 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
       {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API or Bedrock) or Codex; pick a provider to also choose the model.</small>}
-      {footage
-        ? <small>The director model writes a prompt for each {clips} clip. {renderer?.footage?.model||'A video model'} makes realistic 5-second clips, then FFmpeg adds captions and a synthesized soundtrack. The model receives your prompt, text and image filenames; images are not sent.</small>
-        : <small>The director model plans the shots. A GPU renders them with ModernGL and GLSL, the soundtrack is synthesized, FFmpeg encodes the MP4. The model receives your prompt, text and image filenames. Images stay on this server.</small>}
+      <small>The director model plans the shots. A GPU renders them with ModernGL and GLSL, the soundtrack is synthesized, FFmpeg encodes the MP4. The model receives your prompt, text and image filenames. Images stay on this server.</small>
       {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. Install: <code>{renderer.install}</code></p>}
-      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(footage&&!footageReady)}
+      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer}
         onClick={generate}>{plan?'Regenerate scenes':'Generate scenes'}</button>
     </fieldset>
     <div className="video-monitor">
@@ -222,7 +195,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <small>AI DIRECTOR · {seconds}s{renderer?.gpu?' · '+renderer.gpu:''}</small>
         <strong>Start with a brief</strong>
       </div>}
-      {busy&&<p role="status">{step}{step.startsWith('Rendering video')||step.startsWith('Generating clips')?' '+progress+'%':''}</p>}
+      {busy&&<p role="status">{step}{step.startsWith('Rendering video')?' '+progress+'%':''}</p>}
       {busy&&<button type="button" className="btn" onClick={()=>controller.current.abort()}>Cancel</button>}
       {video&&<><video src={video.url} controls playsInline aria-label="Rendered video"/>
         <a className="btn btn-primary" download="kyuubit.mp4" href={video.url}>Download MP4</a>
@@ -234,20 +207,15 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       {plan&&!busy&&<>
         {plan.shots.map((shot,i)=><div className="video-controls" key={i}>
           <label>Shot {i+1}<input value={shot.caption} maxLength={100} placeholder="Optional caption" onChange={e=>editShot(i,{caption:e.target.value})}/></label>
-          {footage&&<label>Video prompt<textarea rows={4} maxLength={1200} value={shot.prompt} onChange={e=>editShot(i,{prompt:e.target.value})}/></label>}
-          {!footage&&images.length>0&&<label>Background<select value={shot.image} onChange={e=>editShot(i,{image:Number(e.target.value)})}>
+          {images.length>0&&<label>Background<select value={shot.image} onChange={e=>editShot(i,{image:Number(e.target.value)})}>
             <option value={0}>Gradient</option>{images.map((f,j)=><option key={j} value={j+1}>{f.name}</option>)}</select></label>}
         </div>)}
         <label className="choice"><input type="checkbox" checked={plan.music} onChange={e=>{setVideo(null);setPlan({...plan,music:e.target.checked});}}/>Synthesized ambient music</label>
-        {footage?<>
-          <label className="choice"><input type="checkbox" checked={paid} onChange={e=>setPaid(e.target.checked)}/>I understand this sends {plan.shots.length} paid request(s) to the video provider and may take several minutes.</label>
-          <div className="video-controls"><button type="button" className="btn btn-primary" disabled={!paid} onClick={makeFootage}>Generate video</button></div>
-        </>:<>
         <div className="video-controls">
           <button type="button" className="btn" onClick={refresh}>Refresh preview</button>
           <button type="button" className="btn btn-primary" onClick={render}>Render video</button>
         </div>
-        <small>Rendering runs on the server and takes a few seconds per second of video.</small></>}
+        <small>Rendering runs on the server and takes a few seconds per second of video.</small>
       </>}
       {error&&<p className="error-note" role="alert">{error}</p>}
       {log.length>0&&<details className="video-log" open><summary>Behind the scenes</summary>

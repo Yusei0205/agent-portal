@@ -758,61 +758,6 @@ def render_video(job):
     print(json.dumps({"progress": 1, "out": out, "bytes": os.path.getsize(out), "width": width, "height": height, "fps": fps}), flush=True)
 
 
-def compose_clips(job):
-    """Join generated clips: crop to the format, add captions, mix a synthesized soundtrack, encode with FFmpeg."""
-    width, height = size_for(job)
-    fps = int(job.get("fps") or 24)
-    exe = ffmpeg_exe()
-    if not exe:
-        raise SystemExit("FFmpeg not found. Install ffmpeg or `pip install imageio-ffmpeg`.")
-    clips, caps = job["clips"], job.get("captions", [])
-    out = job["out"]
-    nominal = float(job.get("clipSeconds") or 5) * len(clips)
-    wav = None
-    if job.get("music"):
-        wav = out + ".wav"
-        each = nominal / len(clips)
-        write_wav(wav, synth_audio(nominal, [i * each for i in range(1, len(clips))], int(job.get("seed") or 7)))
-    cmd = [exe, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "-"]
-    if wav:
-        cmd += ["-i", wav]
-    cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", str(job.get("crf") or 20), "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-    if wav:
-        cmd += ["-c:a", "aac", "-b:a", "160k", "-shortest"]
-    cmd += [out]
-    enc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    size = width * height * 3
-    try:
-        for i, clip in enumerate(clips):
-            layer = caption_layer(caps[i] if i < len(caps) else "", width, height)
-            vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps={fps}"
-            dec = subprocess.Popen([exe, "-loglevel", "error", "-i", clip, "-an", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            n = 0
-            while True:
-                raw = dec.stdout.read(size)
-                if len(raw) < size:
-                    break
-                frame = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 3).copy()
-                local = n / fps
-                overlay(frame, layer, min(smooth(local / 0.4), 1.0))
-                enc.stdin.write(frame.tobytes())
-                n += 1
-            if dec.wait() != 0 or n == 0:
-                raise SystemExit("Could not read clip %d: %s" % (i + 1, dec.stderr.read().decode("utf8", "replace")[-300:]))
-            print(json.dumps({"progress": round((i + 1) / len(clips), 3)}), flush=True)
-        enc.stdin.close()
-        err = enc.stderr.read().decode("utf8", "replace")
-        if enc.wait() != 0:
-            raise SystemExit("FFmpeg failed: " + err[-400:])
-    finally:
-        if enc.poll() is None:
-            enc.kill()
-        if wav and os.path.exists(wav):
-            os.remove(wav)
-    print(json.dumps({"progress": 1, "out": out, "bytes": os.path.getsize(out), "width": width, "height": height, "fps": fps}), flush=True)
-
-
 def check():
     result = {"python": sys.version.split()[0], "ok": False}
     for name in ("numpy", "PIL", "moderngl"):
@@ -840,13 +785,13 @@ def check():
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("check", "preview", "render", "compose"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("check", "preview", "render"):
         raise SystemExit(__doc__)
     if sys.argv[1] == "check":
         return check()
     with open(sys.argv[2], encoding="utf8") as handle:
         job = json.load(handle)
-    {"preview": render_preview, "render": render_video, "compose": compose_clips}[sys.argv[1]](job)
+    (render_preview if sys.argv[1] == "preview" else render_video)(job)
 
 
 if __name__ == "__main__":
