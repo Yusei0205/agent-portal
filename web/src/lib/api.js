@@ -29,6 +29,7 @@ async function requestUpload(url, formData) {
       headers,
       body: formData,
       credentials: 'same-origin',
+      signal,
     });
   } catch {
     throw new ApiError(0, 'Cannot reach the portal server. Check that it is running.');
@@ -68,9 +69,10 @@ export function setReauthHandler(fn) {
  * @param {string} url
  * @param {unknown} [body]
  * @param {boolean} [retried] true on the repeat after a password confirmation
+ * @param {AbortSignal} [signal] cancels the request
  * @returns {Promise<any>}
  */
-async function request(method, url, body, retried = false) {
+async function request(method, url, body, retried = false, signal) {
   /** @type {Record<string, string>} */
   const headers = { 'x-requested-with': 'agent-portal' };
   /** @type {BodyInit | undefined} */
@@ -101,7 +103,7 @@ async function request(method, url, body, retried = false) {
     notifySignedOut(res.status, msg, url);
     // Sensitive actions ask for the password again: confirm it, then repeat the action once.
     if (res.status === 403 && data && typeof data === 'object' && data.code === 'reauth_required' && askForPassword && !retried) {
-      if (await askForPassword()) return request(method, url, body, true);
+      if (await askForPassword()) return request(method, url, body, true, signal);
     }
     throw new ApiError(res.status, msg, typeof data === 'object' && data !== null ? data : undefined);
   }
@@ -111,8 +113,8 @@ async function request(method, url, body, retried = false) {
 export const api = {
   /** @param {string} url @returns {Promise<any>} */
   get: (url) => request('GET', url),
-  /** @param {string} url @param {unknown} [body] @returns {Promise<any>} */
-  post: (url, body = {}) => request('POST', url, body),
+  /** @param {string} url @param {unknown} [body] @param {AbortSignal} [signal] @returns {Promise<any>} */
+  post: (url, body = {}, signal) => request('POST', url, body, false, signal),
   /** @param {string} url @param {unknown} [body] @returns {Promise<any>} */
   put: (url, body = {}) => request('PUT', url, body),
   /** @param {string} url @param {unknown} [body] @returns {Promise<any>} */

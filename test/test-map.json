@@ -250,7 +250,8 @@
         "server/repositories/project-checklists-dynamodb.ts",
         "web/src/pages/hub/ProjectChecklists.jsx",
         "web/src/components/EvidenceUsage.jsx",
-        "web/src/pages/hub/project-checklists.css"
+        "web/src/pages/hub/project-checklists.css",
+        "web/src/styles/project-checklists.css"
       ],
       "tests": [
         "test/project-checklists.test.ts",
@@ -772,13 +773,17 @@
       "description": "Video generation and local session storyboards",
       "sources": [
         "server/video.ts",
+        "server/video-director.ts",
+        "server/video-render.ts",
+        "server/video-render/render.py",
         "server/video-motion.ts",
         "web/src/lib/video-render.js",
         "web/src/lib/video-render.d.ts",
         "web/src/pages/VideoStudio.jsx",
+        "web/src/pages/VideoDirector.jsx",
         "web/src/styles/video-studio.css"
       ],
-      "tests": ["test/video.test.ts", "test/web-video.test.ts"],
+      "tests": ["test/video.test.ts", "test/video-render.test.ts", "test/web-video.test.ts"],
       "smokeIds": ["create"]
     },
     "presentations": {
@@ -1204,7 +1209,8 @@
         "test/testing-generation-progress.test.ts",
         "test/resume-retry.test.ts",
         "test/testing-data-repo.test.ts"
-      ],
+      ,
+        "test/text-model-effort.test.ts"],
       "smokeIds": [
         "testing-module"
       ]

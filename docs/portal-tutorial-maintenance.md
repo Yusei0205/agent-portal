@@ -79,7 +79,7 @@ Paths below are relative to `web/src/` unless explicitly prefixed.
 | `pipelines`, lesson 6 | `pages/hub/ProjectHub.jsx`, `pages/hub/Pipelines.jsx`, `server/pipelines/` |
 | `project-journey`, lesson 6 | `pages/Dashboard.jsx`, `components/ProjectJourney.jsx` (recent PR links across projects, commit checks and verification evidence) |
 | `automations`, lesson 7 | `pages/Automations.jsx`, `server/automations/` |
-| `create`, lesson 8 | `pages/Create.jsx`, `pages/VideoStudio.jsx`, `lib/video-render.js`, `server/video.ts`, `server/video-motion.ts`; document/diagram/deck page imports identify the exact editor |
+| `create`, lesson 8 | `pages/Create.jsx`, `pages/VideoStudio.jsx`, `lib/video-render.js`, `pages/VideoDirector.jsx`, `server/video-director.ts`, `server/video.ts`, `server/video-render.ts`, `server/video-render/render.py`, `server/video-motion.ts`; document/diagram/deck page imports identify the exact editor |
 | `blueprints`, lesson 8 | `pages/Blueprints.jsx`, `components/BlueprintViewer.jsx`, `server/blueprint-spec.ts` |
 | `cost-reviews`, lesson 8 | `pages/CostReviews.jsx`, `components/CostReviewPanel.jsx`, `components/CostReviewViewer.jsx`, `components/costReviewSteps.js`, `server/cost-review-spec.ts` |
 | `tickets`, `mail`, lesson 9 | `pages/Tickets.jsx`, `pages/Mail.jsx` |

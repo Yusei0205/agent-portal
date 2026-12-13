@@ -22,6 +22,7 @@ export interface BedrockConverseInput {
   system?: Array<{ text: string }>;
   messages: Array<{ role: string; content: Array<BedrockContentBlock> }>;
   inferenceConfig?: { maxTokens?: number };
+  additionalModelRequestFields?: Record<string, unknown>;
 }
 
 /** A single content block in a Bedrock Converse message. */
@@ -93,11 +94,23 @@ export interface CallTextModelOptions {
   credentialId?: string | null;
   /** The model to use instead of the portal's default (a Bedrock model id or an Anthropic model id, to match the credential). */
   model?: string | null;
+  /** Reasoning effort for the call. Used by Codex and by Claude on the Anthropic API or Bedrock; other providers ignore it. */
+  effort?: Effort | null;
   /**
    * Optional image attachments for multi-modal generation.
    * Each entry is a raw image buffer, its MIME type, and a filename (for diagnostics).
    */
   images?: Array<{ data: Buffer; mimeType: string; filename: string }>;
+}
+
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/** The effort to send for a Claude model, or null when the model does not take one (the API refuses the field then). */
+export function claudeEffort(model: string, effort: Effort | null | undefined): Effort | null {
+  const id = model.replace(/\./g, '-');
+  if (!effort || !/claude-(opus-(4-[5-9]|[5-9])|sonnet-(4-6|[5-9])|haiku-[5-9]|fable|mythos)/.test(id)) return null;
+  // xhigh exists only on the newer models; the older ones that take effort stop at high.
+  return effort === 'xhigh' && /opus-4-[5-6]|sonnet-4-6/.test(id) ? 'high' : effort;
 }
 
 // ── Which engine's credential a call uses ────────────────────────────────────
@@ -220,7 +233,7 @@ export async function callTextModel(
   opts: CallTextModelOptions = {},
 ): Promise<string> {
   if (_callTextModelOverride) return _callTextModelOverride(systemPrompt, userMessage, opts);
-  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null } = opts;
+  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null } = opts;
 
   const { getSettings } = await import('../settings.ts');
   const { resolveCredentialEnv } = await import('../credentials.ts');
@@ -239,7 +252,7 @@ export async function callTextModel(
     if (!createdBy) throw new Error('Codex AI generation requires a signed-in portal user with a ChatGPT connection.');
     if (images.length) throw new Error('Codex portal AI generation currently accepts text only. Remove image attachments or select an image-capable provider.');
     const { callCodexText } = await import('../agent/codex-text.ts');
-    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null));
+    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null), undefined, effort);
   }
 
   // A person who works with Kiro has a Kiro credential and no Claude one: the prompt goes to the Kiro runner.
@@ -392,6 +405,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       system: [{ text: systemPrompt }],
       messages: [{ role: 'user', content: userContentBlocks }],
       inferenceConfig: { maxTokens },
+      ...(claudeEffort(modelId, effort) ? { additionalModelRequestFields: { output_config: { effort: claudeEffort(modelId, effort) } } } : {}),
     });
     return result.output?.message?.content?.[0]?.text ?? '';
   }
@@ -437,6 +451,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       max_tokens: maxTokens,
       system: systemPrompt,
       messages: [{ role: 'user', content: images.length > 0 ? anthropicContent : userMessage }],
+      ...(claudeEffort(modelId, effort) ? { output_config: { effort: claudeEffort(modelId, effort) } } : {}),
     }),
     signal: AbortSignal.timeout(120_000),
   });
@@ -488,11 +503,10 @@ async function callKiroCli(
     modelArgs.push('--model', dm);
   }
 
-  const fake = process.env.PORTAL_KIRO_FAKE;
-  const kiroCmd = fake ? process.execPath : 'kiro-cli';
-  const kiroArgs = fake
-    ? [fake, 'chat', '--no-interactive', '--trust-tools=', ...modelArgs]
-    : ['chat', '--no-interactive', '--trust-tools=', ...modelArgs];
+  const { resolveKiroCmd } = await import('../kiro-cmd.ts');
+  const { cmd: kiroCmd, fullArgs: kiroArgs } = resolveKiroCmd([
+    'chat', '--no-interactive', '--trust-tools=', ...modelArgs,
+  ]);
 
   const childEnv: NodeJS.ProcessEnv = { ...process.env };
   if (kiroApiKeyEnc) {

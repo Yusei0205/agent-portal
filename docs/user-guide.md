@@ -933,7 +933,7 @@ The page lists all available MCP tools grouped by the scope required to call the
 | **Diagrams** | Generate and edit Mermaid and other diagrams. |
 | **Documents** | Generate written documents using AI. |
 | **Decks** | Generate presentation slide decks. |
-| **Video** | Render animated titles or generate AI footage. |
+| **Video** | Have an AI director plan 3D shots from a prompt and files, rendered on the server GPU into an MP4 with music, or render titles. |
 | **Blueprints** | Have an agent explain a system, or design one, with diagrams, flows, before/after and tasks. |
 | **Cost review** | Have an agent price a solution's AWS architecture and find savings and improvements. |
 
@@ -941,7 +941,8 @@ The page lists all available MCP tools grouped by the scope required to call the
 
 1. Open **Create → Video → Motion graphics**. Choose landscape or portrait, a palette and a scene length. Use up to six short titles and optional JPEG, PNG or WebP backgrounds.
 2. Click **Render video** and keep the tab visible. Preview the silent HD clip and download the MP4 or WebM before editing or leaving.
-3. For generated footage, choose **AI footage**. Project owners and portal admins can enter a shot description and confirm one billable request to Google. The server needs `PORTAL_VIDEO_GEMINI_KEY` with access to Gemini Omni 1.2 Flash. Restart after configuring it. Only the prompt and video settings go to Google. Check billing before retrying a failed request.
+3. In **AI director**, try a short prompt such as "A rocket flying past Earth" or "Luxury perfume reveal". The director model fills in camera, motion, materials and lighting. Add any details you want to control. Attach up to six files. JPEG, PNG and WebP share 3 MB. TXT, Markdown and CSV share 12,000 characters including filenames. Choose the director's **provider** (the portal default, one of your Claude, Kiro or Cursor sign-ins, or your Codex account), its **model** and, for Claude (Anthropic API or Bedrock) and Codex, its **effort**; Kiro and Cursor have no effort setting. **Generate scenes** sends your text and image names (not the images) to that model. It designs up to five shots. The portal then renders a preview frame of each shot. Edit captions and backgrounds, tick or clear **Synthesized ambient music**, use **Refresh preview**, then **Render video**.
+4. Rendering runs on the portal server: ModernGL and GLSL draw the frames on the GPU, numpy builds the geometry and the soundtrack, Pillow draws captions and previews, and FFmpeg encodes a 720p H.264 MP4 with AAC audio (up to 25 MB). The server needs Python 3.10+ with `pip install -r server/video-render/requirements.txt` and an OpenGL 3.3 driver (a GPU, or Mesa software rendering on a server). Without them the page says what is missing. Set `PORTAL_VIDEO_PYTHON` to use another Python. Space scenes include dedicated spacecraft and planet models. The renderer draws stylized 3D, not photographic footage; your attached images are used as backgrounds.
 
 In a local session, ask for a short motion graphic. The agent can write `video.storyboard.json` in its run folder. The portal renders it using Chrome or Chromium and saves the result in **Outputs**. Set `DOC_BROWSER` to the browser executable if detection fails. Use fewer scenes if the output exceeds 25 MB. Cloud AgentCore runs do not use this local renderer.
 

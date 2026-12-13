@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { renderMotion } from '../lib/video-render.js';
 import '../styles/video-studio.css';
+const VideoDirector = lazy(()=>import('./VideoDirector.jsx').then(m=>({default:m.VideoDirector})));
 
 export function VideoStudio({projectId}) {
-  const [mode,setMode] = useState('local');
+  const [mode,setMode] = useState('director');
   const [portrait,setPortrait] = useState(false);
   const [theme,setTheme] = useState('night');
   const [seconds,setSeconds] = useState(4);
   const [scenes,setScenes] = useState([{title:'From idea to launch'},{title:'Review the changes'},{title:'Ship with confidence'}]);
-  const [prompt,setPrompt] = useState('');
-  const [access,setAccess] = useState(null);
-  const [confirmed,setConfirmed] = useState(false);
   const [video,setVideo] = useState(null);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -23,10 +21,6 @@ export function VideoStudio({projectId}) {
 
   useEffect(() => () => controller.current?.abort(),[]);
   useEffect(() => () => { if (video) URL.revokeObjectURL(video.url); },[video]);
-  useEffect(() => {
-    if (!local) api.get(endpoint).then(setAccess).catch(e=>setAccess({error:e.message}));
-  },[local,endpoint]);
-
   function updateScene(index,change) {
     setScenes(list=>list.map((scene,i)=>i===index ? {...scene,...change} : scene));
   }
@@ -45,29 +39,23 @@ export function VideoStudio({projectId}) {
     setBusy(true); setProgress(0); setVideo(null); setError('');
     const job = controller.current = new AbortController();
     try {
-      let blob;
-      if (local) {
-        blob = await renderMotion({ scenes, theme, portrait, seconds, canvas:canvas.current, signal:job.signal, onProgress:setProgress });
-      } else {
-        const {data} = await api.post(endpoint,{prompt,portrait,confirmCharge:confirmed});
-        blob = new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'video/mp4'});
-      }
+      const blob = await renderMotion({ scenes, theme, portrait, seconds, canvas:canvas.current, signal:job.signal, onProgress:setProgress });
       if (!job.signal.aborted) setVideo({url:URL.createObjectURL(blob),ext:blob.type === 'video/mp4' ? 'mp4' : 'webm'});
     } catch (e) {
       if (!job.signal.aborted) setError(e.message);
-    } finally { setBusy(false); setConfirmed(false); }
+    } finally { setBusy(false); }
   }
-  const ready = local ? scenes.every(s=>s.title.trim()) : access?.configured && confirmed && prompt.trim();
+  const ready = scenes.every(s=>s.title.trim());
   return <section className="video-studio" aria-label="Video studio">
     <fieldset disabled={busy} onChange={()=>{ setVideo(null); setError(''); }}>
       <div className="video-controls">
-        {['local','ai'].map(value=><button type="button" key={value} className={'btn'+(value===mode?' btn-primary':'')}
-          aria-pressed={value===mode} onClick={()=>{setMode(value);setError('');setVideo(null);setConfirmed(false);}}>
-          {value==='local'?'Motion graphics':'AI footage'}
+        {['director','local'].map(value=><button type="button" key={value} className={'btn'+(value===mode?' btn-primary':'')}
+          aria-pressed={value===mode} onClick={()=>{setMode(value);setError('');setVideo(null);}}>
+          {value==='local'?'Motion graphics':'AI director'}
         </button>)}
       </div>
       <div className="video-controls">
-        <label>Format<select value={portrait?'portrait':'wide'} onChange={e=>{setPortrait(e.target.value==='portrait');setConfirmed(false);}}>
+        <label>Format<select value={portrait?'portrait':'wide'} onChange={e=>{setPortrait(e.target.value==='portrait');}}>
           <option value="wide">16:9 Landscape</option><option value="portrait">9:16 Portrait</option>
         </select></label>
         {local && <>
@@ -79,7 +67,7 @@ export function VideoStudio({projectId}) {
           </select></label>
         </>}
       </div>
-      {local ? <>
+      {local && <>
         <h3>Storyboard · {scenes.length * seconds}s</h3>
         {scenes.map((scene,index)=><div className="video-scene" key={index}>
           <label>Scene {index+1}<input value={scene.title} maxLength={72} placeholder="Add a short title" onChange={e=>updateScene(index,{title:e.target.value})}/></label>
@@ -93,25 +81,22 @@ export function VideoStudio({projectId}) {
         </div>)}
         <button type="button" className="btn" disabled={scenes.length>=6} onClick={()=>{setScenes([...scenes,{title:''}]);setVideo(null);}}>+ Add scene</button>
         <small>Silent HD video. Images stay in your browser. Keep this tab visible while recording.</small>
-      </> : <>
-        <label>Describe your shot<textarea rows={6} value={prompt} maxLength={4000} placeholder="Subject, action, camera movement, lighting and sound" onChange={e=>{setPrompt(e.target.value);setConfirmed(false);}}/></label>
-        {access?.configured ? <label className="choice"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>
-          Send this prompt to Google Gemini Omni and allow one billable generation.</label>
-          : <p role="status">{access?.error || (access ? 'Set PORTAL_VIDEO_GEMINI_KEY on the server and restart the portal to enable Gemini Omni.' : 'Checking provider…')}</p>}
+      <button type="button" className="btn btn-primary" disabled={!ready} onClick={generate}>Render video</button>
       </>}
-      <button type="button" className="btn btn-primary" disabled={!ready} onClick={generate}>{local?'Render video':'Generate AI video'}</button>
     </fieldset>
-    <div className="video-monitor">
-      <canvas ref={canvas} hidden={!busy || !local} />
-      {busy && <p role="status">{local?'Rendering '+progress+'%':'Generating footage… Stay on this page.'}</p>}
-      {busy && local && <button className="btn" onClick={()=>controller.current.abort()}>Cancel render</button>}
+    {!local ? <Suspense fallback={<p role="status">Loading video studio…</p>}>
+      <VideoDirector endpoint={endpoint} portrait={portrait} busy={busy} setBusy={setBusy} controller={controller}/>
+    </Suspense> : <div className="video-monitor">
+      <canvas ref={canvas} hidden={!busy} />
+      {busy && <p role="status">Rendering {progress}%</p>}
+      {busy && <button className="btn" onClick={()=>controller.current.abort()}>Cancel render</button>}
       {!busy && !video && <div className={'video-poster '+theme} style={{aspectRatio:portrait?'9/16':'16/9'}}>
-        <small>{local?'SCENE 01':'GEMINI OMNI'}</small><strong>{local?scenes[0].title:'Text to video'}</strong>
+        <small>SCENE 01</small><strong>{scenes[0].title}</strong>
       </div>}
       {error && <p role="alert" className="error-note">{error}</p>}
       {video && <><video src={video.url} controls playsInline aria-label="Rendered video"/>
         <a className="btn btn-primary" download={'kyuubit.'+video.ext} href={video.url}>Download {video.ext.toUpperCase()}</a>
         <small>Download before editing or leaving this tab.</small></>}
-    </div>
+    </div>}
   </section>;
 }
