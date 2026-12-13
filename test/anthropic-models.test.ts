@@ -8,6 +8,9 @@ describe('model names for runs with an Anthropic key or Claude plan', () => {
     assert.equal(anthropicModelFor('claude-sonnet-4-5-20250929'), 'claude-sonnet-4-5-20250929');
     assert.equal(anthropicModelFor(' Sonnet '), 'sonnet');
     assert.equal(anthropicModelFor('fable'), 'fable');
+    assert.equal(anthropicModelFor('claude-opus-5.5'), 'claude-opus-5-5', 'a Kiro-style dotted version becomes the dashed name');
+    assert.deepEqual(resolveAnthropicModel('claude-sonnet-4.5', ''), { model: 'claude-sonnet-4-5' });
+    assert.deepEqual(resolveAnthropicModel('', 'claude-opus-5.5'), { model: 'claude-opus-5-5' });
     // The model of the session that failed with "There's an issue with the selected model".
     assert.equal(anthropicModelFor('global.anthropic.claude-opus-4-6-v1'), 'claude-opus-4-6');
     assert.equal(anthropicModelFor('global.anthropic.claude-sonnet-4-5-20250929-v1:0'), 'claude-sonnet-4-5-20250929');
