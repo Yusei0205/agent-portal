@@ -165,6 +165,24 @@ describe('Workspace default fields — POST and GET', () => {
     );
   });
 
+  it('persists the review and merge default, enables tool trust and allows opt-out', async () => {
+    const url = `/api/projects/${projectId}/workspaces`;
+    const mk = await fetchJson(baseUrl, url, { method: 'POST', body: { name: 'Delivery defaults' }, cookie });
+    const { workspace } = mk.body as any;
+    assert.equal(workspace.default_auto_merge, 0);
+    const path = url + '/' + workspace.id;
+    const invalid = await fetchJson(baseUrl, path, { method: 'PUT', body: { defaultAutoMerge: 'false' }, cookie });
+    assert.equal(invalid.status, 400);
+    await fetchJson(baseUrl, path, { method: 'PUT', body: { defaultAutoMerge: true }, cookie });
+    const list = await fetchJson(baseUrl, url, { cookie });
+    const saved = (list.body as any).workspaces.find((w: any) => w.id === workspace.id);
+    assert.equal(saved.default_auto_merge, 1);
+    assert.equal(saved.default_trust_tools, 1);
+    const off = await fetchJson(baseUrl, path, { method: 'PUT', body: { defaultAutoMerge: false, defaultTrustTools: false }, cookie });
+    assert.equal((off.body as any).workspace.default_auto_merge, 0);
+    assert.equal((off.body as any).workspace.default_trust_tools, 0);
+  });
+
   it('defaultTrustTools is stored on create and changed on update; off when not given', async () => {
     const mk = await fetchJson(baseUrl, `/api/projects/${projectId}/workspaces`, {
       method: 'POST', body: { name: 'Trusting', defaultTrustTools: true }, cookie,

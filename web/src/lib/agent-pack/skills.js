@@ -7,6 +7,46 @@
 const skill = (name, description, body) => ({ name, description, body: body.trim() + '\n' });
 
 export const PACK_SKILLS = [
+  skill('architect', 'Design changes that span modules, alter public contracts, or introduce shared state.', `
+# Architect
+
+- Trace the entry points, callers, tests, fixtures, and configuration the change must touch. Check data ownership and compatibility before editing.
+- Pick the smallest design that meets every requirement. Reuse the project's pattern first, then platform features or installed dependencies. Add a layer, option, or dependency only when the task needs it. Compare designs when the choice affects callers or state ownership.
+- For bugs, trace all callers and fix the shared cause once. Remove redundant code where behavior permits. Sketch changed interfaces and name the check that would catch the highest-risk break.
+  `),
+
+  skill('in-your-own-words', 'Restate the requested goal and observable success criteria when asked or when the task is ambiguous.', `
+# In your own words
+
+State the problem, the smallest complete outcome, and what would show it works. Account for every explicit requirement and flag assumptions that change scope or behavior. Ask only about decisions that block progress.
+  `),
+
+  skill('no-comments', 'Review new or edited code comments for accuracy and value before delivering a change.', `
+# No comments
+
+- Review comments introduced or changed by the patch. Drop narration that repeats the code. Prefer clear names or direct code where they resolve the confusion.
+- Keep brief explanations for non-obvious constraints, workarounds, safety invariants, and required directives. Preserve existing comments outside the requested scope. For a deliberate shortcut, write \`shortcut: <the limit>, <when to upgrade>\`.
+- When a constraint can be enforced cheaply and within scope, use the existing type, validation, or test mechanism.
+  `),
+
+  skill('verify-behavior', 'Verify a code change through its normal entry point with focused checks and observable evidence.', `
+# Verify behavior
+
+- Identify the requested outcome and the most likely regression. Reuse the project's closest test or smoke check and exercise the normal entry point.
+- Assert concrete output, caller-visible errors, or durable side effects. Add one focused regression check or self-check when existing coverage misses new non-trivial behavior. Check that it catches the intended failure when practical.
+- Start with the smallest check that proves the outcome. Broaden for actual impact and run every repository-required gate. Keep checks for affected validation, data safety, security, and accessibility.
+- Report the exact checks and observed results. Close with what was skipped and any remaining risk. Build and type checks support a behavior claim only when paired with evidence of that behavior.
+  `),
+
+  skill('benchmark-checklist', 'Validate a measured performance claim or compare performance choices under realistic conditions.', `
+# Benchmark checklist
+
+- State the metric, workload, and claim the user needs. Reuse the existing harness where it can measure that claim. Use comparable production settings, input, and cache conditions. Validate outputs, count failures, and confirm the timed region runs the work.
+- Alternate baseline and candidate for at least five runs each when making a comparison. Report the median and range. Treat a gap within normal variation as no measurable difference.
+- Check the bottleneck and whether the result is plausible. Confirm that microbenchmark gains matter on the user-facing path before claiming an end-to-end improvement.
+- Label a requested single-run estimate as preliminary. Mark comparisons inconclusive when correctness, comparable conditions, or repeatability cannot be established.
+  `),
+
   // ── Lead ────────────────────────────────────────────────────────────────────
   skill('task-delegation', 'Break a request into tasks and hand each to the right specialist agent (backend, frontend, infra, security, slides, docs), then check and combine the results. Use for any request that spans more than one discipline or more than a few files.', `
 # Task delegation

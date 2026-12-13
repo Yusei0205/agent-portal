@@ -862,6 +862,9 @@
 .db-journey-evidence { grid-area: evidence; }
 .db-journey-priority { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 6%, var(--panel)); }
 .db-journey-grid ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.db-recent-prs { min-width: 0; padding: 14px; }
+.db-recent-prs ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.db-controls select { min-width: 0; max-width: 100%; }
 .db-journey-grid header, .db-journey-readiness li, .db-journey-pr {
   display: flex;
   flex-wrap: wrap;
@@ -877,3 +880,12 @@
   .db-journey-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "decisions" "readiness" "reviews" "evidence"; }
   .db-journey-setup-first { grid-template-areas: "readiness" "decisions" "reviews" "evidence"; }
 }
+
+/* Autonomous delivery's merge evidence, on the Dashboard PR rows and the session delivery panel. */
+.merge-proof { flex: 1 1 100%; margin: 6px 0 0; overflow-wrap: anywhere; }
+.merge-proof summary { cursor: pointer; }
+.merge-proof dl { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+.merge-proof dt { color: var(--ink-3); }
+.merge-proof dd { margin: 0; }
+.merge-proof ul { margin: 0; padding-left: 1.1rem; }
+.merge-proof-decision { border-left: 3px solid var(--warn); padding: 4px 8px; background: color-mix(in srgb, var(--warn) 8%, transparent); }

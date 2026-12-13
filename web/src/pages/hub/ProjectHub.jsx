@@ -1224,6 +1224,11 @@ function PullRequestsTab({ projectId, canEdit, toast }) {
         />
         Open a pull request when a session fixes code
       </label>
+      <label className="check-label"><input type="checkbox" checked={Boolean(settings.reviewAllSessions)} disabled={!canEdit || busy}
+        onChange={(event) => save({ reviewAllSessions: event.target.checked })} />
+        Include coding sessions without a Jira ticket: create a PR and start its review when work finishes
+      </label>
+      <p className="muted small">Merge is an explicit action in Reviews unless the session’s creator enables autonomous delivery for that session.</p>
 
       <div>
         <h3>Who reviews them</h3>

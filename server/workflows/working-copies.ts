@@ -167,7 +167,7 @@ export async function checkoutRepoToWorkDir(
   // A broken copy (e.g. an interrupted clone) has .git but no valid HEAD.
   if (fs.existsSync(path.join(dest, '.git'))) {
     try {
-      await spawnGit(['rev-parse', '--verify', 'HEAD'], dest, 15_000);
+      await spawnGit(['rev-parse', '--verify', 'HEAD^{commit}'], dest, 15_000);
       return; // Valid working copy — nothing to do
     } catch {
       // Broken copy — remove it so we re-clone below
@@ -184,10 +184,15 @@ export async function checkoutRepoToWorkDir(
   await fsp.rm(tmpDest, { recursive: true, force: true }).catch(() => {});
 
   try {
+    const branchCommit = defaultBranch
+      ? await spawnGit(['rev-parse', '--verify', '--end-of-options', `refs/remotes/origin/${defaultBranch}^{commit}`], refCloneDir)
+        .catch(() => spawnGit(['rev-parse', '--verify', '--end-of-options', `refs/heads/${defaultBranch}^{commit}`], refCloneDir))
+        .catch(() => { throw new Error(`Branch "${defaultBranch}" has no commit in the project checkout. Sync the repository and try again.`); })
+      : null;
     // -c core.longpaths=true: enables Win32 long-path API for paths >260 chars.
     // Full independent copy — no alternates dependency on the reference clone.
     await spawnGit(
-      ['clone', '-c', 'core.longpaths=true', '--local', '--no-hardlinks', refCloneDir, tmpDest],
+      ['clone', '-c', 'core.longpaths=true', '--local', '--no-hardlinks', ...(branchCommit ? ['--no-checkout'] : []), '--', refCloneDir, tmpDest],
       workDir,
     );
 
@@ -200,10 +205,13 @@ export async function checkoutRepoToWorkDir(
     // Credentials are NOT embedded — the agent supplies them via env or .gitconfig.
     await spawnGit(['remote', 'set-url', 'origin', remoteUrl], tmpDest);
 
-    if (defaultBranch) {
-      // Best-effort checkout — the branch may be missing if the reference clone is stale
-      await spawnGit(['checkout', defaultBranch], tmpDest).catch(() => { /* leave on HEAD */ });
+    if (defaultBranch && branchCommit) {
+      await spawnGit(['checkout', '-B', defaultBranch, branchCommit, '--'], tmpDest);
+      await spawnGit(['update-ref', `refs/remotes/origin/${defaultBranch}`, branchCommit], tmpDest);
+      await spawnGit(['branch', `--set-upstream-to=refs/remotes/origin/${defaultBranch}`, '--', defaultBranch], tmpDest);
     }
+    await spawnGit(['rev-parse', '--verify', 'HEAD^{commit}'], tmpDest, 15_000)
+      .catch(() => { throw new Error('The project checkout has no valid HEAD commit. Sync the repository and try again.'); });
 
     // Atomic move: rename tmpDest → dest only after full success
     await fsp.rename(tmpDest, dest);

@@ -23,6 +23,7 @@ const MAX_ISSUES_PER_STEP = 25;
 
 export const STEPS = {
   quick: [
+    { id: 'runner-builds', cmd: 'npm run build:runners' },
     { id: 'typecheck', cmd: 'npm run typecheck' },
     { id: 'test-map', cmd: 'npm run test:map:check' },
     { id: 'affected-tests', cmd: 'npm run test:affected', hidesSkips: true },

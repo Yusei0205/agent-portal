@@ -69,7 +69,7 @@ describe('Kiro runner: changes and finalize on its folder layout', () => {
   function cloneInto(parent: string, name: string): string {
     const dir = path.join(parent, 'repos', name);
     fs.mkdirSync(path.dirname(dir), { recursive: true });
-    execFileSync('git', ['clone', remote, dir], { stdio: 'ignore' });
+    execFileSync('git', ['clone', '-c', 'core.autocrlf=false', remote, dir], { stdio: 'ignore' });
     return dir;
   }
 
@@ -78,7 +78,7 @@ describe('Kiro runner: changes and finalize on its folder layout', () => {
     remote = path.join(root, 'remote.git');
     execFileSync('git', ['init', '--bare', '-b', 'main', remote], { stdio: 'ignore' });
     const seed = path.join(root, 'seed');
-    execFileSync('git', ['clone', remote, seed], { stdio: 'ignore' });
+    execFileSync('git', ['clone', '-c', 'core.autocrlf=false', remote, seed], { stdio: 'ignore' });
     git(seed, 'checkout', '-b', 'main');
     fs.writeFileSync(path.join(seed, 'README.md'), 'hello\n');
     git(seed, 'add', '.');

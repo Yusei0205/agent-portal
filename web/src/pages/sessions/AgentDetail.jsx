@@ -70,6 +70,8 @@ export function AgentDetail({ agent, projectId, lines, transcriptNote }) {
         </>
       )}
       <dl className="agent-detail-stats">
+        {agent.engine && (<><dt>Engine</dt><dd>{agent.engine}</dd></>)}
+        {agent.model && (<><dt>Model</dt><dd>{agent.model}</dd></>)}
         {elapsed && (<><dt>Time</dt><dd>{elapsed}</dd></>)}
         {agent.toolUses != null && (<><dt>Tool calls</dt><dd>{agent.toolUses}</dd></>)}
         {agent.tokens != null && (<><dt>Tokens</dt><dd>{agent.tokens.toLocaleString()}</dd></>)}

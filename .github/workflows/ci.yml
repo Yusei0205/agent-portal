@@ -59,6 +59,7 @@ jobs:
         run: |
           npm ci --prefix agent-runner --no-audit --no-fund
           npm ci --prefix kiro-runner --no-audit --no-fund
+          npm run build:runners
 
       - name: Type check
         run: npm run typecheck
@@ -135,6 +136,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Prepare runners for the session contract tests
+        run: |
+          npm ci --prefix agent-runner --no-audit --no-fund
+          npm ci --prefix kiro-runner --no-audit --no-fund
+          npm run build:runners
 
       - name: Wait for DynamoDB Local to be ready
         run: |

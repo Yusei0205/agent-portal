@@ -154,6 +154,7 @@ interface DashboardShape {
     edges: Array<{ source: string; target: string; count: number }>;
   };
   agents: AgentStats[];
+  activeSessions: import('./repositories/stats.ts').RecentSession[];
   recentSessions: Array<{
     id: string;
     projectId: string;
@@ -261,6 +262,7 @@ async function computeDashboard(
     agentRollups,
     edges,
     recentSessions,
+    activeSessions,
     activeSession,
     runningAgentNames,
     dailyRows,
@@ -276,6 +278,7 @@ async function computeDashboard(
     stats.getAgentRollups(since, until, projectId, userId, isAdmin),
     stats.getAgentEdges(since, projectId, userId, isAdmin),
     stats.getRecentSessions(10, projectId, userId, isAdmin),
+    stats.getRecentSessions(200, projectId, userId, isAdmin, true),
     stats.getActiveSession(projectId, userId, isAdmin),
     stats.listRunningAgentNames(projectId, userId, isAdmin),
     stats.getDailyRunStats(chartSince, until, projectId, userId, isAdmin),
@@ -342,6 +345,7 @@ async function computeDashboard(
     network: { nodes: networkNodes, edges: networkEdges },
     agents,
     recentSessions,
+    activeSessions,
     activeSession,
   };
 }

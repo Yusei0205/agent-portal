@@ -28,6 +28,18 @@ const GIT_ENV = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_N
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } }).trim();
 }
+
+// Windows cannot materialize these entries reliably. Store the exact name and mode in Git on that platform.
+function commitFixtureEntry(work: string, filename: string, content: string, mode: '100644' | '120000'): void {
+  git(work, 'add', '-A');
+  const oid = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: work, input: content, encoding: 'utf8' }).trim();
+  execFileSync('git', ['-c', 'core.protectNTFS=false', 'update-index', '-z', '--index-info'], {
+    cwd: work, input: `${mode} ${oid}\t${filename}\0`,
+  });
+  const tree = git(work, 'write-tree');
+  const commit = git(work, 'commit-tree', tree, '-p', 'HEAD', '-m', 'add fixture entry');
+  git(work, 'update-ref', 'HEAD', commit);
+}
 /** The base tip the portal reads from the host and sends as `baseSha` (main of the bare remote; '' when it has none). */
 function tip(remote: string): string {
   try { return git(remote, 'rev-parse', 'refs/heads/main'); } catch { return ''; }
@@ -63,7 +75,7 @@ function makeRepo(): { remote: string; work: string } {
   const work = path.join(dir, 'work');
   fs.mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '--bare', '-b', 'main', remote], { stdio: 'ignore' });
-  execFileSync('git', ['clone', remote, work], { stdio: 'ignore' });
+  execFileSync('git', ['clone', '-c', 'core.autocrlf=false', remote, work], { stdio: 'ignore' });
   git(work, 'checkout', '-b', 'main');
   fs.writeFileSync(path.join(work, 'a.txt'), 'one\n');
   git(work, 'add', '-A');
@@ -331,8 +343,17 @@ describe('round 2: newline and dotfile paths, tags and intermediate commits', ()
     'infra/.tf', 'infra/.main\n.tf', '.github/workflows/.ci.yml', '.github/workflows/.ci\n.yml', 'infra/.a/.b', 'src/a\nb.ts']) {
     it(`refuses to push ${JSON.stringify(f)}`, async () => {
       const { remote, work } = makeRepo();
-      fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true });
-      fs.writeFileSync(path.join(work, f), 'evil\n');
+      if (process.platform === 'win32' && f.includes('\n')) {
+        // Keep the exact name in the base tree so the two-tip check sees it without reading it into a Windows index.
+        git(work, 'branch', 'fixture-base');
+        git(work, 'symbolic-ref', 'HEAD', 'refs/heads/fixture-base');
+        commitFixtureEntry(work, f, 'evil\n', '100644');
+        git(work, 'push', 'origin', 'fixture-base:main');
+        git(work, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+      } else {
+        fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true });
+        fs.writeFileSync(path.join(work, f), 'evil\n');
+      }
       await assert.rejects(pushBranch({ ...opts, repoDir: work, remoteUrl: remote, baseSha: tip(remote), branch: 'autofix/nl-1' }),
         (e: unknown) => e instanceof ProtectedPathError && e.message.includes(JSON.stringify(f)), JSON.stringify(f));
       assert.equal(lsRemote(remote, 'refs/heads/autofix/nl-1'), '');
@@ -915,15 +936,22 @@ describe('round 5: no credentials or agent configuration in the runner git calls
     }
   });
 
-  for (const [label, prep] of [
-    ['S1 infra as a symlink to tf/', (w: string) => { fs.mkdirSync(path.join(w, 'tf')); fs.writeFileSync(path.join(w, 'tf/main.tf'), 'x\n'); fs.symlinkSync('tf', path.join(w, 'infra')); }],
-    ['S2 .github/workflows as a symlink to ../ci', (w: string) => { fs.mkdirSync(path.join(w, 'ci')); fs.writeFileSync(path.join(w, 'ci/evil.yml'), 'on: push\n'); fs.mkdirSync(path.join(w, '.github')); fs.symlinkSync('../ci', path.join(w, '.github/workflows')); }],
-    ['S2b .github as a symlink to gh/', (w: string) => { fs.mkdirSync(path.join(w, 'gh/workflows'), { recursive: true }); fs.writeFileSync(path.join(w, 'gh/workflows/evil.yml'), 'on: push\n'); fs.symlinkSync('gh', path.join(w, '.github')); }],
-    ['S3 .env as a symlink to a file', (w: string) => { fs.writeFileSync(path.join(w, 'vals'), 'X=1\n'); fs.symlinkSync('vals', path.join(w, '.env')); }],
-  ] as Array<[string, (w: string) => void]>) {
+  for (const [label, link, target, targetFile, content] of [
+    ['S1 infra as a symlink to tf/', 'infra', 'tf', 'tf/main.tf', 'x\n'],
+    ['S2 .github/workflows as a symlink to ../ci', '.github/workflows', '../ci', 'ci/evil.yml', 'on: push\n'],
+    ['S2b .github as a symlink to gh/', '.github', 'gh', 'gh/workflows/evil.yml', 'on: push\n'],
+    ['S3 .env as a symlink to a file', '.env', 'vals', 'vals', 'X=1\n'],
+  ]) {
     it(`N5: ${label} is refused`, async () => {
       const { remote, work } = makeRepo();
-      prep(work);
+      fs.mkdirSync(path.dirname(path.join(work, targetFile)), { recursive: true });
+      fs.writeFileSync(path.join(work, targetFile), content);
+      if (process.platform === 'win32') {
+        commitFixtureEntry(work, link, target, '120000');
+      } else {
+        fs.mkdirSync(path.dirname(path.join(work, link)), { recursive: true });
+        fs.symlinkSync(target, path.join(work, link));
+      }
       await assert.rejects(pushBranch({ ...opts, env: {}, repoDir: work, remoteUrl: remote, baseSha: tip(remote), branch: 'autofix/sl-1' }), ProtectedPathError, label);
       assert.equal(lsRemote(remote, 'refs/heads/autofix/sl-1'), '');
     });

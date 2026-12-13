@@ -18,6 +18,7 @@ import { SessionExecution } from './SessionExecution.jsx';
 import { summarizeExecution } from '../../lib/execution-summary.js';
 import { editDiffLines } from '../../lib/edit-diff.js';
 import { groupToolRuns, groupStats, lastPlanId } from '../../lib/tool-groups.js';
+import { isSessionActive, sessionStatusPill } from '../../lib/session-status.js';
 import { formatDuration } from '../../lib/agent-timeline.js';
 
 // ── Markdown renderer ─────────────────────────────────────────────────────────
@@ -457,7 +458,7 @@ function ToolCallRow({ event }) {
   const hasInput = inputStr !== '' && inputStr !== '{}' && inputStr !== '[]';
   const preview  = hasInput ? inputStr.replace(/\s+/g, ' ').slice(0, 200) : '';
 
-  const isPending = !event._end;
+  const isPending = !event._end && !event._interrupted;
   const failed    = endPayload?.status === 'failed';
   const diffLines = expanded ? editDiffLines(rawInput) : null;
 
@@ -466,7 +467,8 @@ function ToolCallRow({ event }) {
   const outLines = outText.trim() ? outText.trimEnd().split('\n').length : 0;
   let summary = null;
   if (!isPending) {
-    if (failed) summary = 'failed';
+    if (event._interrupted) summary = 'No result recorded';
+    else if (failed) summary = 'failed';
     else summary = outLines > 0 ? `${outLines} line${outLines === 1 ? '' : 's'} of output` : 'done';
   }
 
@@ -478,7 +480,7 @@ function ToolCallRow({ event }) {
         onClick={() => setExpanded((o) => !o)}
         aria-expanded={expanded}
       >
-        <span className={`live-tool-dot${isPending ? ' live-tool-dot--run' : failed ? ' live-tool-dot--fail' : ''}`} aria-label={isPending ? 'In progress' : failed ? 'Failed' : 'Completed'} />
+        <span className={`live-tool-dot${isPending ? ' live-tool-dot--run' : failed ? ' live-tool-dot--fail' : ''}`} aria-label={event._interrupted ? 'No result recorded' : isPending ? 'In progress' : failed ? 'Failed' : 'Completed'} />
         <span className="live-tool-line">
           <span className="live-tool-name">{toolName}</span>
           {preview && <span className="live-tool-arg">{preview}</span>}
@@ -626,7 +628,12 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
   const payload     = event.payload;
   const inputId     = payload.inputId || payload.id || event.id;
   const inputHash   = payload.inputHash || null;
+  const approvalRunId = event.run_id ?? runId;
   const description = payload.description || payload.command || payload.tool || payload.toolName || 'Approval required';
+  let input = payload.input ?? payload.toolInput;
+  if (typeof input === 'string') {
+    try { input = JSON.parse(input); } catch { input = null; }
+  }
   const [busy, setBusy]           = useState(false);
   const [resolved, setResolved]   = useState(false);
   const [resolutionLabel, setResolutionLabel] = useState('');
@@ -638,7 +645,7 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
     setBusy(true);
     setError('');
     try {
-      await api.post(`/api/projects/${projectId}/workflows/${workflowId}/runs/${runId}/input`, {
+      await api.post(`/api/projects/${projectId}/workflows/${workflowId}/runs/${approvalRunId}/input`, {
         inputId,
         response,
         allowAll,
@@ -663,7 +670,7 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
   }
 
   // Answered earlier (here, in the Inbox, or by someone else), expired, or its turn is over: no buttons.
-  if (saved || endedRuns.has(String(runId))) {
+  if (saved || endedRuns.has(String(approvalRunId))) {
     const status = saved?.status ?? 'closed';
     const label = status === 'approved' ? (saved.allowAll ? 'Approved all' : 'Approved')
       : status === 'denied' ? 'Denied'
@@ -682,11 +689,14 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
   }
 
   return (
-    <div className="live-event live-approval-card" role="group" aria-label="Approval request">
+    <div className="live-event live-approval-card" role="group" aria-label="Approval request" aria-busy={busy} tabIndex={-1} data-pending-approval>
       <div className="live-approval-desc">
         <Icon name="warning" size={14} />
         <strong>Approval required:</strong> {description}
       </div>
+      {typeof input?.command === 'string' && <pre className="live-approval-command">{input.command}</pre>}
+      {typeof input?.cwd === 'string' && <div className="live-approval-cwd">Working directory: <code>{input.cwd}</code></div>}
+      {busy && <div role="status">Submitting decision…</div>}
       {error && (
         <div className="live-approval-error" role="alert">
           {error}
@@ -1159,6 +1169,7 @@ export function SessionLive({
   onTelemetry,
 }) {
   const { events, connected, error } = useRunStream(runId);
+  const active = isSessionActive(workflow);
 
   const scrollRef      = useRef(null);
   const [autoScroll, setAutoScroll]   = useState(true);
@@ -1228,7 +1239,8 @@ export function SessionLive({
     ? new Date(displayEvents[displayEvents.length - 1].created_at || 0).getTime()
     : 0;
   const pendingAwaitingActivity = Boolean(pendingActive) && lastStreamAt < (pendingActive.sentAt ?? 0);
-  const isThinking = pendingAwaitingActivity || streamThinking;
+  const isThinking = active ? pendingAwaitingActivity || streamThinking
+    : pendingAwaitingActivity && pendingActive?.status === 'sending';
   const thinkingLabel = pendingAwaitingActivity ? 'Thinking…' : (streamLabel ?? 'Thinking…');
 
   // Start time for the indicator's elapsed counter
@@ -1290,8 +1302,8 @@ export function SessionLive({
   const displayEarlierEvents = cleared ? afterClear(allEarlier, clearAt) : allEarlier;
   const dedupedDisplayEvents = cleared ? afterClear(allCurrent, clearAt) : allCurrent;
   // Runs of tool calls fold into one row and task-list updates become plan cards; only the newest plan is open.
-  const groupedEarlier = groupToolRuns(displayEarlierEvents);
-  const groupedCurrent = groupToolRuns(dedupedDisplayEvents);
+  const groupedEarlier = groupToolRuns(displayEarlierEvents, { active: false });
+  const groupedCurrent = groupToolRuns(dedupedDisplayEvents, { active });
   const planOpenId = lastPlanId(groupedCurrent) ?? lastPlanId(groupedEarlier);
   const hiddenByClear = cleared
     ? [...allEarlier, ...allCurrent].filter((e) => !(String(e.created_at || '') >= clearAt) && (e.type === 'human' || e.type === 'assistant-text')).length
@@ -1612,11 +1624,11 @@ export function SessionLive({
           }}
         >
           <span
-            className={`dot ${connected ? 'dot-running' : 'dot-stopped'}`}
+            className={`dot ${active && connected ? 'dot-running' : 'dot-stopped'}`}
             style={{ width: 6, height: 6 }}
             aria-hidden="true"
           />
-          {connected ? 'Live' : 'Connecting…'}
+          {active ? (connected ? 'Live' : 'Connecting…') : (sessionStatusPill(workflow)?.label || 'History')}
         </div>
       )}
 
@@ -1625,7 +1637,7 @@ export function SessionLive({
         <div className="exe-scroll">
           <SessionExecution
             events={executionEvents}
-            running={workflow?.status === 'running' || workflow?.status === 'pending'}
+            running={active}
             status={workflow?.status}
             planMode={Boolean(workflow?.plan_mode)}
             onOpenFile={onOpenWorkspaceFile ? (path) => onOpenWorkspaceFile(path) : undefined}
@@ -1715,7 +1727,7 @@ export function SessionLive({
         })}
 
         {/* Waiting state — stream connected but nothing yet */}
-        {events.length === 0 && connected && earlierEvents.length === 0 && !pendingMessages.length && (
+        {active && events.length === 0 && connected && earlierEvents.length === 0 && !pendingMessages.length && (
           <div className="ws-placeholder" style={{ padding: '32px 16px', color: 'var(--ink-3)' }}>
             <div className="spinner" style={{ width: 20, height: 20 }} aria-label="Waiting for agent output…" />
             <p style={{ marginTop: 8 }}>Waiting for agent output…</p>

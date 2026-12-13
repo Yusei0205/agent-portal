@@ -30,7 +30,12 @@ export function useMissionSnapshot(id, projectId) {
           if (result.status === 'rejected') next.errors[key] = result.reason?.message || 'Unavailable';
           else {
             const value = result.value;
-            next[key] = key === 'workflow' ? value.workflow : key === 'events' ? [...(value.events || [])].reverse() : value[key] || [];
+            if (key === 'workflow') { next.workflow = value.workflow; next.latestRun = value.latestRun || null; }
+            else if (key === 'events') {
+              // Transcript rows use `kind`; live run events use `type`.
+              next.events = [...(value.events || [])].reverse().map((event) => ({ ...event, type: event.type || event.kind }));
+              next.hasMoreEvents = Boolean(value.nextCursor);
+            } else next[key] = value[key] || [];
           }
         });
         // A partial refresh must never claim the entire snapshot is current.

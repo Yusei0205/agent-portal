@@ -57,3 +57,18 @@ test('git status and diff', async () => {
   const bad = await inspectWorkspace([root], { op: 'git-diff', repo: 'demo', path: '../x' });
   assert.equal(bad.ok, false);
 });
+
+test('session review keeps committed changes after pushing the feature branch', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'inspect-committed-'));
+  const origin = path.join(root, 'origin'); fs.mkdirSync(origin);
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git(origin, 'init', '-q'); fs.writeFileSync(path.join(origin, 'a.txt'), 'before\n'); git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'initial');
+  const repo = path.join(root, 'repos', 'demo'); fs.mkdirSync(path.dirname(repo)); git(root, 'clone', '-q', origin, repo);
+  git(repo, 'checkout', '-qb', 'feature/task'); fs.writeFileSync(path.join(repo, 'a.txt'), 'after\n'); git(repo, 'add', '.'); git(repo, 'commit', '-qm', 'task'); git(repo, 'push', '-qu', 'origin', 'feature/task');
+  assert.equal(git(repo, 'status', '--porcelain'), '', 'working tree is clean');
+  const status = await inspectWorkspace([root], { op: 'git-status' }); assert.ok(status.ok);
+  assert.ok((status.data.repos as any[]).find((r) => r.name === 'demo').files.some((f: any) => f.path === 'a.txt'));
+  const diff = await inspectWorkspace([root], { op: 'git-diff', repo: 'demo', path: 'a.txt' }); assert.ok(diff.ok);
+  assert.match(String(diff.data.diff), /\+after/);
+  assert.match(String(diff.data.diff), /-before/);
+});

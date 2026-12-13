@@ -10,7 +10,7 @@ import { BulkActionBar } from '../../components/BulkActionBar.jsx';
 import { NewSessionDialog } from './NewSessionDialog.jsx';
 import { useConfirm, ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../../components/Toast.jsx';
-import { statusCounts } from '../../lib/session-status.js';
+import { sessionStatus, statusCounts } from '../../lib/session-status.js';
 import { groupSessions, parseStarred, toggleStarred } from '../../lib/session-groups.js';
 
 // ── Status helpers ─────────────────────────────────────────────────────────────
@@ -233,7 +233,7 @@ export function SessionList({ project, selectedId, onSelect, initialDialogTicket
   const load = useCallback(async () => {
     try {
       const data = await api.get(`/api/projects/${project.id}/workflows?limit=200`);
-      setWorkflows(data.workflows || []);
+      setWorkflows((data.workflows || []).map((w) => ({ ...w, status: sessionStatus(w) })));
       setError(null);
     } catch (e) {
       setError(e.message);
@@ -269,6 +269,9 @@ export function SessionList({ project, selectedId, onSelect, initialDialogTicket
     loadRepos();
     loadWorkspaces();
   }, [load, loadRepos, loadWorkspaces]);
+
+  // A workspace owner can change permissions while this page is open.
+  useEffect(() => { if (showNewDialog) loadWorkspaces(); }, [showNewDialog, loadWorkspaces]);
 
   // Real-time updates via project SSE
   useEffect(() => {

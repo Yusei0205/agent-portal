@@ -65,9 +65,12 @@ function runContract(label: string, makeRepo: () => Promise<WorkspacesRepository
       const pid = `proj3-${sfx}`;
       if (isSqlite) insertProject(pid);
       const id = generateId();
-      await repo.create({ id, project_id: pid, name: `ws3-${sfx}`, repo_ids: '[]', created_at: now(), default_engine: '', default_agent: '', default_model: '' });
+      await repo.create({ id, project_id: pid, name: `ws3-${sfx}`, default_auto_merge: 1, default_trust_tools: 1, repo_ids: '[]', created_at: now(), default_engine: '', default_agent: '', default_model: '' });
       const ws = await repo.getByIdForProject(id, pid);
       assert.ok(ws);
+      assert.equal(ws.default_auto_merge, 1);
+      await repo.update(id, pid, { default_auto_merge: 0 });
+      assert.equal((await repo.getById(id))?.default_auto_merge, 0);
     });
 
     test('getByIdForProject -- returns null for wrong project', async () => {

@@ -205,6 +205,17 @@ export interface ToolCallCheck {
   planMode?: boolean;
 }
 
+/**
+ * Whether "Trust tools" covers a call that is already waiting for a person: a plain shell or file call that the
+ * portal rules allow once trusted. Connector confirmations, block/ask rules and engine requests for more sandbox,
+ * network or root access are never covered: they keep waiting for a person.
+ */
+export function trustCovers(c: Omit<ToolCallCheck, 'trusted' | 'allowed'>): boolean {
+  if (!BASH_TOOLS.has(c.toolName) && !WRITE_TOOLS.has(c.toolName)) return false;
+  if (['reason', 'networkApprovalContext', 'additionalPermissions', 'grantRoot'].some((k) => c.input[k] != null)) return false;
+  return decideToolCall({ ...c, trusted: true, allowed: new Set() }).action === 'allow';
+}
+
 export function decideToolCall(c: ToolCallCheck): ToolDecision {
   const { toolName, input } = c;
 

@@ -16,8 +16,8 @@ const PACK_NOTES = {
     docsNote: null,
   },
   kiro: {
-    what: 'Kiro engine (Settings › Provider › Kiro CLI)',
-    installNote: 'After installing, run: kiro-cli login --use-device-flow',
+    what: 'Kiro CLI for agent runs (separate from the Kiro desktop editor)',
+    installNote: 'After installing, configure your sign-in under Agent setup › Sign-ins.',
     docsNote: null,
   },
   browser: {
@@ -48,17 +48,22 @@ export default function Secrets() {
   const [error, setError] = useState(null);
   const [installingId, setInstallingId] = useState(null);
   const [logLines, setLogLines] = useState([]);
-  const [logDone, setLogDone] = useState(false);
+  const [logStatus, setLogStatus] = useState('idle');
   const logRef = useRef(null);
+  const streamRef = useRef(null);
+  const attemptRef = useRef(0);
+  const logDone = ['done', 'failed', 'interrupted'].includes(logStatus);
 
   useEffect(() => {
     load();
+    return () => { attemptRef.current++; streamRef.current?.close(); };
   }, []);
 
-  async function load() {
+  async function load(refresh = false) {
     setLoading(true);
+    setError(null);
     try {
-      const data = await api.get('/api/settings/packs');
+      const data = await api.get(`/api/settings/packs${refresh ? '?refresh=1' : ''}`);
       setPacks(data.packs ?? []);
     } catch (e) {
       setError(e.message);
@@ -75,25 +80,49 @@ export default function Secrets() {
   }, [logLines]);
 
   const startInstall = async (packId) => {
+    const attempt = ++attemptRef.current;
+    streamRef.current?.close();
     setInstallingId(packId);
     setLogLines([]);
-    setLogDone(false);
+    setLogStatus('running');
 
     try {
       // Start the install
       await api.post(`/api/settings/packs/${packId}/install`);
     } catch (e) {
+      if (attemptRef.current !== attempt) return;
       if (e.status !== 409) {
         // 409 = already in progress, which is fine
         setLogLines((l) => [...l, `Error: ${e.message}`]);
-        setLogDone(true);
+        setLogStatus('failed');
         return;
       }
     }
+    if (attemptRef.current !== attempt) return;
 
     // Stream the log
     const es = new EventSource(`/api/settings/packs/${packId}/install/log`);
+    streamRef.current = es;
+    let settled = false;
+    const finish = (status) => {
+      if (settled || attemptRef.current !== attempt) return;
+      settled = true;
+      es.close();
+      setLogStatus(status);
+      load(true);
+    };
+    es.addEventListener('result', (ev) => {
+      if (attemptRef.current !== attempt) return;
+      try {
+        const result = JSON.parse(ev.data);
+        if (result.status === 'done' || result.status === 'failed') {
+          if (result.error) setLogLines((lines) => [...lines, `Error: ${result.error}`]);
+          finish(result.status);
+        } else finish('interrupted');
+      } catch { finish('interrupted'); }
+    });
     es.onmessage = (ev) => {
+      if (settled || attemptRef.current !== attempt) return;
       let line;
       try {
         line = JSON.parse(ev.data);
@@ -101,25 +130,21 @@ export default function Secrets() {
         line = ev.data;
       }
       if (line === '\x00done') {
-        es.close();
-        setLogDone(true);
-        // Reload pack statuses
-        load();
+        // Stream completion alone is not proof of a successful install.
+        finish('interrupted');
         return;
       }
       setLogLines((l) => [...l, line]);
     };
     es.onerror = () => {
-      es.close();
-      setLogDone(true);
-      load();
+      finish('interrupted');
     };
   };
 
   const closeLog = () => {
     setInstallingId(null);
     setLogLines([]);
-    setLogDone(false);
+    setLogStatus('idle');
   };
 
   if (loading) return <div className="spinner" aria-label="Loading tool packs…" />;
@@ -129,8 +154,9 @@ export default function Secrets() {
     <section aria-label="Tool packs">
       <h2>Tool packs</h2>
       <p className="muted">
-        Optional packs extend what agents can do. Status updates when you install or configure each pack.
+        Optional packs extend what agents can do. Availability is checked on the portal server, not just your browser’s computer.
       </p>
+      <button type="button" className="btn btn-sm btn-outline" onClick={() => load(true)}>Refresh status</button>
 
       <table className="data-table" aria-label="Tool packs">
         <thead>
@@ -144,7 +170,7 @@ export default function Secrets() {
         <tbody>
           {packs.map((pack) => {
             const note = PACK_NOTES[pack.id] ?? { what: pack.description };
-            const isInstalling = installingId === pack.id || pack.status === 'installing';
+            const isInstalling = (installingId === pack.id && logStatus === 'running') || pack.status === 'installing';
             return (
               <tr key={pack.id}>
                 <td>
@@ -172,7 +198,7 @@ export default function Secrets() {
       {installingId && (
         <div className="install-log-panel" aria-label="Install log" aria-live="polite">
           <div className="install-log-header">
-            <strong>Installing {packs.find((p) => p.id === installingId)?.name ?? installingId}…</strong>
+            <strong>{logDone ? 'Install result: ' : 'Installing '}{packs.find((p) => p.id === installingId)?.name ?? installingId}{logDone ? '' : '…'}</strong>
             {logDone && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={closeLog}>
                 Close
@@ -190,11 +216,13 @@ export default function Secrets() {
                 <span className="spinner-inline" aria-hidden="true" /> Waiting for output…
               </div>
             )}
-            {logDone && (
+            {logStatus === 'done' && (
               <div className="install-log-line success-note">
-                ✓ Install finished.
+                ✓ Installed successfully.
               </div>
             )}
+            {logStatus === 'failed' && <div className="install-log-line error-note" role="alert">Installation failed. Check the error above before trying again.</div>}
+            {logStatus === 'interrupted' && <div className="install-log-line error-note" role="alert">Connection closed before an install result was confirmed. Refresh status to check availability.</div>}
           </div>
         </div>
       )}
@@ -231,6 +259,7 @@ function PackAction({ pack, note, isInstalling, onInstall }) {
         {note.installNote && (
           <span className="muted small">{note.installNote}</span>
         )}
+        {pack.detail && <span className="muted small">{pack.detail}</span>}
       </div>
     );
   }

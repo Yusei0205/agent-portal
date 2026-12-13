@@ -54,18 +54,20 @@ export async function approveCodexRequest(
   }
   // Keep native interception so portal block/ask rules are checked. Trust covers
   // ordinary requests only, never sandbox/network expansion or an explained retry.
-  const ordinary = params.reason == null && params.networkApprovalContext == null
-    && params.additionalPermissions == null && params.grantRoot == null;
-  if (ordinary && policyAllows && (ctx.run.trusted
-    || inputs.every(input => ctx.allowed.has(rememberKey(toolName, input).key)))) return { decision: 'accept' };
+  const expands = params.networkApprovalContext != null || params.additionalPermissions != null || params.grantRoot != null;
+  const ordinary = params.reason == null && !expands;
+  // An approved sandbox escape is remembered under its own key: remembering the plain command never covers an escape.
+  const key = (input: Record<string, unknown>) => rememberKey(toolName, input).key + (ordinary ? '' : '\u0000sandbox-escape');
+  if (!expands && policyAllows && ((ordinary && ctx.run.trusted)
+    || inputs.every(input => ctx.allowed.has(key(input))))) return { decision: 'accept' };
   // Bind the exact JSON input that is stored/transported. Native optional fields can be
   // undefined; hashing those as null before JSON drops them creates a different call.
   const input = JSON.parse(JSON.stringify(fileChange
     ? { file_path: changes.map(c => c.path).join(', '), changes, reason: params.reason }
     : inputs[0]));
   const answer = await ctx.awaitInput(toolName, input);
-  if (answer.decision === 'allow' && answer.remember && ordinary) {
-    for (const item of inputs) ctx.allowed.add(rememberKey(toolName, item).key);
+  if (answer.decision === 'allow' && answer.remember && !expands) {
+    for (const item of inputs) ctx.allowed.add(key(item));
   }
   return { decision: answer.decision === 'allow' && !ctx.signal?.aborted ? 'accept' : 'decline' };
 }
@@ -198,7 +200,8 @@ export async function driveCodexTurn(ctx: CodexSessionContext, options: CodexTur
     // Native read-only mode asks for file writes. The portal never uses danger-full-access or bypass flags.
     const threadOptions = { cwd: path.resolve(run.workDir), approvalPolicy: 'untrusted', approvalsReviewer: 'user',
       sandbox: run.trusted ? 'workspace-write' : 'read-only', ...(run.model ? { model: run.model } : {}),
-      config: { ...options.config, 'sandbox_workspace_write.network_access': false },
+      // Trusted runs may install packages and download inside the sandbox; writes stay confined to the run folder.
+      config: { ...options.config, 'sandbox_workspace_write.network_access': Boolean(run.trusted) },
       developerInstructions: 'You are running inside Agent Portal. Work only in the current run folder and its repositories. Read AGENTS.md and CLAUDE.md if present for project context. Do not read credentials, change tool configuration, or access other users\' work folders.' + (options.instructions ? '\n\n' + options.instructions : '') };
     const result = await client.request(run.engineSessionId ? 'thread/resume' : 'thread/start',
       { ...threadOptions, ...(run.engineSessionId ? { threadId: run.engineSessionId } : {}) });

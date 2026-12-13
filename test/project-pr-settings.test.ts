@@ -56,7 +56,7 @@ describe('/api/projects/:id/pull-request-settings', () => {
   it('returns the defaults for a project that never saved any', async () => {
     const r = await fetchJson(baseUrl, url(projectA), { cookie: adminCookie });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { openPullRequests: true, protectedBranches: ['main', 'master', 'develop', 'release/*'], reviewEngine: null, reviewModel: null });
+    assert.deepEqual(r.body, { openPullRequests: true, reviewAllSessions: false, protectedBranches: ['main', 'master', 'develop', 'release/*'], reviewEngine: null, reviewModel: null });
   });
 
   it('requires sign-in', async () => {
@@ -67,12 +67,12 @@ describe('/api/projects/:id/pull-request-settings', () => {
   it('updates one field and keeps the other', async () => {
     const r = await put(projectA, { openPullRequests: false });
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body, { openPullRequests: false, protectedBranches: ['main', 'master', 'develop', 'release/*'], reviewEngine: null, reviewModel: null });
+    assert.deepEqual(r.body, { openPullRequests: false, reviewAllSessions: false, protectedBranches: ['main', 'master', 'develop', 'release/*'], reviewEngine: null, reviewModel: null });
     const r2 = await put(projectA, { protectedBranches: ['  prod ', 'staging/*', 'prod'] });
     assert.equal(r2.status, 200);
-    assert.deepEqual(r2.body, { openPullRequests: false, protectedBranches: ['prod', 'staging/*'], reviewEngine: null, reviewModel: null });
+    assert.deepEqual(r2.body, { openPullRequests: false, reviewAllSessions: false, protectedBranches: ['prod', 'staging/*'], reviewEngine: null, reviewModel: null });
     const got = await fetchJson(baseUrl, url(projectA), { cookie: adminCookie });
-    assert.deepEqual(got.body, { openPullRequests: false, protectedBranches: ['prod', 'staging/*'], reviewEngine: null, reviewModel: null });
+    assert.deepEqual(got.body, { openPullRequests: false, reviewAllSessions: false, protectedBranches: ['prod', 'staging/*'], reviewEngine: null, reviewModel: null });
   });
 
   it('allows an empty protected list', async () => {
@@ -85,6 +85,7 @@ describe('/api/projects/:id/pull-request-settings', () => {
     const before = (await fetchJson(baseUrl, url(projectA), { cookie: adminCookie })).body;
     for (const body of [
       { openPullRequests: 'yes' },
+      { reviewAllSessions: 'yes' },
       { openPullRequests: 1 },
       { protectedBranches: 'main' },
       { protectedBranches: [5] },
@@ -136,7 +137,7 @@ describe('/api/projects/:id/pull-request-settings', () => {
 
   it('keeps another project unaffected', async () => {
     const r = await fetchJson(baseUrl, url(projectB), { cookie: adminCookie });
-    assert.deepEqual(r.body, { openPullRequests: true, protectedBranches: ['main', 'master', 'develop', 'release/*'], reviewEngine: null, reviewModel: null });
+    assert.deepEqual(r.body, { openPullRequests: true, reviewAllSessions: false, protectedBranches: ['main', 'master', 'develop', 'release/*'], reviewEngine: null, reviewModel: null });
     await put(projectB, { openPullRequests: false, protectedBranches: ['only-b'] });
     const a = (await fetchJson(baseUrl, url(projectA), { cookie: adminCookie })).body as Json;
     assert.equal(a.openPullRequests, false);

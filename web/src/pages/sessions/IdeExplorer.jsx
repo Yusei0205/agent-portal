@@ -13,6 +13,7 @@ import { Icon } from '../../components/Icon.jsx';
 import { useConfirm, ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../../components/Toast.jsx';
 import { planFolderUpload, readDroppedItems, runLimited, skippedNote } from '../../lib/upload-folder.js';
+import { rawFileUrl } from './IdeEditor.jsx';
 
 function extOf(name) {
   const dot = name.lastIndexOf('.');
@@ -55,6 +56,44 @@ export function withTimeout(promise, ms) {
  *  - roving-tabindex: the focused item gets tabIndex=0, siblings get -1
  *  - Arrow key navigation handled at the tree container level (see ScopeSection)
  */
+// ── Right-click menu ──────────────────────────────────────────────────────────
+
+function startDownload(url, name) {
+  const a = document.createElement('a');
+  a.href = url;
+  if (name) a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** The menu a right-click on a file or folder opens: Open and Download (a folder downloads as a zip). */
+function NodeMenu({ at, items, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current?.querySelector('button')?.focus();
+    const close = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
+    const key = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('pointerdown', close, true);
+    document.addEventListener('keydown', key);
+    window.addEventListener('scroll', onClose, true);
+    return () => {
+      document.removeEventListener('pointerdown', close, true);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('scroll', onClose, true);
+    };
+  }, [onClose]);
+  return (
+    <div ref={ref} className="ide-node-menu" role="menu" style={{ left: at.x, top: at.y }} onClick={(e) => e.stopPropagation()}>
+      {items.map((item) => (
+        <button key={item.label} type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}>
+          <Icon name={item.icon} size={12} /> {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function TreeNode({
   entry, depth, workflowId, scope, onFileOpen, refresh, readOnly,
   isFocused, onRequestFocus,
@@ -64,6 +103,8 @@ function TreeNode({
   const [loadingChildren, setLoadingChildren] = useState(false);
   const [renaming, setRenaming]           = useState(false);
   const [newName, setNewName]             = useState(entry.name);
+  const [menuAt, setMenuAt]               = useState(null);
+  const closeMenu = useCallback(() => setMenuAt(null), []);
   const nodeRef = useRef(null);
   const { confirmState, requestConfirm } = useConfirm();
   const { toast, toasts, removeToast } = useToast();
@@ -174,6 +215,10 @@ function TreeNode({
         className={`ide-tree-node${entry.ignored ? ' is-ignored' : ''}`}
         style={{ paddingLeft: indent }}
         onClick={toggle}
+        onContextMenu={(e) => {
+          if (isDir && scope.startsWith('vault')) return; // nothing to offer: Vault folders are not downloadable as one zip
+          e.preventDefault(); e.stopPropagation(); setMenuAt({ x: e.clientX, y: e.clientY });
+        }}
         onFocus={() => onRequestFocus && onRequestFocus()}
         role="treeitem"
         aria-expanded={isDir ? open : undefined}
@@ -234,6 +279,20 @@ function TreeNode({
           </>
         )}
       </div>
+
+      {menuAt && (
+        <NodeMenu
+          at={menuAt}
+          onClose={closeMenu}
+          items={isDir
+            ? ([{ label: 'Download as zip', icon: 'zip-download',
+                run: () => startDownload(`/api/workflows/${workflowId}/ide/download-zip?scope=${scope}&path=${encodeURIComponent(entry.path)}`) }])
+            : [
+                { label: 'Open', icon: 'file', run: () => onFileOpen({ scope, path: entry.path, name: entry.name, ext: extOf(entry.name) }) },
+                { label: 'Download', icon: 'download', run: () => startDownload(`${rawFileUrl(workflowId, scope, entry.path)}&download=1`, entry.name) },
+              ]}
+        />
+      )}
 
       {isDir && open && (
         <div role="group" aria-label={`Contents of ${entry.name}`}>

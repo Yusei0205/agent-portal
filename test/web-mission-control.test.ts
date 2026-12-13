@@ -10,7 +10,7 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import {MissionControl} from './web/src/components/MissionControl.jsx'; import './web/src/styles.css';
 import {setActiveTemplate,setMode} from './web/src/lib/theme.js'; setActiveTemplate('kiro-ide'); setMode('dark');
 window.addEventListener('test:picker-theme', (event) => { setActiveTemplate(event.detail.template); setMode(event.detail.mode); });
-const sessions=[{id:'w1',projectId:'p1',projectName:'Alpha',title:'Build authentication API',status:'running'},{id:'w2',projectId:'p1',title:'Review data migration',status:'done'}];
+const sessions=[{id:'w1',projectId:'p1',projectName:'Alpha',title:'Build authentication API',status:'running'},{id:'w2',projectId:'p1',title:'Review data migration',status:'running'}];
 createRoot(document.getElementById('root')).render(<main style={{padding:24,maxWidth:900,margin:'0 auto'}}><MissionControl activeSession={sessions[0]} recentSessions={sessions} animated /></main>);
 ` }, bundle: true, write: false, outfile: 'ui.js', jsx: 'automatic', logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.woff': 'dataurl', '.woff2': 'dataurl', '.svg': 'dataurl' } });
   const file = (suffix: string) => bundle.outputFiles.find((entry) => entry.path.endsWith(suffix))!.text;
@@ -33,16 +33,17 @@ createRoot(document.getElementById('root')).render(<main style={{padding:24,maxW
           if (agentsFail) return route.fulfill({status:503,json:{error:'Agent service unavailable'}});
           return route.fulfill({json:{agents:second ? [] : [{id:'a1',name:'API engineer',status:'running',description:'Implement authentication middleware',startedAt:'2026-11-19T00:00:00Z',toolUses:2}]}});
         }
-        if (url.includes('/transcript?')) return route.fulfill({json:{events: second ? [] : [{id:'e2',type:'assistant-text',created_at:'2026-11-19T00:00:02Z',payload:{agentId:'a1',text:'Middleware implementation ready for review.'}},{id:'e1',type:'tool-start',created_at:'2026-11-19T00:00:01Z',payload:{agentId:'a1',toolName:'Write',toolInput:{file_path:'src/auth.ts'}}}],nextCursor:null}});
+        if (url.includes('/transcript?')) return route.fulfill({json:{events: second ? [{src:'r',id:'e3',kind:'error',payload:{message:'Worker lost connection'}}] : [{src:'r',id:'e2',kind:'assistant-text',created_at:'2026-11-19T00:00:02Z',payload:{agentId:'a1',text:'Middleware implementation ready for review.'}},{src:'r',id:'e1',kind:'tool-start',created_at:'2026-11-19T00:00:01Z',payload:{agentId:'a1',toolName:'Write',toolInput:{file_path:'src/auth.ts'}}}],nextCursor:null}});
         if (url.endsWith('/output-files')) return route.fulfill({json:{files:second ? [] : [{id:'f1',name:'authentication-notes.txt',mime_type:'text/plain',version:2,created_at:'2026-11-19T00:00:04Z',preview_url:'/api/preview',download_url:'/api/download'}]}});
         if (url.endsWith('/preview')) return route.fulfill({json:{type:'text',content:'Authentication deliverable preview.'}});
-        if (/\/workflows\/w[12]$/.test(url)) { assert.ok(url.includes('/api/projects/p1/workflows/'),'session details use the project-scoped route'); return route.fulfill({json:{workflow:{id:second?'w2':'w1',title:second?'Review data migration':'Build authentication API',goal:second?'Review the migration':'Implement secure authentication',status:second?'done':'running'}}}); }
+        if (/\/workflows\/w[12]$/.test(url)) { assert.ok(url.includes('/api/projects/p1/workflows/'),'session details use the project-scoped route'); return route.fulfill({json:{workflow:{id:second?'w2':'w1',title:second?'Review data migration':'Build authentication API',goal:second?'Review the migration':'Implement secure authentication',status:second?'failed':'running',engine:'codex',model:'test-model'},latestRun:second?{id:'r2',status:'failed',started_at:'2026-11-19T00:00:00Z',finished_at:'2026-11-19T00:01:00Z',input_tokens:100,output_tokens:50,error:'Worker lost connection'}:null}}); }
         return route.fulfill({json:{}});
       }
       return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui.css"></head><body><div id="root"></div><script type="module" src="/ui.js"></script></body></html>'});
     });
     await page.goto('http://portal.test/');
     await page.getByRole('button',{name:'Inspect API engineer',exact:true}).waitFor();
+    await page.getByRole('heading', {name:'2 running sessions · 0 starting',exact:true}).waitFor();
     await page.getByRole('region',{name:'Agent execution timeline'}).waitFor();
     assert.equal(await page.locator('.execution-span').count(),1,'only the agent with a recorded start gets a duration bar');
     await page.getByText('Timing not recorded',{exact:true}).waitFor();
@@ -100,7 +101,16 @@ createRoot(document.getElementById('root')).render(<main style={{padding:24,maxW
     await page.getByRole('heading',{name:'Review data migration',exact:true}).waitFor();
     oldRequest.release();
     await page.getByText('No delegated agents reported. This session may use only its lead agent.',{exact:true}).waitFor();
+    await page.getByRole('heading', {name:'1 running sessions · 0 starting',exact:true}).waitFor();
+    assert.match(await page.getByLabel('Inspect recent work').locator('option:checked').innerText(), /Needs attention/);
     assert.equal(await page.getByRole('button',{name:'Inspect API engineer',exact:true}).count(),0);
+    await page.getByRole('button', {name:'Inspect Session lead',exact:true}).click();
+    const failedInspector = page.getByRole('dialog', {name:'Review data migration',exact:true});
+    await failedInspector.getByText('Worker lost connection',{exact:true}).waitFor();
+    await failedInspector.getByText('150',{exact:true}).waitFor();
+    await failedInspector.getByRole('button',{name:'Activity',exact:true}).click();
+    await failedInspector.getByText('Worker lost connection',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Deliverables (0)',exact:true}).click();
     await page.getByText('No output files reported yet.',{exact:true}).waitFor();
     await page.keyboard.press('Escape');

@@ -154,6 +154,10 @@ async function makeOIDCClient(region: string): Promise<OIDCClientLike> {
  * Checks `e.name` first (SDK v3 sets the exception class name there), then falls back
  * to `e.message` for wire-level codes like `authorization_pending`.
  */
+export function isLoopbackAddress(address: string | undefined): boolean {
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
 function matchSdkError(e: unknown, ...patterns: string[]): boolean {
   const err = e as { name?: string; message?: string } | null;
   const errName = String(err?.name ?? '');
@@ -1001,14 +1005,17 @@ export function registerCredentialRoutes(): void {
 
   router.post('/api/claude-login/start', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
     if (!requireBrowser(req, res)) return;
-    sendJson(res, 200, { login: await startClaudeLogin(req.user!.id) });
+    // `claude setup-token` opens the sign-in page itself on the portal host (it ignores BROWSER on Windows).
+    // When the browser runs on that same host, the page must not open a second tab.
+    const hostBrowser = isLoopbackAddress(req.socket?.remoteAddress) && !req.headers['x-forwarded-for'];
+    sendJson(res, 200, { login: { ...await startClaudeLogin(req.user!.id), cliOpensBrowser: hostBrowser } });
   });
 
   // Body: { code, name?, isDefault? } — stores the resulting token as a subscription_token credential.
   router.post('/api/claude-login/complete', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
     if (!requireBrowser(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const code = str(body.code as string, 'code', { max: 400 });
+    const code = str(body.code as string, 'code', { max: 400, optional: true });
     const name = (str(body.name as string, 'name', { max: 100, optional: true }).trim()) || 'Claude plan';
     const isDefault = Boolean(body.isDefault ?? false);
     const token = await submitClaudeLoginCode(req.user!.id, code);

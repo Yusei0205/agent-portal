@@ -288,6 +288,7 @@ export class SqliteStatsRepository implements StatsRepository {
       `SELECT COUNT(*) AS cnt
        FROM p6_workflows w
        WHERE w.status = ?
+         ${status === 'pending' ? "AND EXISTS (SELECT 1 FROM p6_runs r WHERE r.workflow_id = w.id AND r.status IN ('pending','running'))" : ''}
          ${scope.filter}`,
       status,
       ...scope.args,
@@ -600,6 +601,7 @@ export class SqliteStatsRepository implements StatsRepository {
     projectId: string | null,
     userId: string,
     isAdmin: boolean,
+    activeOnly = false,
   ): Promise<RecentSession[]> {
     const scope = buildScope('w', projectId, isAdmin, userId);
     const rows = all<{
@@ -610,6 +612,7 @@ export class SqliteStatsRepository implements StatsRepository {
       agent: string;
       status: string;
       updated_at: string;
+      has_run: number;
     }>(
       `SELECT
          w.id,
@@ -618,10 +621,13 @@ export class SqliteStatsRepository implements StatsRepository {
          COALESCE(NULLIF(w.title, ''), substr(w.goal, 1, 100)) AS title,
          COALESCE(NULLIF(w.lead_agent, ''), 'default') AS agent,
          w.status,
-         w.updated_at
+         w.updated_at,
+         EXISTS (SELECT 1 FROM p6_runs r WHERE r.workflow_id = w.id AND r.status IN ('pending','running')) AS has_run
        FROM p6_workflows w
        LEFT JOIN projects p ON p.id = w.project_id
        WHERE 1=1
+         ${activeOnly ? "AND w.status IN ('running', 'pending')" : ''}
+         ${activeOnly ? "AND (w.status <> 'pending' OR EXISTS (SELECT 1 FROM p6_runs r WHERE r.workflow_id = w.id AND r.status IN ('pending','running')))" : ''}
          ${scope.filter}
        ORDER BY w.updated_at DESC
        LIMIT ?`,
@@ -640,7 +646,7 @@ export class SqliteStatsRepository implements StatsRepository {
         projectName: String(w.project_name ?? ''),
         title: String(w.title ?? ''),
         agent: String(w.agent),
-        status: String(w.status),
+        status: w.status === 'pending' && !w.has_run ? 'ready' : String(w.status),
         childAgents: childAgentRows.map((c) => String(c.agent)),
         updatedAt: String(w.updated_at),
       };

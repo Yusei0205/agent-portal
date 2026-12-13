@@ -46,7 +46,7 @@ const web = await esbuild.build({
     dcv: path.join(root, 'web/vendor/agentcore-live-view/nice-dcv-web-client-sdk/dcvjs-esm/dcv.js'),
     'dcv-ui': path.join(root, 'web/vendor/agentcore-live-view/nice-dcv-web-client-sdk/dcv-ui/dcv-ui.js'),
   },
-  loader: { '.svg': 'file', '.woff2': 'file', '.woff': 'file', '.jpg': 'file' },
+  loader: { '.svg': 'file', '.woff2': 'file', '.woff': 'file', '.jpg': 'file', '.md': 'text' },
   metafile: true,
   logLevel: 'warning',
   // The vendored NICE DCV client (web/vendor) trips this check; it is third-party code we do not edit.

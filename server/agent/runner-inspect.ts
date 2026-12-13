@@ -160,18 +160,25 @@ function readFile(roots: string[], rel: string): InspectResult {
 
 type FileChange = { path: string; status: 'A' | 'M' | 'D' | 'R' | '?'; oldPath?: string };
 
-async function repoStatus(name: string, dir: string): Promise<{ name: string; branch: string; base: string | null; head?: string; files: FileChange[] } | null> {
+/** The session checkout's original commit stays useful after its branch is pushed or merged. */
+export async function reviewBase(dir: string): Promise<string | null> {
+  const reflog = await git(['reflog', 'show', '--format=%H%x09%gs', 'HEAD'], dir).catch(() => '');
+  for (const line of reflog.split('\n').reverse()) {
+    const [commit, message] = line.split('\t');
+    if (/^[a-f0-9]{40}$/i.test(commit) && message?.startsWith('clone:')) return commit;
+  }
+  for (const ref of ['refs/remotes/origin/HEAD', '@{u}', 'origin/main', 'origin/master', 'main', 'master']) {
+    try { return await git(['rev-parse', '--verify', `${ref}^{commit}`], dir); } catch { /* next */ }
+  }
+  return null;
+}
+
+async function repoStatus(name: string, dir: string): Promise<{ name: string; branch: string; base: string | null; head?: string; headSha: string; dirty: boolean; files: FileChange[] } | null> {
   try {
     const branch = await git(['rev-parse', '--abbrev-ref', 'HEAD'], dir).catch(() => 'HEAD');
     const head = await git(['log', '-1', '--format=%h %s'], dir).catch(() => '');
-    let base: string | null = null;
-    try {
-      base = await git(['rev-parse', '--abbrev-ref', '@{u}'], dir);
-    } catch {
-      for (const c of ['origin/main', 'origin/master', 'main', 'master']) {
-        try { await git(['rev-parse', '--verify', c], dir); base = c; break; } catch { /* next */ }
-      }
-    }
+    const headSha = await git(['rev-parse', 'HEAD'], dir).catch(() => '');
+    const base = await reviewBase(dir);
     const files: FileChange[] = [];
     if (base) {
       try {
@@ -208,7 +215,7 @@ async function repoStatus(name: string, dir: string): Promise<{ name: string; br
         if (!seen.has(part)) { files.push({ path: part, status: eff === 'A' ? 'A' : eff === 'D' ? 'D' : 'M' }); seen.add(part); }
       }
     }
-    return { name, branch, base, head, files };
+    return { name, branch, base, head, headSha, dirty: Boolean(status.trim()), files };
   } catch {
     return null;
   }
@@ -220,14 +227,15 @@ async function repoDiff(roots: string[], repoName: string, file: string): Promis
   if (!dir) return { ok: false, status: 404, error: 'Not a git repository' };
   if (file.split('/').some((s) => s === '..') || file.startsWith('/')) return { ok: false, status: 400, error: 'Invalid path' };
   try {
+    const base = await reviewBase(dir) || 'HEAD';
     let binary = false;
     try {
-      const num = await git(['diff', 'HEAD', '--numstat', '--', file || '.'], dir);
+      const num = await git(['diff', base, '--numstat', '--', file || '.'], dir);
       if (num.startsWith('-\t-')) binary = true;
     } catch { /* ignore */ }
     if (binary) return { ok: true, data: { diff: '', binary: true, truncated: false } };
     let diff = '';
-    try { diff = await git(['diff', 'HEAD', '--', file || '.'], dir); } catch {
+    try { diff = await git(['diff', base, '--', file || '.'], dir); } catch {
       try { diff = await git(['diff', '--', file || '.'], dir); } catch { diff = ''; }
     }
     const truncated = Buffer.byteLength(diff, 'utf8') > MAX_DIFF_BYTES;

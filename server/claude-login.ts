@@ -75,7 +75,10 @@ export function extractSignInUrl(output: string): string | null {
 
 /** Long-lived subscription tokens look like sk-ant-oat01-…; read it from the CLI's final output. */
 export function extractToken(output: string): string | null {
-  const m = /sk-ant-oat\d+-[A-Za-z0-9_-]{20,}/.exec(stripAnsi(output));
+  // Windows ConPTY draws spaces and line breaks as cursor moves; keep them as separators,
+  // or the text printed after the token ("Store this token securely") is glued onto it.
+  const spaced = output.replace(/\x1b\[\d*C/g, ' ').replace(/\x1b\[[\d;]*[Hf]/g, '\n');
+  const m = /sk-ant-oat\d+-[A-Za-z0-9_-]{20,}/.exec(stripAnsi(spaced));
   return m ? m[0] : null;
 }
 
@@ -182,14 +185,15 @@ export async function startClaudeLogin(userId: string): Promise<ClaudeLoginState
     if (login.state.status === 'starting') {
       const url = extractSignInUrl(login.output);
       if (url) login.state = { status: 'awaiting_code', url };
-    } else if (login.state.status === 'finishing') {
+    } else if (login.state.status === 'finishing' || login.state.status === 'awaiting_code') {
+      // awaiting_code: the CLI's own tab sent the code to its localhost callback, so the CLI finished without a paste.
       const token = extractToken(login.output);
       if (token) { login.token = token; login.state = { status: 'complete' }; }
     }
     notify(login);
   });
   proc.onExit(() => {
-    if (login.state.status === 'finishing') {
+    if (login.state.status === 'finishing' || (login.state.status === 'awaiting_code' && extractToken(login.output))) {
       const token = extractToken(login.output);
       if (token) { login.token = token; login.state = { status: 'complete' }; }
       else login.state = { status: 'failed', error: 'Sign-in did not complete. The code may be wrong or expired — start again.' };
@@ -211,6 +215,8 @@ export async function startClaudeLogin(userId: string): Promise<ClaudeLoginState
 /** Types the pasted code into the CLI and returns the token it prints. The login is consumed. */
 export async function submitClaudeLoginCode(userId: string, rawCode: string): Promise<string> {
   const login = logins.get(userId);
+  // Already finished through the CLI's localhost callback: no code needed.
+  if (login?.state.status === 'complete' && login.token) { const token = login.token; cleanup(userId); return token; }
   if (!login || login.state.status !== 'awaiting_code') {
     throw new HttpError(409, 'No sign-in is waiting for a code. Start the sign-in again.');
   }

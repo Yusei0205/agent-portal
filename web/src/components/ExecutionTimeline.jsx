@@ -10,7 +10,7 @@ const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', min
 /** Recorded agent lifetimes, not a claim that the agent used compute throughout. */
 export function ExecutionTimeline({ root, agents = [], onSelect }) {
   const [now, setNow] = useState(Date.now);
-  const running = agents.some((agent) => live(agent.status));
+  const running = [root, ...agents].some((agent) => live(agent.status));
   useEffect(() => {
     if (!running) return;
     setNow(Date.now());

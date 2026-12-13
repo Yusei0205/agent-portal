@@ -33,11 +33,14 @@ import {
   _setFetchForTest,
   _setDrawioHashesForTest,
   _runInstallJobForTest,
+  getToolPacks,
+  clearPackCache,
 } from '../server/tool-packs.ts';
 import { setConfig } from '../server/config.ts';
 import type { Config } from '../server/config.ts';
 import { randomBytes } from 'node:crypto';
 import { DRAWIO_PIN, RENDERER_FILES } from '../server/drawio-pack.ts';
+import { resolveKiroCmd } from '../server/kiro-cmd.ts';
 
 // ── Mock helpers ──────────────────────────────────────────────────────────────
 
@@ -933,8 +936,38 @@ describe('installDrawio — download verification', () => {
 
 describe('Windows spawn — resolveSpawnArgs regression fix', () => {
   afterEach(() => {
+    clearPackCache();
     _setPlatformForTest(null);
     _setSpawnForTest(null);
+  });
+
+  it('detects native kiro-cli and uvx without requiring nonexistent .cmd shims', async () => {
+    _setPlatformForTest('win32');
+    clearPackCache();
+    const calls: SpawnCall[] = [];
+    const record = makeRecordingSpawn({ code: 0 }, calls);
+    _setSpawnForTest((cmd, args, opts) => {
+      // Only real native command names succeed; the old .cmd guesses fail.
+      if (args.includes('kiro-cli.cmd') || args.includes('uvx.cmd')) return makeQueuedSpawn([{ code: 1 }])(cmd, args, opts);
+      return record(cmd, args, opts);
+    });
+    _setFetchForTest(makeFetchMock({}));
+    const packs = await getToolPacks();
+    assert.equal(packs.find((p) => p.id === 'kiro')?.status, 'available');
+    assert.equal(packs.find((p) => p.id === 'uv')?.status, 'available');
+    assert.ok(calls.some((c) => c.cmd === resolveKiroCmd([]).cmd && c.args[0] === '--version'), 'detection must use the same native executable as sign-in and sessions');
+    assert.ok(calls.some((c) => c.args.includes('uvx')));
+  });
+
+  it('does not offer automatic Kiro CLI installation on Windows when it is missing', async () => {
+    _setPlatformForTest('win32');
+    clearPackCache();
+    _setSpawnForTest(makeRecordingSpawn({ code: 1 }, []));
+    _setFetchForTest(makeFetchMock({}));
+    const pack = (await getToolPacks()).find((p) => p.id === 'kiro');
+    assert.equal(pack?.status, 'not-available');
+    assert.equal(pack?.installable, false);
+    assert.match(pack?.detail ?? '', /desktop editor.*separate/);
   });
 
   it('uses powershell.exe (not powershell.cmd) on Windows for the uv install', async () => {

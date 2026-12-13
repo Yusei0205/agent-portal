@@ -1,5 +1,16 @@
 # Working in this repository
 
+## Completion requires evidence
+
+Read the **Completion requires proof** section in [AGENTS.md](AGENTS.md).
+Every change must be proven working with evidence before it is called complete.
+Implementation, successful builds and mocked tests alone do not establish that
+an integration works end to end. Verify the intended behavior in the actual
+environment and retain reproducible evidence tied to the tested code. Keep
+automated tests isolated from the network as required below; validate live
+integrations separately. Any missing or blocked proof means **incomplete /
+unverified** and must be disclosed, with the remaining verification steps.
+
 ## Every change must keep all tests passing
 
 - Each commit: `npm run qa` (typecheck, test map, tests of the affected modules).

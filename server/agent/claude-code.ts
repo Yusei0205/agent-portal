@@ -17,6 +17,7 @@
  *   - Run totals + cost written to p6_runs and budget_usage on completion.
  */
 
+import { isFixModeReview } from '../review-fix-mode.ts';
 import path from 'node:path';
 import fs from 'node:fs';
 import { now, generateId, HttpError } from '../util.ts';
@@ -147,7 +148,7 @@ async function runClaudeViaAgentCoreAdapter(
   const maxBudgetUsd = wfBudget ?? getSettings().agents.maxBudgetUsdPerRun;
 
   let prompt = run.goal;
-  if (run.kind === 'review') prompt = `${run.goal}
+  if (run.kind === 'review' && !isFixModeReview(run.goal)) prompt = `${run.goal}
 
 ${REVIEW_SYSTEM_APPEND}`;
   // Every AgentCore session starts fresh, so earlier turns are passed along as a recap.
@@ -442,7 +443,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
 
   // ── Build goal prompt ──────────────────────────────────────────────────────
   let prompt: string = run.goal;
-  if (run.kind === 'review') {
+  if (run.kind === 'review' && !isFixModeReview(run.goal)) {
     prompt = `${run.goal}\n\n${REVIEW_SYSTEM_APPEND}`;
   }
 
@@ -771,7 +772,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       // If we tried to resume and it failed, retry once without resume
       const reason = String((e as Error)?.message ?? e).slice(0, 200);
       const recap = await buildConversationRecap(run.workflowId, run.runId);
-      const basePrompt = run.kind === 'review' ? `${run.goal}\n\n${REVIEW_SYSTEM_APPEND}` : run.goal;
+      const basePrompt = run.kind === 'review' && !isFixModeReview(run.goal) ? `${run.goal}\n\n${REVIEW_SYSTEM_APPEND}` : run.goal;
       activePrompt = withSessionGuidance(recap ? recap + basePrompt : basePrompt, run.workflowId, true);
       emit('status', {
         text: `Started a new session with a recap of earlier turns (could not resume: ${reason})`,

@@ -9,7 +9,7 @@ it("every skill in this repo's .claude/skills registers and credits its source",
   const names = fs.readdirSync(DIR).filter((n) => fs.statSync(path.join(DIR, n)).isDirectory());
   assert.ok(names.length >= 10);
   for (const name of names) {
-    const text = fs.readFileSync(path.join(DIR, name, 'SKILL.md'), 'utf8');
+    const text = fs.readFileSync(path.join(DIR, name, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
     const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
     assert.match(front, new RegExp(`^name: ${name}$`, 'm'), `${name}: front matter name`);
     assert.match(front, /^description: \S/m, `${name}: description`);
