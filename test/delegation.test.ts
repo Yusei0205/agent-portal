@@ -544,6 +544,38 @@ describe('Deleting parent removes children recursively', () => {
   });
 });
 
+describe('Deleting a session that other records point at', () => {
+  let baseUrl: string;
+  let adminCookie: string;
+  let projectId: string;
+
+  before(async () => {
+    const ts = await createTestServer();
+    baseUrl = ts.baseUrl;
+    adminCookie = await setupAdmin(baseUrl, 'link-admin@example.com');
+    projectId = await createProject(baseUrl, adminCookie, 'Link project');
+  });
+
+  after(async () => cleanup());
+
+  it('deletes a review session and keeps its review', async () => {
+    const wid = generateId();
+    insert('p6_workflows', { id: wid, project_id: projectId, goal: 'Code review', status: 'done', engine: 'demo', trust_tools: 0, repo_ids: '[]', iteration_count: 0, max_iterations: 1, kind: 'review', created_by: null, created_at: now(), updated_at: now() });
+    const reviewId = generateId();
+    dbRun(
+      `INSERT INTO p10_reviews (id, project_id, base_ref, head_ref, status, post_mode, min_severity, created_at, jira_context, run_log, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, llm_requests, retry_count, tool_calls, files_reviewed, workflow_id)
+       VALUES (?,?,'main','feat','done','draft','medium',?,'{}','[]',0,0,0,0,0,0,0,0,?)`,
+      reviewId, projectId, now(), wid,
+    );
+    const r = await fetchJson(baseUrl, `/api/projects/${projectId}/workflows/${wid}`, { method: 'DELETE', cookie: adminCookie });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(one<Row>('SELECT id FROM p6_workflows WHERE id = ?', wid), undefined);
+    const review = one<Row>('SELECT id, workflow_id FROM p10_reviews WHERE id = ?', reviewId);
+    assert.ok(review, 'the review stays in Reviews');
+    assert.equal(review!.workflow_id, null);
+  });
+});
+
 // ── Child-result delivery ──────────────────────────────────────────────────────
 
 describe('Child-result events reach parent', () => {

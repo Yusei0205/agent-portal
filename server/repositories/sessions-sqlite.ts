@@ -163,6 +163,12 @@ function buildPatchSet(patch: Record<string, unknown>): {
 
 // ── Implementation ─────────────────────────────────────────────────────────────
 
+const SESSION_LINKS: Array<[string, string]> = [
+  ['p6_inbox', 'workflow_id'], ['p10_reviews', 'workflow_id'], ['p10_loop_runs', 'last_workflow_id'],
+  ['generated_docs', 'workflow_id'], ['generated_doc_versions', 'workflow_id'], ['presentations', 'workflow_id'],
+  ['budget_usage', 'workflow_id'],
+];
+
 export class SqliteSessionsRepository implements SessionsRepository {
   // ── Workflows ───────────────────────────────────────────────────────────────
 
@@ -337,6 +343,9 @@ export class SqliteSessionsRepository implements SessionsRepository {
     // bookkeeping symmetrically with the DynamoDB implementation.
     const wf = one<Row>('SELECT parent_id FROM p6_workflows WHERE id = ?', id);
     const parentId = wf?.parent_id != null ? String(wf.parent_id) : null;
+    // These tables point at a session without owning it (a review, a generated document, spend history): keep their rows,
+    // drop the link. Otherwise the foreign key refuses the delete ("Something went wrong on the server").
+    for (const [table, column] of SESSION_LINKS) dbRun(`UPDATE ${table} SET ${column} = NULL WHERE ${column} = ?`, id);
     dbRun('DELETE FROM p6_workflows WHERE id = ?', id);
     // In SQLite mode child_count is computed via a COUNT(*) subquery and this is
     // a no-op. Kept here so the bookkeeping contract is symmetric across backends.
