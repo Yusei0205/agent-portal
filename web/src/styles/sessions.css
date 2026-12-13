@@ -1423,3 +1423,10 @@
 .ide-upload-bar { display: block; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
 .ide-upload-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.2s ease; }
 .ide-upload-note { margin: 2px 8px 4px; font-size: 0.76rem; }
+
+.message-files { display:grid; gap:6px; padding:0; margin:8px 0 0; list-style:none; white-space:normal; min-width:0; }
+.message-files li > :is(a,div) { display:flex; gap:10px; align-items:center; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); text-decoration:none; }
+.message-files a:hover { border-color:var(--accent); }
+.message-files img { width:48px; height:48px; object-fit:cover; border-radius:5px; }
+.message-files span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.message-files small { display:block; color:var(--ink-2); margin-top:3px; }

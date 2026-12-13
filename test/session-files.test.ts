@@ -184,6 +184,9 @@ describe('Session IDE Files API', () => {
     const file = data.file as Record<string, unknown>;
     assert.ok(file.name, 'file.name present');
     assert.equal(file.scope, 'uploads');
+    const history = await fetchJson(baseUrl, `/api/projects/${projectId}/workflows/${workflowId}/transcript`, {cookie:adminCookie});
+    const receipt = (history.body as {events:{kind:string; attachments:unknown}[]}).events.find(e=>e.kind==='session-upload');
+    assert.deepEqual(receipt?.attachments,[{name:'test-spec.txt',size:Buffer.byteLength('This is a test upload')}]);
   });
 
   it('POST /ide/upload?dir= keeps a folder\'s structure, and refuses a path that leaves the uploads folder', async () => {

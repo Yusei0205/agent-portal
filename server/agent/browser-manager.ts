@@ -67,12 +67,18 @@ const VIEWER_IDLE_MS = 10 * 60_000;  // shut down after 10 min with no viewers +
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// Fetch rejects these non-privileged ports even when the OS allocates them on loopback.
+const blockedPorts = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+export function isFetchBlockedPort(port: number): boolean {
+  return blockedPorts.has(port);
+}
+
 function allocFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.listen(0, '127.0.0.1', () => {
       const port = (server.address() as net.AddressInfo).port;
-      server.close(() => resolve(port));
+      server.close(() => resolve(isFetchBlockedPort(port) ? allocFreePort() : port));
     });
     server.on('error', reject);
   });

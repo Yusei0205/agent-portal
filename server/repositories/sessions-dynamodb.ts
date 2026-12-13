@@ -1716,6 +1716,7 @@ export class DynamoDbSessionsRepository implements SessionsRepository {
       created_at: getString(item, 'created_at') ?? '',
       kind: getString(item, 'kind') ?? '',
       body: getString(item, 'body') ?? '',
+      data: getString(item, 'data') ?? null,
       run_id: null,
     }));
 

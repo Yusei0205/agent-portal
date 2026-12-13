@@ -69,7 +69,7 @@ Paths below are relative to `web/src/` unless explicitly prefixed.
 | `workspaces`, lesson 2 | `pages/Workspaces.jsx`, `pages/sessions/NewSessionDialog.jsx`, `server/workspaces.ts`, `server/repositories/workspaces*.ts`, `pages/hub/ProjectHub.jsx`, `pages/ProjectAws.jsx` |
 | `code-map`, lesson 2 | `pages/CodeMap.jsx` |
 | `knowledge`, `vault`, lesson 3 | `pages/Knowledge.jsx`, `pages/Vault.jsx`; document generation also uses Create |
-| `sessions`, lesson 4/5 | `pages/sessions/NewSessionDialog.jsx` for engine availability; `lib/session-status.js`, `pages/sessions/SessionList.jsx`, `pages/sessions/SessionLive.jsx`, `pages/sessions/IdeWorkspace.jsx` for status and live activity |
+| `sessions`, lesson 4/5 | `pages/sessions/NewSessionDialog.jsx` for engine availability; `lib/session-status.js`, `pages/sessions/SessionList.jsx`, `pages/sessions/SessionLive.jsx`, `pages/sessions/IdeWorkspace.jsx` for status and live activity. Upload receipts use `components/AttachmentPicker.jsx`, `pages/sessions/IdeExplorer.jsx`, `server/session-attachments.ts`, `server/session-files.ts` and the workflow transcript in `server/workflows/crud.ts` |
 | Autonomous delivery, lesson 4/6 | `pages/sessions/IdeWorkspace.jsx` mounts `pages/sessions/SessionDelivery.jsx` above the editor. Settings also live in `pages/sessions/IdeSessionPanel.jsx`. See `server/session-delivery.ts`, `server/session-delivery-settings.ts`, `server/session-pr.ts`, `server/pull-requests.ts`, `server/review.ts`, `server/workflows/crud.ts` |
 | `inbox`, lesson 4/10 | `pages/Inbox.jsx` |
 | `delegation`, lesson 5/7 | session menus, `pages/LoopSpecs.jsx`; locate related server routes only for changed trigger/limit behavior |
@@ -79,7 +79,7 @@ Paths below are relative to `web/src/` unless explicitly prefixed.
 | `pipelines`, lesson 6 | `pages/hub/ProjectHub.jsx`, `pages/hub/Pipelines.jsx`, `server/pipelines/` |
 | `project-journey`, lesson 6 | `pages/Dashboard.jsx`, `components/ProjectJourney.jsx` (recent PR links across projects, commit checks and verification evidence) |
 | `automations`, lesson 7 | `pages/Automations.jsx`, `server/automations/` |
-| `create`, lesson 8 | `pages/Create.jsx`; document/diagram/deck page imports identify the exact editor |
+| `create`, lesson 8 | `pages/Create.jsx`, `pages/VideoStudio.jsx`, `lib/video-render.js`, `server/video.ts`, `server/video-motion.ts`; document/diagram/deck page imports identify the exact editor |
 | `blueprints`, lesson 8 | `pages/Blueprints.jsx`, `components/BlueprintViewer.jsx`, `server/blueprint-spec.ts` |
 | `cost-reviews`, lesson 8 | `pages/CostReviews.jsx`, `components/CostReviewPanel.jsx`, `components/CostReviewViewer.jsx`, `components/costReviewSteps.js`, `server/cost-review-spec.ts` |
 | `tickets`, `mail`, lesson 9 | `pages/Tickets.jsx`, `pages/Mail.jsx` |

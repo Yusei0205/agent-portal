@@ -1,3 +1,4 @@
+import { VideoStudio } from './VideoStudio.jsx';
 import { Diagrams } from './Diagrams.jsx';
 import { GeneratedDocs } from './GeneratedDocs.jsx';
 import { Presentations } from './Presentations.jsx';
@@ -11,6 +12,7 @@ const TABS = [
   { id: 'diagrams',  label: 'Diagrams' },
   { id: 'documents', label: 'Documents' },
   { id: 'decks',     label: 'Decks' },
+  { id: 'video', label: 'Video' },
   { id: 'blueprints', label: 'Blueprints' },
   { id: 'cost-reviews', label: 'Cost review' },
 ];
@@ -25,7 +27,7 @@ export function Create({ projectId }) {
 
   return (
     <div className="page create-hub">
-      <PageHeader title="Create" description="Generate architecture diagrams, Word documents, slide decks, blueprints and cost reviews from your repositories and knowledge." />
+      <PageHeader title="Create" description="Generate architecture diagrams, Word documents, slide decks, videos, blueprints and cost reviews from your repositories and knowledge." />
       <CreateActivity projectId={projectId} />
       <div className="tab-bar" role="tablist" aria-label="Create">
         {TABS.map((tab) => (
@@ -53,6 +55,8 @@ export function Create({ projectId }) {
           <Diagrams projectId={projectId} />
         ) : activeTab === 'documents' ? (
           <GeneratedDocs projectId={projectId} />
+        ) : activeTab === 'video' ? (
+          <VideoStudio key={projectId} projectId={projectId} />
         ) : activeTab === 'blueprints' ? (
           <Blueprints projectId={projectId} />
         ) : activeTab === 'cost-reviews' ? (

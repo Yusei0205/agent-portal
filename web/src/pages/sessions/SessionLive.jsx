@@ -3,6 +3,7 @@ import { approvalStates } from '../../lib/approvalState.js';
 import { useRunStream } from '../../lib/useRunStream.js';
 import { api } from '../../lib/api.js';
 import { formatCost, formatCredits } from '../../lib/util.js';
+import { formatBytes } from '../../lib/outputFileUtils.js';
 import { Icon } from '../../components/Icon.jsx';
 import { sanitizeMarkdown } from '../../lib/sanitize.js';
 import { mergeConsecutiveAssistantText, collectThoughtParagraphs, mergeEventLists, placeRunNotes } from '../../lib/mergeEvents.js';
@@ -415,6 +416,24 @@ function ThinkingIndicator({ startTime, thoughts, agentName, label = 'Thinking�
 
 // ── Pending message bubble ────────────────────────────────────────────────────
 
+function MessageFiles({ files, base, status = 'Uploaded' }) {
+  if (!files?.length) return null;
+  return <ul className="message-files" aria-label="Attachments">
+    {files.map(({ name, size }, index) => {
+      const url = base && base + '/' + index;
+      const image = url && /\.(png|jpe?g|gif|webp)$/i.test(name);
+      const info = <>
+        {image ? <img src={url} alt="" loading="lazy" onError={e => { e.currentTarget.hidden = true; }} /> : <Icon name="file" size={20} />}
+        <span><strong dir="auto">{name}</strong><small>{formatBytes(size)} · {status}</small></span>
+        {url && <Icon name="download" size={15} />}
+      </>;
+      return <li key={index}>{url
+        ? <a href={url} download={name} title={'Download ' + name}>{info}</a>
+        : <div>{info}</div>}</li>;
+    })}
+  </ul>;
+}
+
 function PendingMessageBubble({ msg, onRetry }) {
   const { text, status, error } = msg;
   return (
@@ -423,6 +442,7 @@ function PendingMessageBubble({ msg, onRetry }) {
         <span className="live-message-label live-message-label--user" aria-hidden="true">You</span>
         <div className={`live-user-bubble${status === 'sending' ? ' live-user-bubble--sending' : ''}`}>
           {text}
+          <MessageFiles files={msg.attachments} status={status === 'error' ? 'Message not sent' : status === 'sending' ? 'Sending…' : 'Uploaded'} />
         </div>
         {status === 'sending' && (
           <span className="live-pending-label" aria-live="polite">Sending…</span>
@@ -850,6 +870,14 @@ function RunEvent({ event, workflowId, projectId, runId, onResolved, agentName =
   if (event._plan) return <PlanCard plan={event._plan} defaultOpen={event.id != null && event.id === planOpenId} />;
 
   // ── Human message ────────────────────────────────────────────────────────
+  if (type === 'session-upload') return (
+    <div className="live-event live-human-message">
+      <div className="live-user-message-wrap">
+        <span className="live-message-label">Session files</span>
+        <MessageFiles files={event.attachments} />
+      </div>
+    </div>
+  );
   if (type === 'human') {
     const text = typeof payload === 'string'
       ? payload
@@ -859,7 +887,9 @@ function RunEvent({ event, workflowId, projectId, runId, onResolved, agentName =
       <div className="live-event live-human-message" role="log" aria-label="Your message">
         <div className="live-user-message-wrap">
           <span className="live-message-label live-message-label--user" aria-hidden="true">You</span>
-          <div className="live-user-bubble">{text}</div>
+          <div className="live-user-bubble">{text}
+            <MessageFiles files={event.attachments} base={`/api/projects/${projectId}/workflows/${workflowId}/chat-files/${event.id}`} />
+          </div>
         </div>
       </div>
     );
@@ -1381,11 +1411,16 @@ export function SessionLive({
     );
     if (!active.length) return;
 
-    const textOf = (ev) => ev.payload?.text || ev.payload?.body || ev.payload?.message || '';
+    const matchesMessage = (msg, ev) => {
+      if (msg.text !== (ev.payload?.text || ev.payload?.body || ev.payload?.message || '')) return false;
+      const files = msg.attachments || [];
+      return files.length === (ev.attachments?.length || 0) &&
+        files.every((file, i) => file.name === ev.attachments[i].name && file.size === ev.attachments[i].size);
+    };
 
     for (const ev of events) {
       if (ev.type !== 'human') continue;
-      const match = active.find((m) => m.text === textOf(ev) && !matchedPendingRef.current.has(m.clientId));
+      const match = active.find((m) => matchesMessage(m, ev) && !matchedPendingRef.current.has(m.clientId));
       if (match) {
         matchedPendingRef.current.add(match.clientId);
         onRemovePending(match.clientId);
@@ -1399,7 +1434,7 @@ export function SessionLive({
       if (usedConfirmationsRef.current.has(key)) continue;
       const savedAt = new Date(ev.created_at || 0).getTime();
       const match = active.find(
-        (m) => m.text === textOf(ev)
+        (m) => matchesMessage(m, ev)
           && !matchedPendingRef.current.has(m.clientId)
           && savedAt >= (m.sentAt ?? 0) - 120_000,
       );
@@ -1460,7 +1495,7 @@ export function SessionLive({
         if (cancelled) return;
         const saved = (data.events ?? [])
           .map(normaliseTranscriptEvent)
-          .filter((e) => e.src === 'w' && (e.type === 'command-result' || e.type === 'human' || e.type === 'engine-switch'));
+          .filter((e) => e.src === 'w' && (e.type === 'command-result' || e.type === 'human' || e.type === 'session-upload' || e.type === 'engine-switch'));
         setEarlierEvents((prev) => mergeEventLists(prev, saved.reverse()));
       } catch { /* non-critical */ }
     })();

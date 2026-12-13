@@ -339,7 +339,7 @@ function TreeNode({
 
 // ── Scope root section ────────────────────────────────────────────────────────
 
-function ScopeSection({ root, workflowId, onFileOpen, globalRefreshCount }) {
+function ScopeSection({ root, workflowId, onFileOpen, globalRefreshCount, onUploaded }) {
   const [entries, setEntries]     = useState(null);
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState(null);
@@ -435,6 +435,7 @@ function ScopeSection({ root, workflowId, onFileOpen, globalRefreshCount }) {
     setProgress(null);
     if (errors.length) setUploadError(errors.length === 1 ? errors[0] : `${errors.length} files failed. First: ${errors[0]}`);
     const sent = plan.items.length - errors.length;
+    if (sent) onUploaded?.();
     setUploadNote([plan.items.length > 1 ? `Uploaded ${sent} of ${plan.items.length} files.` : '', note].filter(Boolean).join(' '));
     load();
   };
@@ -693,7 +694,7 @@ function ScopeSection({ root, workflowId, onFileOpen, globalRefreshCount }) {
  *   onFileOpen: (file: { scope: string, path: string, name: string, ext: string }) => void,
  * }} props
  */
-export function IdeExplorer({ workflowId, onFileOpen }) {
+export function IdeExplorer({ workflowId, onFileOpen, onUploaded }) {
   const [roots, setRoots] = useState(null);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -752,6 +753,7 @@ export function IdeExplorer({ workflowId, onFileOpen }) {
           root={root}
           workflowId={workflowId}
           onFileOpen={onFileOpen}
+          onUploaded={onUploaded}
           globalRefreshCount={refreshCount}
         />
       ))}

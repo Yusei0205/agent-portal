@@ -587,8 +587,9 @@ describe('Child-result events reach parent', () => {
       });
     }
 
-    // Put parent in paused state as if it's waiting
-    dbRun("UPDATE p6_workflows SET status = 'paused', stop_reason = '' WHERE id = ?", parentWfId);
+    // A paused parent with budget auto-resumes after the first child and may
+    // consume its event before we inspect the queue. Hold it at the iteration limit.
+    dbRun("UPDATE p6_workflows SET status = 'paused', stop_reason = '', max_iterations = 1, iteration_count = 1 WHERE id = ?", parentWfId);
   });
 
   after(async () => cleanup());

@@ -15,7 +15,8 @@
  *   POST   /api/projects/:id/workflows/:wid/message         — send follow-up message
  */
 
-import { saveChatAttachments, saveUploadsToVault } from '../session-attachments.ts';
+import { createReadStream } from 'node:fs';
+import { messageFiles, readChatFile, saveChatAttachments, saveUploadsToVault } from '../session-attachments.ts';
 import { router, sendJson } from '../http.ts';
 import type { PortalRequest, PortalResponse } from '../http.ts';
 import { one, all, getDb } from '../db.ts';
@@ -234,6 +235,7 @@ async function requireProjectMember(
 // ── Transcript helpers ─────────────────────────────────────────────────────────
 
 type TxRow = {
+  data?: string | null;
   src: string; id: number; created_at: string; kind: string;
   body: string; run_id: string | null;
 };
@@ -1425,6 +1427,24 @@ ${answer}`,
   //   Cursor format (internal, opaque to clients):
   //     base64url( JSON({ ts: string, src: 'r'|'w', id: number }) )
   //   Sort order within a page: created_at DESC, src ASC ('r' before 'w'), id DESC
+  router.get('/api/projects/:id/workflows/:wid/chat-files/:eventId/:index', async (req, res) => {
+    const { id, wid, eventId, index } = req.params;
+    if (!await requireProjectMember(req,res,id)) return;
+    const workflow = await getSessionsRepository().getWorkflowByProjectId(id,wid);
+    const file = workflow && await readChatFile(id,wid,eventId,index);
+    if (!file) return sendJson(res,404,{error:'Attachment unavailable'});
+    const disposition = file.image ? 'inline' : 'attachment';
+    res.writeHead(200, {
+      'Content-Type': file.image || 'application/octet-stream',
+      'Content-Disposition': disposition + "; filename*=UTF-8''" + encodeURIComponent(file.name).replace(/'/g,'%27'),
+      'Content-Length': file.size,
+      'X-Content-Type-Options':'nosniff',
+      'Cache-Control':'private, no-store',
+      'Content-Security-Policy':"sandbox; default-src 'none'",
+    });
+    createReadStream(file.source).on('error', () => res.destroy()).pipe(res);
+  });
+
   router.get('/api/projects/:id/workflows/:wid/transcript', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
     const project = await requireProjectMember(req, res, req.params.id);
     if (!project) return;
@@ -1464,6 +1484,8 @@ ${answer}`,
       id: e.id,
       kind: e.kind,
       payload: e.src === 'r' ? safeJson(e.body, {}) : e.body,
+      ...(e.src === 'w' && (e.kind === 'human' || e.kind === 'session-upload') && e.data?.includes('"attachments"')
+        ? { attachments: messageFiles(e.data).map(({ name, size }) => ({ name, size })) } : {}),
       run_id: e.run_id ?? null,
       created_at: e.created_at,
     }));

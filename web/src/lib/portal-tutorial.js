@@ -21,6 +21,7 @@ export const TUTORIAL_LESSONS = [
     { label: 'Autonomous delivery', text: 'Tick “AI may review, fix, verify and merge” to let the agent deliver the task.', result: 'Tool calls are allowed. The portal opens a PR; a fresh reviewer fixes what it finds; it merges only with recorded proof of passing CI on the reviewed commit.', example: 'Task → PR → Review → Checks → Merge' },
   ] },
   { id: 'inspect', title: 'Follow the work', icon: 'activity', screen: 'Session workspace', page: { tab: 'sessions', project: true }, topics: ['sessions', 'delegation'], steps: [
+    { label: 'Attachments', text: 'Use the paperclip or drop a file onto the conversation. Wait for Attached, then send.', result: 'The message keeps the filename, size and a download link. Images have previews.', example: 'Attached → Send → Uploaded' },
     { label: 'Conversation', text: 'Read the latest result and send a short correction when needed.', result: 'Stopped sessions keep their history and show no live timer. Send a message to continue.', example: 'Please check the empty email case too.' },
     { label: 'Source Control', text: 'Open Source Control and inspect the changed lines.', result: 'Review the actual diff before accepting the result.', example: '+ reject invalid email' },
     { label: 'Browser & agents', text: 'Watch browser work or inspect delegated activity.', result: 'Ask for test results and evidence before calling the task finished.', example: 'Browser · Agents Activity' },
@@ -37,8 +38,9 @@ export const TUTORIAL_LESSONS = [
     { label: 'Run', text: 'Enter a request in Runs and start the published workflow.', result: 'Follow its steps and answer approvals. Use Loop specs for schedules and webhooks.', example: 'Request: ABC-123 → Run' },
   ] },
   { id: 'create', title: 'Create something useful', icon: 'sparkles', screen: 'Create', page: { tab: 'create', project: true }, topics: ['create', 'blueprints', 'cost-reviews'], steps: [
-    { label: 'Choose output', text: 'Choose a diagram, document, deck, blueprint or cost review.', result: 'Blueprints explain or design a system. Cost reviews estimate AWS costs.', example: 'Diagrams · Documents · Blueprints' },
+    { label: 'Choose output', text: 'Choose a diagram, document, deck, video, blueprint or cost review.', result: 'Blueprints explain or design a system. Cost reviews estimate AWS costs.', example: 'Diagrams · Documents · Blueprints' },
     { label: 'Add sources', text: 'Choose repositories and documents. Describe the audience and purpose.', result: 'For cost reviews, include workload and region; inspect assumptions in the result.', example: 'Repository + Requirements + Brief' },
+    { label: 'Video', text: 'Open Video → Motion graphics. Add titles and an image, then render.', result: 'Preview the silent video and download it. AI footage sends a prompt to Gemini after billing confirmation.', example: 'Scenes → Render video → Download' },
     { label: 'Review & download', text: 'Inspect the output, correct it if needed, then download or share it.', result: 'For screenshot user guides, use the User guide type with the cloud browser enabled.', example: 'Inspect → Refine → Download' },
   ] },
   { id: 'services', title: 'Use external services', icon: 'ticket', screen: 'Connected services', page: { tab: 'connect', sub: 'tools' }, topics: ['tickets', 'mail', 'connections', 'api-access'], steps: [

@@ -41,6 +41,16 @@ describe('chat attachment delivery', () => {
     // Source cleanup must not remove a file already attached to a saved message.
     const deleted = await fetchJson(baseUrl, '/api/projects/' + projectId + '/ai-attachments/' + id, { method: 'DELETE', cookie });
     assert.equal(deleted.status, 200);
+    const root = '/api/projects/' + projectId + '/workflows/' + workflowId;
+    const history = await fetchJson(baseUrl, root + '/transcript', { cookie });
+    const saved = (history.body as { events: { id: number; kind: string; attachments: unknown }[] }).events.find(e => e.kind === 'human')!;
+    assert.deepEqual(saved.attachments, [{ name:'requirements.txt', size:Buffer.byteLength('Requirements for the agent') }]);
+    const fileUrl = baseUrl + root + '/chat-files/' + saved.id + '/0';
+    const download = await fetch(fileUrl, { headers:{ Cookie:cookie } });
+    assert.equal(download.status,200);
+    assert.equal(await download.text(),'Requirements for the agent');
+    assert.equal((await fetch(fileUrl)).status,401);
+    assert.equal((await fetch(fileUrl + '9', {headers:{Cookie:cookie}})).status,404);
     const dir = path.join(config.dataDir, 'chat-staging-test');
     await fs.mkdir(dir, { recursive: true });
     const staged = await stageChatAttachments(projectId, workflowId, [event], dir);

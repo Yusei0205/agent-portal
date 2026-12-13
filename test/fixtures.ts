@@ -11,6 +11,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openDb, closeDb, isDbOpen } from '../server/db.ts';
 import { setConfig } from '../server/config.ts';
 import type { Config } from '../server/config.ts';
+import { isFetchBlockedPort } from '../server/agent/browser-manager.ts';
 import { startServer } from '../server/index.ts';
 import { projectDirsReady } from '../server/projects.ts';
 import type http from 'node:http';
@@ -83,10 +84,16 @@ export async function createTestServer(): Promise<TestServer> {
 
   // Start server passing the config directly to skip loadConfig
   const server = await startServer({ port: 0, host: '127.0.0.1', config: cfg });
-  activeServers.push(server);
 
   const addr = server.address() as { port: number };
   const port = addr.port;
+  // Some Windows hosts allocate ephemeral ports inside Fetch's blocked range.
+  // Restart the isolated server before any request, since close also releases its database.
+  if (isFetchBlockedPort(port)) {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    return createTestServer();
+  }
+  activeServers.push(server);
   const baseUrl = `http://127.0.0.1:${port}`;
 
   return { server, baseUrl, port };

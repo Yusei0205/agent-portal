@@ -18,6 +18,7 @@ import { refreshSnapshotIfStale } from '../repositories/settings.ts';
 import { sessionAutoMerge } from '../session-delivery-settings.ts';
 import { preparePinnedReviewWorkspace } from './review-workspace.ts';
 import { portalDataLocalSpec } from '../portal-data-mcp.ts';
+import { VIDEO_GUIDANCE, renderSessionVideo } from '../video-motion.ts';
 import { portalToolsBriefing } from './portal-tools-guidance.ts';
 import { stageChatAttachments, stagePriorAttachments } from '../session-attachments.ts';
 import { getReviewsRepository } from '../repositories/reviews.ts';
@@ -714,6 +715,8 @@ ${portalToolsBriefing({
       awsAccount: Boolean(agentRun.runnerAwsEnv && Object.keys(agentRun.runnerAwsEnv).length),
     })}`;
 
+    if (!onAgentCore) agentRun.goal += `\n${VIDEO_GUIDANCE}`;
+
     // A run can start on another instance than the request that saved the session's settings (terse replies, ponytail, plan mode):
     // reload them first, or the first turn misses them.
     await refreshSnapshotIfStale().catch(() => {});
@@ -754,6 +757,11 @@ ${portalToolsBriefing({
       } else {
         // Unknown engine: fail with a clear error (requirement D-12 — no silent fallback)
         throw new Error(`Unknown engine "${agentRun.engine}". Set the workflow engine to claude-code, kiro, codex, cursor, or demo.`);
+      }
+      if (!onAgentCore && !ctrl.signal.aborted) {
+        const video = await renderSessionVideo(workDir, outputBaseline, ctrl.signal, () =>
+          runContext.emit('status', {text: 'Rendering video from the storyboard…'}));
+        if (video) runContext.emit('status', {text: 'Rendered ' + video});
       }
       if (!onAgentCore && agentRun.runnerChecks?.length) {
         const check = await runCheckSteps(agentRun.runnerChecks, workDir, ctrl.signal);

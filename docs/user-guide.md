@@ -118,7 +118,7 @@ Detailed Help topics: **Workflows** (`#/help/automations`), **Delegated sessions
 
 ### 8. Create explanations, documents and cost reviews
 
-1. Open **Create** and choose **Diagrams**, **Documents**, **Decks**, **Blueprints** or **Cost review** for the output you need.
+1. Open **Create** and choose **Diagrams**, **Documents**, **Decks**, **Video**, **Blueprints** or **Cost review** for the output you need.
 2. Select the repositories and Knowledge documents to read, describe the audience and purpose, and choose a usable sign-in and model. Check the generated result before sharing it.
 3. For a **Blueprint**, choose whether to explain an existing system or design a change. Read its summary, component map, flows, decisions and tasks.
 4. For a **Cost review**, supply workload and region, examine the assumptions and recommendations, then correct and re-run when the inputs are wrong. Optional AWS inspection needs a supported cloud sign-in and the project account.
@@ -287,6 +287,9 @@ Click any file in the Explorer to open it in the editor. Save with **Ctrl+S**.
 If you try to save a file that another user or the agent has changed since you opened it, you will see a stale-file conflict notice. You must reload the file before saving.
 
 **Agent conversation panel**
+
+Use **Attach file** or drop files onto the conversation. Wait for **Attached** before sending. Sent files stay with their message after a reload. Look for **Uploaded**, the filename, size and an image thumbnail where available. Click the card to download the file. Files uploaded in Explorer appear as separate **Session files** receipts. An upload confirms storage only. A queued message reaches the agent when its current turn ends.
+
 Shows the live output stream: agent text, tool calls (expandable), tool results, and completion events. A running cost pill appears in the corner when cost data is available.
 
 Scroll up to read earlier output. If there are more turns than the initial page, a **↑ Load earlier turns** button appears at the top.
@@ -921,15 +924,24 @@ The page lists all available MCP tools grouped by the scope required to call the
 
 ### Create
 
-**Create** (under a project) generates diagrams, documents, slide decks and blueprints.
+**Create** (under a project) generates diagrams, documents, slide decks, videos and blueprints.
 
 | Tab | Description |
 |-----|-------------|
 | **Diagrams** | Generate and edit Mermaid and other diagrams. |
 | **Documents** | Generate written documents using AI. |
 | **Decks** | Generate presentation slide decks. |
+| **Video** | Render animated titles or generate AI footage. |
 | **Blueprints** | Have an agent explain a system, or design one, with diagrams, flows, before/after and tasks. |
 | **Cost review** | Have an agent price a solution's AWS architecture and find savings and improvements. |
+
+#### Video
+
+1. Open **Create → Video → Motion graphics**. Choose landscape or portrait, a palette and a scene length. Use up to six short titles and optional JPEG, PNG or WebP backgrounds.
+2. Click **Render video** and keep the tab visible. Preview the silent HD clip and download the MP4 or WebM before editing or leaving.
+3. For generated footage, choose **AI footage**. Project owners and portal admins can enter a shot description and confirm one billable request to Google. The server needs `PORTAL_VIDEO_GEMINI_KEY` with access to Gemini Omni 1.2 Flash. Restart after configuring it. Only the prompt and video settings go to Google. Check billing before retrying a failed request.
+
+In a local session, ask for a short motion graphic. The agent can write `video.storyboard.json` in its run folder. The portal renders it using Chrome or Chromium and saves the result in **Outputs**. Set `DOC_BROWSER` to the browser executable if detection fails. Use fewer scenes if the output exceeds 25 MB. Cloud AgentCore runs do not use this local renderer.
 
 #### Blueprints
 

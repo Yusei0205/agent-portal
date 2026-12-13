@@ -268,15 +268,8 @@ function computePartHash(modId, mod, shared, part) {
   const files = [];
 
   for (const pattern of (mod.sources ?? [])) {
-    const expanded = expandGlob(pattern);
-    if (part === 'backend') {
-      for (const f of expanded) {
-        const rel = path.relative(ROOT, f).replace(/\\/g, '/');
-        if (!rel.startsWith('web/')) files.push(f);
-      }
-    } else {
-      files.push(...expanded);
-    }
+    // Node tests also run UI components and browser-facing helpers.
+    files.push(...expandGlob(pattern));
   }
 
   if (part === 'backend') {
@@ -294,7 +287,10 @@ function computePartHash(modId, mod, shared, part) {
       (Array.isArray(affects) && affects.includes(modId));
     if (!included) continue;
 
-    if (entryPart && entryPart !== 'both' && entryPart !== part) continue;
+    if (entryPart && entryPart !== 'both' && entryPart !== part) {
+      // A shared UI dependency may also be exercised by a Node test.
+      if (part !== 'backend' || !sources.some(s => s.startsWith('web/'))) continue;
+    }
 
     for (const pattern of sources) {
       files.push(...expandGlob(pattern));

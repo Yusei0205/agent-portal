@@ -319,13 +319,14 @@ export function ComposerBar({
       if (draft) { sessionStorage.removeItem(key); setMessage((m) => m || draft); }
     } catch { /* storage unavailable: no draft */ }
   }, [workflow?.id]);
+  const attachmentDetails = useRef([]);
   const [attachmentIds, setAttachmentIds] = useState([]);
   // 50 MB each on the cloud portal (files go straight to storage), 2 MB each on a local install; the portal says which.
   const attachLimits = useAttachmentLimits(workflow?.engine ?? '');
   const [attachmentsBusy, setAttachmentsBusy] = useState(false);
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentInputRef = useRef(null);
-  const attachmentsChanged = useCallback((ids, uploading) => { setAttachmentIds(ids); setAttachmentsBusy(uploading); }, []);
+  const attachmentsChanged = useCallback((ids, uploading, files) => { attachmentDetails.current = files; setAttachmentIds(ids); setAttachmentsBusy(uploading); }, []);
   const [commands, setCommands] = useState(null);
   const [searching, setSearching] = useState(false); // Ctrl+R history search
   const [mentionOff, setMentionOff] = useState(null); // start of an @mention whose list was closed with Esc
@@ -711,7 +712,7 @@ export function ComposerBar({
     }
 
     // Optimistic: show bubble immediately + clear composer (commands show their answer instead)
-    if (!isSlash && onOptimisticSend) onOptimisticSend(clientId, text, sentAttachments);
+    if (!isSlash && onOptimisticSend) onOptimisticSend(clientId, text, sentAttachments, attachmentDetails.current);
     setMessage('');
     // Reset textarea to one line after send
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
@@ -1382,10 +1383,10 @@ export function IdeWorkspace({ id, project }) {
   }, [id, loadOutputFiles]);
 
   // Optimistic-send handlers
-  const handleOptimisticSend = useCallback((clientId, text, attachmentIds = []) => {
+  const handleOptimisticSend = useCallback((clientId, text, attachmentIds = [], attachments = []) => {
     setPendingMessages((prev) => [
       ...prev,
-      { clientId, text, attachmentIds, status: 'sending', sentAt: Date.now() },
+      { clientId, text, attachmentIds, attachments, status: 'sending', sentAt: Date.now() },
     ]);
   }, []);
 
@@ -1692,6 +1693,7 @@ export function IdeWorkspace({ id, project }) {
 
             {sidebarPanel === 'explorer' && workflow && (
               <IdeExplorer
+                onUploaded={() => setCommandTick(k => k + 1)}
                 workflowId={id}
                 onFileOpen={(file) => {
                   setOpenFile({ ...file, key: `${file.scope}:${file.path}` });

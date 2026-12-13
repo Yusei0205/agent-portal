@@ -24,6 +24,7 @@ import { createTestDb } from './fixtures.ts';
 import { now, generateId } from '../server/util.ts';
 import { getDb } from '../server/db.ts';
 import {
+  isFetchBlockedPort,
   launchSessionBrowser,
   getSessionBrowserState,
   setControlEnabled,
@@ -695,6 +696,8 @@ describe('browser-live — frame forwarding with real Chromium', () => {
     await new Promise((r) => setTimeout(r, 500));
 
     // Fetch targets
+    assert.equal(isFetchBlockedPort(6000), true);
+    assert.equal(isFetchBlockedPort(Number(new URL(cdpEndpoint).port)), false);
     const targetsRes = await fetch(`${cdpEndpoint}/json`);
     const targets = (await targetsRes.json()) as Array<{ type: string; webSocketDebuggerUrl: string; url: string }>;
     const page = targets.find((t) => t.type === 'page');
