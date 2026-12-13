@@ -42,6 +42,7 @@ import { registerDocTypeRoutes } from './doc-types.ts';
 import { registerGuideAccountRoutes } from './guide-accounts.ts';
 import { registerCodeMapRoutes } from './code-map.ts';
 import { registerCodeGraphRoutes } from './code-graph.ts';
+import { registerVideoRoutes } from './video.ts';
 import { registerPresentationRoutes } from './presentations.ts';
 import { registerDocTemplateRoutes } from './doc-templates.ts';
 import { registerReviewRoutes } from './review.ts';
@@ -312,6 +313,7 @@ export async function startServer(
   registerCodeMapRoutes();
   registerCodeGraphRoutes();
   registerPresentationRoutes();
+  registerVideoRoutes();
   registerDocTemplateRoutes();
   registerReviewRoutes();
   registerLoopSpecRoutes();

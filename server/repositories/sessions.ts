@@ -228,6 +228,7 @@ export type TranscriptRow = {
   id: number;
   created_at: string;
   kind: string;
+  data?: string | null;
   body: string;  // raw payload string for run events; body text for workflow events
   run_id: string | null;
 };

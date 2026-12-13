@@ -23,6 +23,27 @@ async function limitsFor(workflowId: string): Promise<ReturnType<typeof attachme
 
 export interface ChatAttachment { path: string; name: string; size: number }
 
+export function messageFiles(data?: string | null): ChatAttachment[] {
+  try {
+    const files = JSON.parse(data || '{}')?.attachments;
+    if (Array.isArray(files)) return files.filter(f => f && typeof f.name === 'string' && Number.isFinite(f.size));
+  } catch { /* Older events can contain plain text. */ }
+  return [];
+}
+
+export async function readChatFile(projectId: string, workflowId: string, eventId: string, index: string) {
+  if (!/^\d+$/.test(eventId) || !/^\d+$/.test(index)) return null;
+  const events = await getSessionsRepository().listHumanWorkflowEvents(workflowId);
+  const file = messageFiles(events.find(e => String(e.id) === eventId)?.data)[Number(index)];
+  if (!file || typeof file.path !== 'string' || !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(file.path)) return null;
+  const source = path.join(await storageDir(projectId, workflowId), file.path);
+  if (!await restoreFile(source)) return null;
+  const stat = await fs.lstat(source);
+  if (!stat.isFile() || stat.size !== file.size) return null;
+  const images: Record<string,string> = { '.png':'image/png', '.jpeg':'image/jpeg', '.jpg':'image/jpeg', '.webp':'image/webp', '.gif':'image/gif' };
+  return { source, name:file.name, size:file.size, image:images[path.extname(file.path).toLowerCase()] };
+}
+
 async function storageDir(projectId: string, workflowId: string): Promise<string> {
   const project = await getProjectRepository().getProjectById(projectId);
   if (!project) throw badRequest('Project not found');

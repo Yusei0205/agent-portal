@@ -81,7 +81,7 @@ export const HELP_TOPICS = [
         'Checkpoint: one published workflow completes with the intended checks and outputs before you reuse it for more work.',
       ], topics: ['automations', 'delegation', 'tickets'] },
       { heading: '8. Create explanations, documents and cost reviews', steps: true, items: [
-        'Open **Create** and choose **Diagrams**, **Documents**, **Decks**, **Blueprints** or **Cost review** for the output you need.',
+        'Open **Create** and choose **Diagrams**, **Documents**, **Decks**, **Video**, **Blueprints** or **Cost review** for the output you need.',
         'Select the repositories and Knowledge documents to read, describe the audience and purpose, and choose a usable sign-in and model. Check the generated result before sharing it.',
         'For a **Blueprint**, choose whether to explain an existing system or design a change. Read its summary, component map, flows, decisions and tasks.',
         'For a **Cost review**, supply workload and region, examine the assumptions and recommendations, then correct and re-run when the inputs are wrong. Optional AWS inspection needs a supported cloud sign-in and the project account.',
@@ -408,6 +408,7 @@ export const HELP_TOPICS = [
         rows: [
           ['Conversation', 'Live agent output, tool calls and results. Send messages with **Ctrl+Enter**; `/` starts a slash command. `/continue` carries on with the task the last turn was cut off from. A turn cut off by something other than you (a dropped connection to the runner, a lost process, the runner time limit) is reported in the Inbox under Blocked sessions, and the portal carries on with it by itself, up to twice in a row, until you write. `/clear` starts the conversation again (earlier messages are hidden, with a button to show them, and are no longer sent to the agent). **Up** and **Down** bring back the messages you sent before.'],
           ['Slash commands', 'Type `/` for the menu, or `/help` for the list. The portal answers `/model`, `/agent`, `/tools`, `/cost`, `/status` and `/rename` itself; `/init` and `/review` ask the agent. Your own commands and skills from **Agent setup** run too (Claude: `commands/<name>.md` and `skills/<name>/SKILL.md`; Kiro: `prompts/<name>.md` and skills; Codex: skills), with any text after the name as their input.'],
+          ['Attachments', 'Wait for **Attached**, then send. **Uploaded** cards in the conversation show the filename and size. Click a chat attachment to download it. Files added in Explorer appear under **Session files**.'],
           ['Explorer (Ctrl+Shift+E)', 'Files of each repository, **Uploads**, and read-only **My vault** and **Team vault**. Click a file to edit; save with **Ctrl+S**.'],
           ['Source Control (Ctrl+Shift+G)', 'Inspect committed and uncommitted changes against the session comparison commit; commit and push.'],
           ['Terminal (Ctrl+`)', 'A shell in the session workspace.'],
@@ -696,6 +697,7 @@ export const HELP_TOPICS = [
         rows: [
           ['Diagrams', 'Architecture diagrams drawn by an agent from your repositories. View, edit, redraw and download.'],
           ['Documents', 'AI-generated Word documents from your repositories and knowledge.'],
+          ['Video', 'Choose **Motion graphics** for local titles and images or **AI footage** for a paid Gemini prompt. Preview and download before leaving the tab.'],
           ['Decks', 'AI-generated PowerPoint decks from your project content.'],
           ['Blueprints', 'Explain an existing system or design a change, with a component map, flows, before/after, decisions and tasks.'],
           ['Cost review', 'An agent prices a solution\'s AWS architecture as monthly ranges, lists its assumptions and finds savings and design improvements. Estimates, not a quote. Download as JSON, Markdown or Word.'],

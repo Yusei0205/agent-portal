@@ -75,6 +75,7 @@
         ".claude/skills"
       ],
       "tests": [
+        "test/affected-selection.test.ts",
         "test/test-pool.test.ts",
         "test/qa-report.test.ts",
         "test/deps-update.test.ts",
@@ -762,6 +763,19 @@
         "create"
       ],
       "note": "Section 5 (Create) covers the Documents tab. No standalone generated-docs smoke section."
+    },
+    "video": {
+      "description": "Video generation and local session storyboards",
+      "sources": [
+        "server/video.ts",
+        "server/video-motion.ts",
+        "web/src/lib/video-render.js",
+        "web/src/lib/video-render.d.ts",
+        "web/src/pages/VideoStudio.jsx",
+        "web/src/styles/video-studio.css"
+      ],
+      "tests": ["test/video.test.ts", "test/web-video.test.ts"],
+      "smokeIds": ["create"]
     },
     "presentations": {
       "description": "AI-generated presentations — PPTX creation and preview",
@@ -2242,6 +2256,131 @@
     }
   },
   "shared": [
+    {
+      "sources": ["server/agent/agentcore-session.ts", "server/agent/claude-agentcore-bedrock.ts"],
+      "affects": ["agentcore", "claude-agentcore", "engines"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/agent/builtin-skills.ts", "server/agent/caveman-guidance.ts", "server/agent/plan-guidance.ts", "server/agent/turn-limit.ts", "server/session-policy.ts"],
+      "affects": ["engines", "sessions", "codex", "kiro"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/agent/repo-prep.ts", "server/agent/runner-repo-specs.ts"],
+      "affects": ["runner-repos", "repos", "agent-runner"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/agent/runner-inspect-client.ts"],
+      "affects": ["runner-inspect", "ide"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/agent/runner-snapshot-access.ts"],
+      "affects": ["runner-snapshot", "agent-runner"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/browser-session.ts"],
+      "affects": ["ide", "browser-live-view"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/client-ip.ts", "server/login-limiter.ts", "server/mfa.ts", "server/security-log.ts", "server/step-up.ts", "server/totp.ts"],
+      "affects": ["auth", "security", "permissions"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/project-access.ts"],
+      "affects": ["auth", "permissions", "projects"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/create-context.ts", "web/src/components/CreateContextPicker.jsx"],
+      "affects": ["create", "diagrams", "blueprints", "generated-docs", "presentations", "cost-reviews", "create-inputs"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/job-runtime.ts"],
+      "affects": ["background-jobs", "scheduled-jobs"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/knowledge-search.ts", "web/src/components/KnowledgeSearchSetup.jsx", "web/src/components/KnowledgeDocViewer.jsx"],
+      "affects": ["knowledge", "knowledge-answer", "knowledge-embeddings"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/realtime-routes.ts"],
+      "affects": ["web-realtime", "realtime-token"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/storage-path.ts", "server/storage-test.ts"],
+      "affects": ["storage", "session-files-mirror"],
+      "part": "both"
+    },
+    {
+      "sources": ["server/testing/data.ts", "server/testing/guarded-fetch.ts", "web/src/pages/tests/AgentRunPanel.jsx", "web/src/pages/tests/ApiRunDialog.jsx"],
+      "affects": ["testing-module", "case-runs"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/components/DrawioViewer.jsx", "web/src/components/PanZoom.jsx"],
+      "affects": ["diagrams", "blueprints", "architecture"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/components/LoginIllustration.jsx", "web/src/components/MotionRoot.jsx", "web/src/lib/motion-features.js", "web/src/styles/graphite.css"],
+      "affects": ["shell", "theme"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/components/GuideShotBoard.jsx"],
+      "affects": ["help", "onboarding"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/components/MfaSettings.jsx", "web/src/components/QrCode.jsx", "web/src/components/ReauthPrompt.jsx", "web/src/pages/Account.jsx"],
+      "affects": ["auth", "shell", "settings"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/lib/composerKeys.js", "web/src/lib/edit-diff.js", "web/src/lib/execution-summary.js", "web/src/lib/runEventOrder.js", "web/src/lib/session-groups.js", "web/src/lib/session-status.js", "web/src/lib/tool-groups.js", "web/src/lib/useStopShortcut.js", "web/src/pages/sessions/SessionFlowStrip.jsx"],
+      "affects": ["ide", "sessions", "workflows"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/pages/sessions/AddToVaultButton.jsx"],
+      "affects": ["sessions", "vault", "ide"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/lib/sparkline.js"],
+      "affects": ["dashboard", "usage"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/pages/ConnectHub.jsx"],
+      "affects": ["connections", "shell"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/pages/Mail.jsx"],
+      "affects": ["mail-page", "gmail"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/pages/SimulationEnvironments.jsx"],
+      "affects": ["api-simulation"],
+      "part": "both"
+    },
+    {
+      "sources": ["web/src/components/FlagBadge.jsx", "web/src/components/InfoTip.jsx", "web/src/components/PageHeader.jsx", "web/src/lib/safeUrl.js", "web/src/lib/useSort.jsx"],
+      "affects": "*",
+      "part": "both"
+    },
     {
       "description": "Core server infrastructure — database, HTTP routing, utilities, entry point, event bus",
       "sources": [

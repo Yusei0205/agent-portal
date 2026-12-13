@@ -4,7 +4,8 @@
  */
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { build } from 'esbuild';
+import { chromium } from 'playwright';
 // @ts-expect-error plain JS module shared with the browser
 import * as ui from '../web/src/lib/uiLevel.js';
 
@@ -62,12 +63,38 @@ describe('UI level', () => {
     }
   });
 
-  it('rail items tagged advanced match ADVANCED_TABS', () => {
-    const src = fs.readFileSync(new URL('../web/src/components/Rail.jsx', import.meta.url), 'utf8');
-    const tagged = [...src.matchAll(/\{ tab: '([a-z-]+)'[^}\n]*advanced: true[^}\n]*\}/g)].map((m) => m[1]);
-    assert.ok(tagged.length >= 10, `expected advanced rail items, found ${tagged.length}`);
-    for (const tab of tagged) {
-      assert.equal(ui.isAdvancedTab(tab), true, `rail item ${tab} is tagged advanced but not in ADVANCED_TABS`);
-    }
+  it('the navigation exposes advanced destinations only in Advanced mode', async () => {
+    const bundle = await build({
+      stdin: { resolveDir: process.cwd(), loader: 'jsx', contents: `
+        import { createRoot } from 'react-dom/client';
+        import { Rail } from './web/src/components/Rail.jsx';
+        createRoot(document.getElementById('root')).render(
+          <Rail route={{tab:'dashboard', projectId:'demo'}} user={{is_admin:true}}
+            projects={[{id:'demo',name:'Demo'}]} collapsed={false} />
+        );
+      ` },
+      bundle: true, write: false, jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' },
+    });
+    const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+    try {
+      const page = await browser.newPage();
+      await page.route('**/*', route => route.fulfill({contentType:'text/html', body:'<div id="root"></div>'}));
+      await page.goto('http://portal.test/');
+      await page.addScriptTag({ content: bundle.outputFiles[0].text });
+      const nav = page.getByRole('navigation', { name: 'Main' });
+      await nav.waitFor();
+      const destinations = ['Usage', 'Workspaces', 'Tests', 'Tickets', 'Mail', 'Connections',
+        'Agent setup', 'Users', 'AgentCore', 'API access', 'Feedback'];
+      for (const mode of ['Simple', 'Advanced', 'Simple']) {
+        await page.getByRole('button', { name: mode, exact: true }).click();
+        const closed = nav.getByRole('button', { expanded: false });
+        for (let count = await closed.count(); count > 0; count--) await closed.first().click();
+        const links = await nav.getByRole('link').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+        assert.ok(links.includes('Sessions'), 'Sessions stays available in both modes');
+        for (const label of destinations) {
+          assert.equal(links.includes(label), mode === 'Advanced', mode + ' navigation: ' + label);
+        }
+      }
+    } finally { await browser.close(); }
   });
 });

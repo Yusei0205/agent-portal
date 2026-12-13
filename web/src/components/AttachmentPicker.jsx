@@ -13,7 +13,7 @@
  * Props:
  *   projectId           {string}   – project for the ai-attachments upload endpoint
  *   initialAttachments  {Array}    – pre-filled attachments (for Refresh dialogs)
- *   onAttachmentsChange {Function} – called as (readyIds: string[], isBusy: boolean)
+ *   onAttachmentsChange {Function} – called as (readyIds: string[], isBusy: boolean, files)
  *                                    whenever attachment state changes
  *   disabled            {boolean}  – disable all interaction (e.g. while parent is busy)
  *   purpose             {'chat'|'default'} – 'chat' lets a file be up to the portal's chat limit (50 MB on the cloud portal)
@@ -123,9 +123,9 @@ export function AttachmentPicker({
 
   // Notify parent whenever items change
   useEffect(() => {
-    const readyIds = items.filter((a) => a.state === 'done' && a.id).map((a) => a.id);
+    const ready = items.filter((a) => a.state === 'done' && a.id);
     const busy     = items.some((a) => a.state === 'uploading');
-    onAttachmentsChange(readyIds, busy);
+    onAttachmentsChange(ready.map(a => a.id), busy, ready.map(a => ({ name: a.filename, size: a.size })));
   }, [items]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Dropping files anywhere on a larger area (the chat's message box and, with dropAreas, the conversation above it), not only on the
@@ -283,7 +283,7 @@ export function AttachmentPicker({
       setItems((prev) =>
         prev.map((a) =>
           a.clientId === clientId
-            ? { ...a, ...attachment, state: 'done', progress: null }
+            ? { ...a, ...attachment, filename: file.name, size: file.size, state: 'done', progress: null }
             : a,
         ),
       );
@@ -418,7 +418,7 @@ export function AttachmentPicker({
               <div className="attachment-info">
                 <span className="attachment-name">{item.filename}</span>
                 <span className="attachment-meta muted">
-                  {typeLabel(item.filename)} · {fmtSize(item.size)}
+                  {typeLabel(item.filename)} · {fmtSize(item.size)}{item.state === 'done' ? ' · Attached' : item.state === 'uploading' ? ' · Uploading…' : ''}
                 </span>
                 {item.state === 'error' && (
                   <span className="attachment-error" role="alert">{item.error}</span>

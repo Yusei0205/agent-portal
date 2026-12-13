@@ -716,17 +716,17 @@ export class SqliteSessionsRepository implements SessionsRepository {
     cursor: TranscriptCursor | null,
     limit: number,
   ): Promise<{ rows: TranscriptRow[]; nextCursor: TranscriptCursor | null }> {
-    type R = { src: string; id: number; created_at: string; kind: string; body: string; run_id: string | null };
+    type R = { src: string; id: number; created_at: string; kind: string; body: string; data: string | null; run_id: string | null };
     let rows: R[];
     if (cursor) {
       rows = getDb().prepare(`
         WITH merged AS (
-          SELECT 'r' AS src, e.id, e.created_at, e.type AS kind, e.payload AS body, e.run_id
+          SELECT 'r' AS src, e.id, e.created_at, e.type AS kind, e.payload AS body, e.run_id, NULL AS data
           FROM p6_events e
           JOIN p6_runs r ON r.id = e.run_id
           WHERE r.workflow_id = ? AND e.type <> 'agent-thought'
           UNION ALL
-          SELECT 'w' AS src, we.id, we.created_at, we.kind, we.body, NULL AS run_id
+          SELECT 'w' AS src, we.id, we.created_at, we.kind, we.body, NULL AS run_id, we.data
           FROM p6_workflow_events we
           WHERE we.workflow_id = ?
         )
@@ -742,12 +742,12 @@ export class SqliteSessionsRepository implements SessionsRepository {
     } else {
       rows = getDb().prepare(`
         WITH merged AS (
-          SELECT 'r' AS src, e.id, e.created_at, e.type AS kind, e.payload AS body, e.run_id
+          SELECT 'r' AS src, e.id, e.created_at, e.type AS kind, e.payload AS body, e.run_id, NULL AS data
           FROM p6_events e
           JOIN p6_runs r ON r.id = e.run_id
           WHERE r.workflow_id = ? AND e.type <> 'agent-thought'
           UNION ALL
-          SELECT 'w' AS src, we.id, we.created_at, we.kind, we.body, NULL AS run_id
+          SELECT 'w' AS src, we.id, we.created_at, we.kind, we.body, NULL AS run_id, we.data
           FROM p6_workflow_events we
           WHERE we.workflow_id = ?
         )
@@ -769,6 +769,7 @@ export class SqliteSessionsRepository implements SessionsRepository {
         created_at: r.created_at,
         kind: r.kind,
         body: r.body,
+        ...(r.src === 'w' && r.data ? { data: r.data } : {}),
         run_id: r.run_id ?? null,
       })),
       nextCursor,
