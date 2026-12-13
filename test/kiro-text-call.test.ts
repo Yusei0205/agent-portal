@@ -13,7 +13,7 @@ describe('callTextModel with a personal Kiro API key and no runner', () => {
   let dir = '', userId = '', credentialId = '', cookie: string | undefined, baseUrl = '';
   before(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-kiro-text-'));
-    await fs.writeFile(path.join(dir, 'fake-kiro.mjs'), 'console.log(JSON.stringify({ key: process.env.KIRO_API_KEY, args: process.argv.slice(2) }));\n');
+    await fs.writeFile(path.join(dir, 'fake-kiro.mjs'), 'console.log(JSON.stringify({ key: process.env.KIRO_API_KEY, db: process.env.KIRO_TEST_DB_PATH, home: process.env.HOME, sentinel: process.env._PORTAL_IDC_TOKEN, args: process.argv.slice(2) }));\n');
     process.env.PORTAL_KIRO_FAKE = path.join(dir, 'fake-kiro.mjs');
     ({ baseUrl } = await createTestServer());
     ({ cookie: cookie } = await fetchJson(baseUrl, '/api/auth/setup', { method: 'POST', body: { email: 'kiro@example.com', password: 'password1234', name: 'K', provider: 'demo' } }));
@@ -28,5 +28,29 @@ describe('callTextModel with a personal Kiro API key and no runner', () => {
     const seen = JSON.parse(out.trim().split('\n').pop()!) as { key: string; args: string[] };
     assert.equal(seen.key, 'kiro-secret-1234');
     assert.ok(seen.args.includes('--model') && seen.args.includes('claude-sonnet-4.5'));
+  });
+
+  it('runs an Identity Center sign-in with a private token copy and cleans it up', async () => {
+    const { encrypt } = await import('../server/secrets.ts');
+    const { config } = await import('../server/config.ts');
+    const db = getDb();
+    db.prepare('UPDATE engine_credentials SET is_default = 0 WHERE engine = ?').run('kiro');
+    db.prepare(
+      `INSERT INTO engine_credentials (id, user_id, engine, name, mode, secret_enc, extra_config, is_default, last4, created_at, updated_at)
+       VALUES ('cred-idc-text', ?, 'kiro', 'Work SSO', 'identity_center', ?, ?, 1, 'oken', datetime('now'), datetime('now'))`,
+    ).run(userId, encrypt('idc-access-token', config.secretKey), JSON.stringify({
+      startUrl: 'https://example.awsapps.com/start', region: 'us-east-1', signedInAt: new Date().toISOString(),
+      tokenExpiry: new Date(Date.now() + 3_600_000).toISOString(),
+      selectedProfileArn: 'arn:aws:codewhisperer:us-east-1:111111111111:profile/ABC', selectedProfileName: 'p',
+    }));
+    const out = await callTextModel('system', 'user', { createdBy: userId, credentialId: 'cred-idc-text', model: 'claude-opus-5.5' });
+    const seen = JSON.parse(out.trim().split('\n').pop()!) as { key?: string; db: string; home: string; sentinel?: string; args: string[] };
+    assert.equal(seen.key, undefined);
+    assert.equal(seen.sentinel, undefined);
+    assert.match(seen.db, /portal-kiro-auth-/);
+    assert.match(seen.home, /portal-kiro-text-/);
+    assert.ok(seen.args.includes('claude-opus-5.5'));
+    await assert.rejects(fs.access(seen.db));
+    await assert.rejects(fs.access(seen.home));
   });
 });
