@@ -13,15 +13,43 @@ function Chip({ tone = 'neutral', children }) {
   return <span className={`cr-chip-label cr-tone-${tone}`}>{children}</span>;
 }
 
-function Sources({ sources }) {
+/** A source as the agent wrote it: the legacy text reference, or a citation (drawn by its resolved ref when verified). */
+function sourceText(s) {
+  if (s.ref) return s.ref;
+  if (s.kind === 'repo') return `${s.repo}/${s.path}:${s.lines[0]}-${s.lines[1]}@${s.commit.slice(0, 7)}`;
+  if (s.kind === 'doc') return `${s.doc}#${s.section}`;
+  if (s.kind === 'attachment') return `${s.name}:${s.lines[0]}-${s.lines[1]}`;
+  return s.command || s.statement || '';
+}
+
+function Sources({ sources, verification }) {
   if (!sources?.length) return null;
+  const cited = sources.filter((s) => !s.ref);
   return (
     <section className="cr-section">
       <h4>Sources</h4>
       <ul className="cr-sources">
-        {sources.map((s, i) => <li key={`${s.kind}-${i}`}><span className="cr-source-kind">{s.kind}</span> <code>{s.ref}</code></li>)}
+        {sources.map((s, i) => {
+          const resolved = !s.ref ? verification?.sources?.[cited.indexOf(s)]?.ref : null;
+          return <li key={`${s.kind}-${i}`}><span className="cr-source-kind">{s.kind}</span> <code>{resolved || sourceText(s)}</code></li>;
+        })}
       </ul>
     </section>
+  );
+}
+
+const VERDICT_LABELS = {
+  supported: 'Supported', partly: 'Partly supported', unsupported: 'Unsupported', 'source missing': 'Source missing',
+  'no citation': 'No citation', 'signed off': 'Signed off', stale: 'Stale', 'not verified': 'Not verified',
+};
+
+function Verdict({ verification }) {
+  const status = verification?.status || 'not verified';
+  return (
+    <p className="cr-verdict" data-status={status.replace(' ', '-')}>
+      <span className="cr-verdict-badge">{VERDICT_LABELS[status] ?? status}</span>
+      {verification?.reason && <span className="cr-verdict-reason"> {verification.reason}</span>}
+    </p>
   );
 }
 
@@ -113,6 +141,7 @@ function LayerStep({ review, layer, onOpen }) {
 }
 
 function FindingStep({ review, finding, onOpen }) {
+  const verification = review.verification?.[finding.id];
   const byId = new Map((review.components || []).map((c) => [c.id, c]));
   return (
     <>
@@ -136,7 +165,8 @@ function FindingStep({ review, finding, onOpen }) {
           </ul>
         </section>
       )}
-      <Sources sources={finding.sources} />
+      <Verdict verification={verification} />
+      <Sources sources={finding.sources} verification={verification} />
     </>
   );
 }

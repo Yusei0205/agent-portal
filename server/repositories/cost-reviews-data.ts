@@ -10,6 +10,7 @@
 
 import { SqliteCostReviewRepository } from './cost-reviews-data-sqlite.ts';
 import { usesDynamoDb } from './backend.ts';
+import type { Verification } from '../evidence-verify.ts';
 
 export interface CostReviewRecord {
   id: string;
@@ -42,6 +43,8 @@ export interface CostReviewVersionRecord {
   source: string;
   workflow_id: string | null;
   run_id: string | null;
+  /** JSON of Record<findingId, Verification> (evidence-verify.ts), or null when never verified. */
+  verification: string | null;
   created_by: string | null;
   created_at: string;
 }
@@ -63,6 +66,8 @@ export interface CostReviewRepository {
   /** Newest first. */
   listVersions(reviewId: string): Promise<CostReviewVersionRecord[]>;
   getVersionByNumber(reviewId: string, version: number): Promise<CostReviewVersionRecord | null>;
+  /** `spec` (JSON), when given, replaces the version's spec too (a Re-check re-pinned a citation). */
+  setVersionVerification(reviewId: string, version: number, v: Record<string, Verification>, spec?: string): Promise<void>;
 }
 
 let _instance: CostReviewRepository | null = null;

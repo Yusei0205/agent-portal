@@ -268,6 +268,10 @@ interface SessionUpdatePayload {
   content?: unknown;
   title?: string;
   name?: string;
+  toolCallId?: string;
+  status?: string;
+  rawInput?: unknown;
+  rawOutput?: unknown;
   cost?: { amount: number; currency: string };
 }
 
@@ -280,6 +284,19 @@ function extractText(content: unknown): string {
     const inner = (item.type === 'content' && item.content) ? (item.content as Record<string, unknown>) : item;
     return inner.type === 'text' ? [String(inner.text ?? '')] : [];
   }).join('');
+}
+
+const TOOL_OUTPUT_MAX = 1000;
+/** Names of tool calls still running, so the update that finishes one can name it. */
+const toolNames = new Map<string, { name: string; who: Record<string, unknown> }>();
+let toolFramesLogged = 0;
+
+/** What a finished tool call printed: rawOutput when kiro-cli sends it, else the text parts of content. */
+function toolOutputText(update: SessionUpdatePayload): string {
+  const raw = update.rawOutput;
+  const own = raw === undefined || raw === null ? '' : typeof raw === 'string' ? raw : JSON.stringify(raw);
+  const text = own || extractText(update.content);
+  return text.slice(0, TOOL_OUTPUT_MAX);
 }
 
 // ── Warm kiro-cli (one per machine) ───────────────────────────────────────────
@@ -591,7 +608,16 @@ export async function runKiroRun(
         {
           const f = update as { sessionUpdate?: string; title?: string; rawInput?: unknown; _meta?: { kiro?: Record<string, unknown> } };
           const kiroMeta = f._meta?.kiro;
-          if (kiroMeta || /\b(crew|sub-?agents?)\b/i.test(String(f.title ?? ''))) {
+          const widen = process.env.KIRO_LOG_TOOL_FRAMES === '1' && (f.sessionUpdate === 'tool_call' || f.sessionUpdate === 'tool_call_update');
+          if (widen) {
+            // Shapes and sizes only: a tool's title, input, output and kiro meta can hold command text and secrets.
+            if (toolFramesLogged < 200) {
+              toolFramesLogged++;
+              const u = update as SessionUpdatePayload;
+              const len = (v: unknown): number => (v === undefined || v === null ? 0 : (typeof v === 'string' ? v : JSON.stringify(v)).length);
+              process.stdout.write(JSON.stringify({ event: 'acp_frame', sessionUpdate: u.sessionUpdate, toolCallId: u.toolCallId, status: u.status, titleLen: String(u.title ?? '').length, inputKeys: Object.keys(parseRawInput(u.rawInput)), inputLen: len(u.rawInput), outputLen: len(u.rawOutput), contentLen: extractText(u.content).length, kiroKeys: Object.keys(kiroMeta ?? {}) }) + '\n');
+            }
+          } else if (kiroMeta || /\b(crew|sub-?agents?)\b/i.test(String(f.title ?? ''))) {
             const shape = `${f.sessionUpdate}|${String(f.title ?? '').slice(0, 40)}|${JSON.stringify(Object.keys(kiroMeta ?? {}))}|${String(kiroMeta?.kind ?? '')}`;
             if (!seenFrameShapes.has(shape) && seenFrameShapes.size < 60) {
               seenFrameShapes.add(shape);
@@ -615,9 +641,20 @@ export async function runKiroRun(
             if (text) made.emit({ type: 'thought', text, ...who });
             break;
           }
-          case 'tool_call':
-            made.emit({ type: 'tool', name: update.title ?? update.name ?? 'Tool', ...who });
+          case 'tool_call': {
+            const name = update.title ?? update.name ?? 'Tool';
+            if (update.toolCallId) toolNames.set(update.toolCallId, { name, who });
+            made.emit({ type: 'tool', name, ...(update.toolCallId ? { toolCallId: update.toolCallId, input: JSON.stringify(parseRawInput(update.rawInput)) } : {}), ...who });
             break;
+          }
+          case 'tool_call_update': {
+            if (!update.toolCallId || (update.status !== 'completed' && update.status !== 'failed')) break;
+            const started = toolNames.get(update.toolCallId);
+            const name = started?.name ?? update.title ?? update.name ?? 'Tool';
+            toolNames.delete(update.toolCallId);
+            made.emit({ type: 'tool-done', toolCallId: update.toolCallId, name, output: toolOutputText(update), status: update.status, ...(started?.who ?? who) });
+            break;
+          }
         }
       });
 
@@ -749,6 +786,7 @@ export async function runKiroRun(
     else stop?.addEventListener('abort', onStop, { once: true });
     // What the permission handler (set up once, with kiro-cli) needs to know about this run.
     run.subagents = createSubagentTracker();
+    toolNames.clear();
     run.perm = { trusted: payload.policy?.trusted ?? true, broker, approvals: payload.approvals, runId, abort: runAbort.signal, workDir: run.workDir };
 
     let acpError: Error | undefined;

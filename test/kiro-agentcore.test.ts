@@ -280,6 +280,26 @@ describe('AgentCore — tool event → tool-start + tool-end', () => {
     await cleanup();
   });
 
+  it('stores the command on tool-start and the output on one tool-end when the runner sends them', async () => {
+    _setAgentCoreInvokerOverride(async function* () {
+      yield { type: 'tool', name: 'Bash', toolCallId: 'tc-1', input: '{"command":"ls"}' } as AgentCoreSSEEvent;
+      yield { type: 'tool-done', toolCallId: 'tc-1', name: 'Bash', output: 'file.txt', status: 'failed' } as unknown as AgentCoreSSEEvent;
+      yield { type: 'result', runId: 'r1', exitCode: 0, durationMs: 100, coldStartMs: 50, tokenRefreshed: false } as AgentCoreSSEEvent;
+    });
+    const td = makeTestData(cfg);
+    const { ctx, events } = await makeCtx(td.runId, td.workflowId, td.projectId, td.workDir, cfg);
+    await runKiroViaAgentCore(ctx, { runtimeArn: FAKE_ARN, runId: td.runId, prompt: 'x', token: SAMPLE_TOKEN, credentialId: null, expectedCiphertext: null });
+    const starts = pick(events, 'tool-start');
+    const ends = pick(events, 'tool-end');
+    assert.equal(starts.length, 1);
+    assert.equal(ends.length, 1);
+    assert.equal(starts[0].payload.toolCallId, 'tc-1');
+    assert.equal(starts[0].payload.toolInput, '{"command":"ls"}');
+    assert.equal(ends[0].payload.toolCallId, 'tc-1');
+    assert.equal(ends[0].payload.output, 'file.txt');
+    assert.equal(ends[0].payload.status, 'failed');
+  });
+
   it('maps tool events to tool-start and tool-end', async () => {
     _setAgentCoreInvokerOverride(async function* () {
       yield { type: 'tool', name: 'read_file' } as AgentCoreSSEEvent;

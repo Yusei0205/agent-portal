@@ -1353,6 +1353,17 @@ async function main() {
       const target = steps.findIndex((s) => s.kind === 'finding' && s.title === costFinding.title);
       if (target < 1) throw new Error(`No step for the cost finding: ${JSON.stringify(steps)}`);
       try {
+        // The model check needs a subscription: give the cost finding a verdict, as the verify route would.
+        await p.route(`**/cost-reviews/${reviewId}/versions/1`, async (route) => {
+          const res = await route.fetch();
+          const body = await res.json();
+          await route.fulfill({ response: res, json: { ...body, verification: { [costFinding.id]: { status: 'unsupported', reason: 'The cited lines do not mention a second pass', checkedAt: '', key: '', sources: [] } } } });
+        });
+        let rechecked = false;
+        await p.route(`**/cost-reviews/${reviewId}/versions/1/verify`, async (route) => {
+          rechecked = true;
+          await route.fulfill({ json: { verification: { [costFinding.id]: { status: 'supported', reason: 'Re-checked in the smoke test', checkedAt: '', key: '', sources: [] } } } });
+        });
         await goto(p, `/p/${projectId}/create`);
         await p.getByRole('tab', { name: 'Cost review' }).click();
         // The side column (reviews, inputs, assumptions) is folded while a review is open; the toggle opens and closes it.
@@ -1391,6 +1402,12 @@ async function main() {
         if (presses !== target) throw new Error(`Reached the cost finding after ${presses} presses, expected ${target}`);
         const panel = viewer.locator('[data-testid="cost-review-panel"]');
         await panel.getByText('Saves about').waitFor({ timeout: T.short });
+        await panel.getByText('Unsupported', { exact: true }).waitFor({ timeout: T.short });
+        await panel.getByText('The cited lines do not mention a second pass').waitFor({ timeout: T.short });
+        // Other findings are not verified, so Re-check shows; it posts to the verify route and shows the new verdict.
+        await p.getByRole('button', { name: 'Re-check' }).click();
+        await panel.getByText('Re-checked in the smoke test').waitFor({ timeout: T.short });
+        if (!rechecked) throw new Error('Re-check did not call the verify route');
         await panel.locator('code', { hasText: 'DetectDocumentText' }).waitFor({ timeout: T.medium });
         if (!(await viewer.locator('[aria-current="step"]').innerText()).includes(String(target + 1))) throw new Error('The timeline does not mark the current step');
         await p.keyboard.press('ArrowLeft');
@@ -1851,6 +1868,10 @@ async function main() {
         await draft.getByLabel('Resource name').fill('Release verification');
         const row = checklist.getByRole('group', { name: /Release verification/ });
         await row.getByLabel('Review status').selectOption('approved');
+        // Approval needs a supported "done" verdict or a sign-off in the same save.
+        const statement = 'Release checklist checked by the smoke test.';
+        await row.getByLabel('Sign-off statement').fill(statement);
+        await row.getByRole('button', { name: 'Sign off', exact: true }).click();
         const notes = 'Release checklist reviewed in the local test portal.';
         await row.getByLabel('Review notes').fill(notes);
         await checklist.getByRole('button', { name: 'Save changes' }).click();
@@ -1860,6 +1881,7 @@ async function main() {
         assert.equal(await row.getByLabel('Review status').inputValue({ timeout: T.long }), 'approved');
         assert.equal(await row.getByLabel('Review notes').inputValue(), notes);
         await row.getByText('Last reviewed', { exact: false }).waitFor({ timeout: T.long });
+        await row.getByText(statement, { exact: false }).waitFor({ timeout: T.long });
         if (process.env.CHECKLIST_PROOF_FILE) {
           await row.screenshot({ path: process.env.CHECKLIST_PROOF_FILE, timeout: T.long });
         }

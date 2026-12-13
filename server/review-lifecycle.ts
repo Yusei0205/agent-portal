@@ -21,6 +21,7 @@ import { addRunLifecycleHook } from './agent/runner.ts';
 import { processReviewReport, triggerAutoPost, getPrCommentMode, readReviewFixReport } from './review.ts';
 import type { ReviewFixReport } from './review.ts';
 import { config } from './config.ts';
+import { turnsInProcessing } from './checklist-turns.ts';
 import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { isFixModeReview } from './review-fix-mode.ts';
@@ -365,8 +366,15 @@ const NO_REPORT_NOTE = "The reviewer's reply did not contain a readable findings
 
 // Register hook when this module is imported
 addRunLifecycleHook(async (workflowId, runId, event) => {
-  await handleReviewLifecycle(workflowId, runId, event);
-  await handleArtifactLifecycle(workflowId, event);
+  // Before any await: a lifecycle checklist turn counts as being processed from the moment it ends (settleGeneration).
+  if (event === 'done') turnsInProcessing.add(workflowId);
+  let handedOver = false;
+  try {
+    await handleReviewLifecycle(workflowId, runId, event);
+    handedOver = await handleArtifactLifecycle(workflowId, event);
+  } finally {
+    if (!handedOver) turnsInProcessing.delete(workflowId);
+  }
 });
 
 // ── Artifact lifecycle (diagrams / generated-docs / presentations) ────────────
@@ -392,8 +400,8 @@ async function failureReason(workflowId: string): Promise<string> {
 async function handleArtifactLifecycle(
   workflowId: string,
   event: 'start' | 'done' | 'failed' | 'cancelled',
-): Promise<void> {
-  if (event === 'start') return;
+): Promise<boolean> {
+  if (event === 'start') return false;
 
   const wf = await getWorkflowRow(workflowId);
   const workDir = wf ? String(wf.work_dir ?? '') : '';
@@ -403,7 +411,7 @@ async function handleArtifactLifecycle(
     const { isCaseRunWorkflow, finishCaseRun } = await import('./testing/case-runs.ts');
     if (await isCaseRunWorkflow(workflowId)) {
       await finishCaseRun(workflowId, workDir, event);
-      return;
+      return false;
     }
   } catch (e) { console.warn('[case-runs] could not close the run:', e instanceof Error ? e.message : e); }
 
@@ -417,6 +425,8 @@ async function handleArtifactLifecycle(
   const blueprint = projectId ? await blueprintForWorkflow(projectId, workflowId).catch(() => null) : null;
   const { costReviewForWorkflow } = await import('./cost-reviews.ts');
   const costReview = projectId ? await costReviewForWorkflow(projectId, workflowId).catch(() => null) : null;
+  const { isChecklistGeneration } = await import('./checklist-generation.ts');
+  const checklistGen = projectId ? isChecklistGeneration(projectId, workflowId) : false;
 
   if (event === 'done') {
     const latestRunId = async (): Promise<string> => {
@@ -444,6 +454,11 @@ async function handleArtifactLifecycle(
         await processCostReviewOutput(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
       }).catch(() => { /* best effort */ });
     }
+    if (checklistGen) {
+      import('./checklist-generation.ts').then(async ({ processChecklistGeneration }) => {
+        await processChecklistGeneration(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
+      }).catch(() => { turnsInProcessing.delete(workflowId); });
+    }
     if (pres) {
       import('./presentations.ts').then(async ({ processPresentationOutput }) => {
         await processPresentationOutput(workflowId, await latestRunId(), workDir).catch(() => { /* best effort */ });
@@ -467,9 +482,15 @@ async function handleArtifactLifecycle(
         const { failCostReviewRun } = await import('./cost-reviews.ts');
         await failCostReviewRun(workflowId, reason);
       }
+      if (checklistGen) {
+        const { failChecklistGeneration } = await import('./checklist-generation.ts');
+        await failChecklistGeneration(workflowId, reason);
+      }
       if (pres && pres.status === 'generating') {
         await getPresentationRepository().update(String(pres.id), { status: 'failed', error: reason });
       }
     } catch { /* best effort */ }
   }
+  /** Handed to processChecklistGeneration, which clears turnsInProcessing itself. */
+  return event === 'done' && checklistGen;
 }

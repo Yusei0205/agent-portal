@@ -40,7 +40,15 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     await page.getByLabel('Resource name', { exact: true }).fill('Email service');
     await page.getByLabel('Configuration / review requirement').fill('Verify sender domain');
     await page.getByLabel('Evidence references', { exact: false }).fill('docs/mail.md:4\nhttps://example.com/audit');
+    assert.deepEqual(await page.getByLabel('Checklist type').locator('option').allInnerTexts(), ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go-live']);
+    await page.getByLabel('Owner').selectOption('vendor');
+    await page.getByLabel('Waiting for').fill('Mail DNS records');
+    await page.getByLabel('Evidence it is done', { exact: false }).fill('doc: mail-1a2b3c.md # Sender domain');
+    await page.getByText('0 of 200 verification calls used this month').waitFor();
     await page.getByLabel('Review status').selectOption('approved');
+    assert.equal(await page.getByRole('button', { name: 'Sign off', exact: true }).isDisabled(), true, 'needs a statement');
+    await page.getByLabel('Sign-off statement').fill('Checked the mail console');
+    await page.getByRole('button', { name: 'Sign off', exact: true }).click();
     await page.getByLabel('Review notes').fill('Verified');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     await page.getByText('Checklist saved.', { exact: true }).waitFor();
@@ -51,12 +59,19 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     const saved = (await fetchJson(baseUrl, endpoint, { cookie })).body as any;
     assert.equal(saved.checklist.targets.length, 2);
     assert.equal(saved.checklist.items[0].requirement, 'Verify sender domain');
+    assert.equal(saved.checklist.items[0].owner, 'vendor');
+    assert.equal(saved.checklist.items[0].waitingFor, 'Mail DNS records');
+    assert.equal(saved.checklist.items[0].signedOff.statement, 'Checked the mail console');
     assert.deepEqual(saved.checklist.items[0].evidence, ['docs/mail.md:4', 'https://example.com/audit']);
+    assert.deepEqual(saved.checklist.items[0].doneCitations, [{ kind: 'doc', doc: 'mail-1a2b3c.md', section: 'Sender domain' }]);
+    assert.equal(await page.getByLabel('Evidence it is done', { exact: false }).inputValue(), 'doc: mail-1a2b3c.md # Sender domain');
     await page.getByLabel('Review notes').fill('Updated review');
     assert.equal(await page.getByRole('link', { name: 'Export JSON' }).count(), 0, 'exports require saved edits');
     await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
     await page.getByText('Checklist regenerated. Saved edits and reviews were preserved.', { exact: true }).waitFor();
     assert.equal(await page.getByLabel('Review notes').inputValue(), 'Updated review');
+    await page.locator('summary', { hasText: 'Generate lifecycle checklist' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Generate lifecycle checklist', exact: true }).isDisabled(), true, 'nothing chosen for the agent to read');
     await page.setViewportSize({ width: 390, height: 844 });
     const overflow = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, elements: [...document.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > innerWidth + 2).map((el) => ({ tag: el.tagName, class: el.className, width: el.getBoundingClientRect().width })).slice(0, 12) }));
     assert.ok(overflow.scroll <= overflow.width + 2, `mobile must not overflow: ${JSON.stringify(overflow)}`);
@@ -64,6 +79,9 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     await page.getByLabel('Review notes').waitFor();
     assert.equal(await page.getByLabel('Review notes').isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Regenerate', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Sign off', exact: true }).count(), 0);
+    assert.equal(await page.locator('summary', { hasText: 'Generate lifecycle checklist' }).count(), 0);
+    assert.equal(await page.getByLabel('Owner').isDisabled(), true);
     assert.equal(await page.getByRole('link', { name: 'Export Markdown' }).count(), 1);
     assert.deepEqual(errors, []);
   } finally {

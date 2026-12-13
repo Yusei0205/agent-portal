@@ -15,6 +15,7 @@ import { getCostReviewRepository } from '../server/repositories/cost-reviews-dat
 import type { CostReviewRepository, CostReviewVersionRecord } from '../server/repositories/cost-reviews-data.ts';
 import { DynamoDbCostReviewRepository } from '../server/repositories/cost-reviews-data-dynamodb.ts';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from '../server/config.ts';
@@ -26,6 +27,10 @@ import { getAiAttachmentRepository } from '../server/repositories/ai-attachments
 import { awsEnvForWorkflow } from '../server/agent/cloud-engine.ts';
 import { projectAwsEnv } from '../server/project-aws.ts';
 import { COST_REVIEW_LIMITS, validateCostReview } from '../server/cost-review-spec.ts';
+import { setAssistantGenerationForTest } from '../server/assistant/provider.ts';
+import { setVerifierModelForTest } from '../server/evidence-verify.ts';
+import { addLiveSubscriber } from '../server/events.ts';
+import type { ServerResponse } from 'node:http';
 import {
   costReviewForWorkflow,
   countCostExplorerCalls,
@@ -85,7 +90,7 @@ const base = {
   lead_agent: '', attachment_ids: '[]', created_by: 'u1', created_at: '2026-01-01', updated_at: '2026-01-01',
 };
 const ver = (reviewId: string, version: number): CostReviewVersionRecord => ({
-  review_id: reviewId, version, spec: `{"v":${version}}`, inputs, source: 'agent', workflow_id: null, run_id: null, created_by: 'u1', created_at: 'now',
+  review_id: reviewId, version, spec: `{"v":${version}}`, inputs, source: 'agent', workflow_id: null, run_id: null, verification: null, created_by: 'u1', created_at: 'now',
 });
 
 /** The same checks for both backends. */
@@ -116,6 +121,15 @@ async function exercise(repo: CostReviewRepository, p1: string, p2: string): Pro
   for (const v of [1, 2, 3]) await repo.createVersion(ver(id, v));
   assert.equal((await repo.getLatestVersion(id))?.version, 3);
   assert.deepEqual((await repo.listVersions(id)).map((v) => v.version), [3, 2, 1]);
+  await repo.setVersionVerification(id, 2, { f1: { status: 'supported', reason: 'ok', checkedAt: 'now', key: 'k', sources: [] } });
+  assert.equal(JSON.parse((await repo.getVersionByNumber(id, 2))!.verification!).f1.status, 'supported');
+  assert.equal((await repo.getVersionByNumber(id, 1))!.verification, null);
+  const specBefore = (await repo.getVersionByNumber(id, 3))!.spec;
+  await repo.setVersionVerification(id, 3, { f1: { status: 'partly', reason: 'r', checkedAt: 'now', key: 'k', sources: [] } }, '{"repinned":true}');
+  assert.equal((await repo.getVersionByNumber(id, 3))!.spec, '{"repinned":true}', 'a re-pinned spec is stored with the verdicts');
+  await repo.setVersionVerification(id, 3, { f1: { status: 'supported', reason: 'ok', checkedAt: 'now', key: 'k', sources: [] } });
+  assert.equal((await repo.getVersionByNumber(id, 3))!.spec, '{"repinned":true}', 'no spec given: the spec is kept');
+  assert.notEqual(specBefore, '{"repinned":true}');
   const v2 = await repo.getVersionByNumber(id, 2);
   assert.equal(v2?.spec, '{"v":2}');
   assert.equal(v2?.inputs, inputs);
@@ -818,6 +832,152 @@ describe('cost review routes', () => {
     assert.equal(buf.subarray(0, 2).toString('latin1'), 'PK');
 
     assert.equal((await dl('pdf')).status, 400);
+  });
+
+  describe('evidence', () => {
+    const model = { engine: 'claude-code' as const, credentialId: null, model: 'haiku-x', label: 'x' };
+    const asked: string[] = [];
+    let reply = '{"f1":{"status":"unsupported","reason":"The section does not say that"}}';
+    before(() => {
+      setVerifierModelForTest(model);
+      setAssistantGenerationForTest(async (_s, _u, userId) => { asked.push(userId); return reply; });
+    });
+    after(() => { setVerifierModelForTest(null); setAssistantGenerationForTest(null); });
+
+    async function citedReview(): Promise<{ id: string; docId: string; version: J }> {
+      const docId = await knowledgeDoc('ready');
+      const spec = review({ findings: [{ ...(review().findings as J[])[0], sources: [{ kind: 'doc', doc: docId, section: 'Solution design' }] }] });
+      const { id, workflowId } = await pendingReview();
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput(workflowId, '', dir);
+      return { id, docId, version: ((await api(`/${id}/versions/1`)).body as J) };
+    }
+
+    it('verifies each finding after generation on the generating user\'s subscription', async () => {
+      asked.length = 0;
+      const { id, version } = await citedReview();
+      assert.equal(version.verification.f1.status, 'unsupported');
+      assert.equal(version.verification.f1.reason, 'The section does not say that');
+      assert.equal(version.verification.f1.sources.length, 1);
+      assert.deepEqual(asked, [(await getCostReviewRepository().getByProjectAndId(projectId, id))!.created_by]);
+    });
+
+    it('a repository change to the cited lines makes the finding stale with no model call', async () => {
+      const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: clone, encoding: 'utf8', env }).trim();
+      const clone = path.join(config.dataDir, 'projects', projectSlug, 'repos', 'app');
+      fs.mkdirSync(clone, { recursive: true });
+      git('init', '-b', 'main');
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: true\nother\n');
+      git('add', '-A');
+      git('commit', '-m', 'init');
+      const spec = review({ findings: [{ ...(review().findings as J[])[0], sources: [{ kind: 'repo', repo: 'app', path: 'vpc.ts', lines: [1, 1], commit: git('rev-parse', 'HEAD') }] }] });
+      const { id, workflowId } = await pendingReview();
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput(workflowId, '', dir);
+      assert.equal(((await api(`/${id}/versions/1`)).body as J).verification.f1.status, 'unsupported');
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: false\nother\n');
+      git('commit', '-am', 'remove nat');
+      const asking = asked.length;
+      assert.equal(((await api(`/${id}/versions/1`)).body as J).verification.f1.status, 'stale');
+      assert.equal(asked.length, asking);
+    });
+
+    it('a re-run is verified on the subscription of the person who started it; an ignored citation is noted', async () => {
+      asked.length = 0;
+      const f = (review().findings as J[])[0];
+      const docId = await knowledgeDoc('ready');
+      const spec = review({ findings: [
+        { ...f, sources: [{ kind: 'person', by: 'me', at: 'x', statement: 'y' }] },
+        { ...f, id: 'f2', title: 'Second', sources: [{ kind: 'doc', doc: docId, section: 'Solution design' }] },
+      ] });
+      const { id } = await pendingReview();
+      await settle(id);
+      const re = await api(`/${id}/refresh`, { method: 'POST', body: {}, cookie: editor });
+      assert.equal(re.status, 202, JSON.stringify(re.body));
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput((re.body as J).workflowId, '', dir);
+      const v = ((await api(`/${id}/versions/1`)).body as J).verification.f1;
+      assert.equal(v.status, 'no citation');
+      assert.deepEqual(asked, [editorId]);
+      assert.match(v.reason, /1 citation ignored: person citations are made in the portal/);
+    });
+
+    it('a viewer cannot verify, an editor can, and a running review answers 409', async () => {
+      const { id } = await citedReview();
+      assert.equal((await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: viewer })).status, 403);
+      const ok = await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+      assert.equal(ok.status, 200);
+      assert.equal((ok.body as J).verification.f1.status, 'unsupported', 'an unchanged claim keeps its verdict');
+      await getCostReviewRepository().update(projectId, id, { pending_workflow_id: 'wf-running' });
+      assert.equal((await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor })).status, 409);
+      await settle(id);
+    });
+
+    it('opening a version after the source changed shows stale with no model call; the export prints status and reason', async () => {
+      reply = '{"f1":{"status":"supported","reason":"It does"}}';
+      const { id, docId } = await citedReview();
+      await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+      fs.writeFileSync(path.join(config.dataDir, 'projects', projectSlug, 'docs', 'md', `${docId}.md`), '# Solution design\nThree Lambdas now.');
+      const before = asked.length;
+      const got = (await api(`/${id}/versions/1`)).body as J;
+      assert.equal(got.verification.f1.status, 'stale');
+      assert.equal(asked.length, before);
+      const md = await (await fetch(`${baseUrl}/api/projects/${projectId}/cost-reviews/${id}/versions/1/download?format=md`, { headers: { cookie: admin } })).text();
+      assert.match(md, /Verification: stale\. It does/);
+    });
+
+    it('I1: Re-check of a stale repo citation cites the head, the model judges the new code, and the route returns what a reload shows', async () => {
+      const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+      const clone = path.join(config.dataDir, 'projects', projectSlug, 'repos', 'app2');
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: clone, encoding: 'utf8', env }).trim();
+      fs.mkdirSync(clone, { recursive: true });
+      git('init', '-q', '-b', 'main');
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: true\nother\n');
+      git('add', '-A'); git('commit', '-qm', 'init');
+      reply = '{"f1":{"status":"supported","reason":"NAT is on"}}';
+      const spec = review({ findings: [{ ...(review().findings as J[])[0], sources: [{ kind: 'repo', repo: 'app2', path: 'vpc.ts', lines: [1, 1], commit: git('rev-parse', 'HEAD') }] }] });
+      const { id, workflowId } = await pendingReview();
+      const dir = fs.mkdtempSync(path.join(tmpDir, 'run-'));
+      fs.writeFileSync(path.join(dir, 'cost-review.json'), JSON.stringify(spec));
+      await processCostReviewOutput(workflowId, '', dir);
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: false\nother\n');
+      git('commit', '-qam', 'remove nat');
+      const head = git('rev-parse', 'HEAD');
+      assert.equal(((await api(`/${id}/versions/1`)).body as J).verification.f1.status, 'stale');
+      reply = '{"f1":{"status":"unsupported","reason":"NAT is off now"}}';
+      const re = await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+      assert.equal(re.status, 200, JSON.stringify(re.body));
+      assert.equal((re.body as J).verification.f1.status, 'unsupported');
+      const got = (await api(`/${id}/versions/1`)).body as J;
+      assert.equal(got.verification.f1.status, 'unsupported', 'a reload shows the same, no longer stale');
+      assert.equal(got.spec.findings[0].sources[0].commit, head);
+      // The route returns the presented verdicts: a later change shows stale in its answer too.
+      fs.writeFileSync(path.join(clone, 'vpc.ts'), 'nat: maybe\nother\n');
+      git('commit', '-qam', 'again');
+      setVerifierModelForTest(new Error('down'));
+      try {
+        const none = await api(`/${id}/versions/1/verify`, { method: 'POST', cookie: editor });
+        assert.equal(none.status, 400, 'I7: no sign-in');
+        assert.match(JSON.stringify(none.body), /stored verdicts were not changed/);
+      } finally { setVerifierModelForTest(model); }
+      const kept = (await getCostReviewRepository().getVersionByNumber(id, 1))!;
+      assert.equal(JSON.parse(kept.verification!).f1.reason, 'NAT is off now', 'the stored verdict is unchanged');
+      assert.equal(JSON.parse(kept.spec).findings[0].sources[0].commit, head, 'and so is the cited commit');
+    });
+
+    it('M2: the viewer is told when the check after generation has finished', async () => {
+      const events: J[] = [];
+      const res = { writableEnded: false, write: (d: string) => { events.push(JSON.parse(d.replace(/^data: /, ''))); return true; }, on: () => res, end: () => undefined };
+      const stop = addLiveSubscriber(projectId, res as unknown as ServerResponse);
+      try { await citedReview(); } finally { stop(); }
+      const updates = events.filter((e) => e.type === 'cost-reviews.updated');
+      assert.ok(updates.length >= 2);
+      assert.equal(updates.at(-1)!.verified, 1, 'the last update says the verdicts of version 1 are stored');
+    });
   });
 
   it('delete removes the review and versions', async () => {

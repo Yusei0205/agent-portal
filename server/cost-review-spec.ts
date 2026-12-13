@@ -9,6 +9,8 @@
  */
 import { redactSecrets } from './agentcore-memory.ts';
 import type { PromptRepo } from './diagram-text.ts';
+import { parseCitation, type Citation } from './evidence.ts';
+import type { Verification } from './evidence-verify.ts';
 
 export const COST_REVIEW_FILE = 'cost-review.json';
 
@@ -50,7 +52,20 @@ export const AWS_ACCOUNT_USES = ['used', 'denied', 'partial', 'not-used'] as con
 export const COST_EXPLORER_USES = ['used', 'denied', 'not-used'] as const;
 
 export type Range = { low: number; high: number };
-export interface CostReviewSource { kind: (typeof SOURCE_KINDS)[number]; ref: string }
+/** The legacy `{kind, ref}` text shape (counts as "no citation") or a citation the portal can open and check. */
+export type CostReviewSource = { kind: (typeof SOURCE_KINDS)[number]; ref: string } | Citation;
+
+/** What a person reads for a source. */
+export function sourceLabel(s: CostReviewSource): string {
+  if ('ref' in s) return `${s.kind} ${s.ref}`;
+  switch (s.kind) {
+    case 'repo': return `repo ${s.repo}/${s.path}:${s.lines[0]}-${s.lines[1]}@${s.commit.slice(0, 7)}`;
+    case 'doc': return `doc ${s.doc}#${s.section}`;
+    case 'attachment': return `attachment ${s.name}:${s.lines[0]}-${s.lines[1]}`;
+    case 'run': return `run ${s.command}`;
+    default: return `person ${s.by}`;
+  }
+}
 export interface CostReviewAssumption { id: string; label: string; value: string; source: (typeof ASSUMPTION_SOURCES)[number] }
 export interface CostReviewComponent {
   id: string;
@@ -197,9 +212,31 @@ function range(v: unknown, where: string): Range {
   return { low, high };
 }
 
+/**
+ * A citation, with its text fields cleaned like any one-line field. One the portal cannot use (malformed, or a `person`
+ * citation, which only the portal UI makes) must not cost the whole review: it becomes a legacy text source whose
+ * ref says why it was ignored, and the finding then counts as "no citation" (see verifyVersion in cost-reviews.ts).
+ */
+export const IGNORED_CITATION = 'ignored citation: ';
+function citation(o: Record<string, unknown>, where: string): CostReviewSource {
+  try {
+    const c = parseCitation(o, where) as Record<string, unknown>;
+    for (const k of ['repo', 'path', 'doc', 'section', 'name', 'command']) {
+      if (typeof c[k] === 'string') c[k] = line(c[k], `${where} ${k}`, COST_REVIEW_LIMITS.shortChars, true);
+    }
+    return c as Citation;
+  } catch (e) {
+    const why = o.kind === 'person' ? 'person citations are made in the portal' : String((e as Error).message);
+    return { kind: 'file', ref: `${IGNORED_CITATION}${why}`.replace(/\s*\n\s*/g, ' ').slice(0, 250) };
+  }
+}
+
 function sources(v: unknown, where: string): CostReviewSource[] {
   return list(v, `${where} sources`, COST_REVIEW_LIMITS.sources).map((s, i) => {
     const o = obj(s, `${where} source ${i + 1}`);
+    if (typeof o.ref !== 'string' && ['repo', 'doc', 'attachment', 'run', 'person'].includes(String(o.kind))) {
+      return citation(o, `${where} source ${i + 1}`);
+    }
     return {
       kind: oneOf(o.kind, `${where} source ${i + 1} kind`, SOURCE_KINDS),
       ref: line(o.ref, `${where} source ${i + 1} ref`, COST_REVIEW_LIMITS.shortChars, true),
@@ -421,14 +458,14 @@ export function deriveCostReview(r: CostReview): DerivedCostReview {
 /**
  * The review in an agent's final reply when its file is not on this server. Markdown fields may hold their own ``` fences, so a
  * block does not simply end at the next ```: from the last ```json marker backwards, take the shortest span up to a following
- * ``` that parses as JSON with "components". Null when no block does.
+ * ``` that parses as JSON with `key` ("components" for a review). Null when no block does.
  *
  * The work is bounded for a hostile reply: a marker whose block does not start with `{` is skipped without parsing, and at
  * most REPLY_PARSE_ATTEMPTS spans are parsed in all.
  */
 const REPLY_PARSE_ATTEMPTS = 200;
 
-export function costReviewFromReply(reply: string): string | null {
+export function costReviewFromReply(reply: string, key = 'components'): string | null {
   const s = String(reply ?? '');
   const starts = [...s.matchAll(/```json[^\S\r\n]*\r?\n/gi)].map((m) => m.index! + m[0].length);
   let attempts = 0;
@@ -441,7 +478,7 @@ export function costReviewFromReply(reply: string): string | null {
       const block = s.slice(starts[i], end);
       try {
         const v: unknown = JSON.parse(block);
-        if (isObj(v) && 'components' in v) return block;
+        if (isObj(v) && key in v) return block;
       } catch { /* the block goes on past this fence */ }
     }
   }
@@ -498,11 +535,14 @@ export const COST_REVIEW_FORMAT = `{
     "saving": { "low": 120, "high": 180 },
     "effort": "S | M | L (every finding gets one)",
     "why": "Markdown", "fix": "Markdown",
-    "sources": [{ "kind": "file", "ref": "infra/vpc.ts:41" }]
+    "sources": [{ "kind": "repo", "repo": "repo-name", "path": "infra/vpc.ts", "lines": [41, 48], "commit": "<git rev-parse HEAD in that repository>" }]
   }],
   "billedOther": [{ "service": "AWS Support", "monthly": 29 }],
   "questions": ["what a person still has to answer"]
 }`;
+
+/** The citation shapes an agent may write, for prompts (person citations come from the portal UI only). */
+export const CITATION_SHAPES = '{"kind":"repo","repo":"repo-name","path":"path/in/repo","lines":[start,end],"commit":"<output of git rev-parse HEAD run in that repository>"}, {"kind":"doc","doc":"<file name in docs/md/>","section":"<heading>"}, {"kind":"attachment","name":"<attached file name>","lines":[start,end]}, or {"kind":"run","command":"<the exact shell command you ran>"}. Run git rev-parse HEAD in each repository you cite and use that commit.';
 
 /** The goal of a cost review session: what to read, how to price it and the exact shape of cost-review.json. */
 export function composeCostReviewPrompt(o: {
@@ -546,7 +586,7 @@ export function composeCostReviewPrompt(o: {
     `Steps:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
     `Write the result as JSON in exactly this shape (leave out what you have nothing for; at most ${L.components} components, ${L.connections} connections, ${L.findings} findings, ${L.assumptions} assumptions, ${L.sources} sources per entry):`,
     COST_REVIEW_FORMAT,
-    `Rules: every "monthlyCost" is for the whole group (all "count" items), not one item. Costs are numbers in USD per month with low <= high. Every number that was not given by the user or measured is marked "assumed" in "assumptions". "saving" only on "cost" findings, otherwise leave it out. Ids are short (letters, digits, "-", "_", "."), and every "from", "to", "componentIds" and "assumptionIds" entry names an existing id. Markdown fields are plain Markdown: no HTML, and no \`\`\` code fences inside JSON string values (indent code by four spaces instead). Cite files as repo-name/path/to/file.ext:line. Never write access keys, secret keys, passwords, tokens or account credentials into the review.`,
+    `Rules: every "monthlyCost" is for the whole group (all "count" items), not one item. Costs are numbers in USD per month with low <= high. Every number that was not given by the user or measured is marked "assumed" in "assumptions". "saving" only on "cost" findings, otherwise leave it out. Ids are short (letters, digits, "-", "_", "."), and every "from", "to", "componentIds" and "assumptionIds" entry names an existing id. Markdown fields are plain Markdown: no HTML, and no \`\`\` code fences inside JSON string values (indent code by four spaces instead). Cite each finding with sources the portal can open and check (a finding with none is marked "no citation"): ${CITATION_SHAPES} Never write access keys, secret keys, passwords, tokens or account credentials into the review.`,
     `When the file is written, end your reply with the same JSON in one fenced \`\`\`json block (the portal reads it from there when it cannot see your folder), then one sentence on the total and the biggest saving.`,
     'Do not change anything inside repos/ and do not create any other file.',
   ].filter(Boolean).join('\n');
@@ -587,7 +627,7 @@ export function orderFindings(findings: CostReviewFinding[]): CostReviewFinding[
 }
 
 /** The review as a Markdown document to hand to a client (and the source of the Word export). */
-export function costReviewMarkdown(r: DerivedCostReview, meta: { title: string; version: number; createdAt: string }): string {
+export function costReviewMarkdown(r: DerivedCostReview, meta: { title: string; version: number; createdAt: string; verification?: Record<string, Verification> | null }): string {
   const names = new Map(r.components.map((c) => [c.id, c.name]));
   const out: string[] = [
     `# ${meta.title}`,
@@ -644,7 +684,9 @@ export function costReviewMarkdown(r: DerivedCostReview, meta: { title: string; 
       );
       if (f.why) out.push(`**Why:** ${f.why}`);
       if (f.fix) out.push(`**Fix:** ${f.fix}`);
-      if (f.sources.length) out.push(`Sources: ${f.sources.map((s) => `${s.kind} ${s.ref}`).join('; ')}`);
+      if (f.sources.length) out.push(`Sources: ${f.sources.map(sourceLabel).join('; ')}`);
+      const v = meta.verification?.[f.id];
+      out.push(`Verification: ${v ? `${v.status}. ${v.reason}` : 'not verified'}`);
     }
   }
 
