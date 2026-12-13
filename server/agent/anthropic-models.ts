@@ -23,7 +23,8 @@ export function anthropicModelFor(model: string | null | undefined): string | un
   const m = (model ?? '').trim();
   if (!m) return undefined;
   if (ALIAS.test(m)) return m.toLowerCase();
-  if (CLAUDE_ID.test(m)) return m;
+  // Kiro writes versions with a dot (claude-opus-5.5); the Anthropic API only knows the dashed name.
+  if (CLAUDE_ID.test(m)) return m.replace(/(\d)\.(\d)/g, '$1-$2');
   return BEDROCK_ID.exec(m)?.[1].toLowerCase();
 }
 
@@ -39,7 +40,7 @@ export function resolveAnthropicModel(
   const fallback = anthropicModelFor(portalDefault) ?? DEFAULT_ANTHROPIC_RUN_MODEL;
   const own = (sessionModel ?? '').trim();
   if (!own) return { model: fallback };
-  if (ALIAS.test(own) || CLAUDE_ID.test(own)) return { model: own };
+  if (ALIAS.test(own) || CLAUDE_ID.test(own)) return { model: anthropicModelFor(own) ?? own };
   const mapped = anthropicModelFor(own);
   if (mapped) {
     return { model: mapped, note: `This session's model ${own} is a Bedrock name, so the run uses ${mapped}, the same model on your Anthropic sign-in.` };
