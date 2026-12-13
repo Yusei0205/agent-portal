@@ -9,7 +9,7 @@ const examples=[
 const EFFORTS=[['','Model default'],['low','Low'],['medium','Medium'],['high','High'],['xhigh','Extra high'],['max','Max']];
 const ENGINE_LABEL={'claude-code':'Claude','kiro':'Kiro','cursor':'Cursor',codex:'Codex'};
 // Effort reaches the model for Codex and for Claude on the Anthropic API or Amazon Bedrock. Kiro and Cursor have no setting for it.
-const EFFORT_ENGINES=new Set(['claude-code','codex']);
+const NO_EFFORT=new Set(['kiro','cursor']);
 
 async function readMaterial(file) {
   if(file.name.length>160) throw new Error('Use a shorter filename.');
@@ -113,7 +113,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       setStep('The director is planning your scenes…');
       const result=await api.post(endpoint+'/plan',{
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
-        credentialId:choice.credentialId,model:model||null,effort:EFFORT_ENGINES.has(choice.engine)&&effort?effort:null,
+        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,
       },job.signal);
       if(job.signal.aborted) return;
       setPlan(result);
@@ -170,14 +170,15 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
           <option value="">Provider default</option>
           {models.map(m=><option key={m.id} value={m.id}>{m.label||m.id}</option>)}
         </select></label>}
-        {EFFORT_ENGINES.has(choice?.engine)&&<label>Effort<select value={effort} onChange={e=>{reset();setEffort(e.target.value);}}>
+        <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{reset();setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
-        </select></label>}
+        </select></label>
         <label>Duration<select value={seconds} onChange={e=>{reset();setSeconds(Number(e.target.value));}}>
           {[6,10,15,20,30].map(n=><option key={n} value={n}>{n} seconds</option>)}
         </select></label>
       </div>
-      {choice?.engine&&!EFFORT_ENGINES.has(choice.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
+      {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
+      {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API or Bedrock) or Codex; pick a provider to also choose the model.</small>}
       <small>The director model plans the shots. A GPU renders them with ModernGL and GLSL, the soundtrack is synthesized, FFmpeg encodes the MP4. The model receives your prompt, text and image filenames. Images stay on this server.</small>
       {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. Install: <code>{renderer.install}</code></p>}
       <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer}

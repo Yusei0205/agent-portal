@@ -69,7 +69,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByText('notes.txt',{exact:true}).waitFor();
     const provider=page.getByLabel('Director provider');
     assert.deepEqual(await provider.locator('option').allInnerTexts(),['Automatic (portal or personal default)','Claude · Work plan','Codex · my ChatGPT account']);
-    assert.equal(await page.getByLabel('Effort').count(),0,'no effort setting for the automatic provider');
+    assert.equal(await page.getByLabel('Effort').isEnabled(),true,'effort can be set with the automatic provider too');
     await provider.selectOption({label:'Codex · my ChatGPT account'});
     await page.getByRole('option',{name:'GPT-5.5'}).waitFor({state:'attached'});
     await page.getByLabel('Director model').selectOption('gpt-5.5');
