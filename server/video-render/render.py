@@ -276,7 +276,48 @@ def saturn():
     return join(sphere(0.2, 0), _mesh(ring_p, ring_n, 1))
 
 
+def orca():
+    """One length unit, travelling along +X. The flukes bend with the spine in the vertex shader."""
+    def loft(axis, stations, part):
+        sections = np.asarray(stations)
+        t = np.linspace(0, 1, 65)
+        a = np.linspace(0, 2*math.pi, 48, endpoint=False)
+        # Cubic tangents across stations avoid creases in the silhouette.
+        s = t * (len(sections)-1)
+        k = np.minimum(s.astype(int), len(sections)-2)
+        h = (s-k)[:, None]
+        slopes = np.gradient(sections, axis=0)
+        curves = (sections[k] * (1-h)**2*(1+2*h) + sections[k+1]*h*h*(3-2*h)
+                  + slopes[k]*h*(1-h)**2 - slopes[k+1]*h*h*(1-h))
+        u,v,w,rv,rw = np.split(curves, 5, axis=1)
+        p = np.stack(np.broadcast_arrays(u, v+rv*np.cos(a), w+rw*np.sin(a)), -1)[:, :, axis]
+        n = np.cross(np.roll(p,-1,axis=1)-np.roll(p,1,axis=1), np.gradient(p,axis=0))
+        n /= np.maximum(np.linalg.norm(n,axis=2,keepdims=True), 1e-9)
+        def triangles(g):
+            b=np.roll(g,-1,axis=1)
+            return np.stack([g[:-1],b[:-1],g[1:],g[1:],b[:-1],b[1:]],axis=2)
+        return _mesh(triangles(p),triangles(n),part)
+    body=loft([0,1,2],[(x,y,0,h,h*r) for x,y,h,r in [
+        (-.48,0,.001,.8),(-.42,.001,.019,.55),(-.33,.006,.033,.62),(-.24,.009,.046,.7),
+        (-.13,.008,.068,.76),(-.01,.004,.087,.84),(.115,-.002,.099,.9),(.22,-.003,.105,.93),
+        (.316,-.002,.098,.99),(.39,.001,.086,.98),(.438,.002,.071,.96),(.473,-.005,.052,.99),
+        (.492,-.016,.034,1.1),(.501,-.022,.016,1.15),(.503,-.021,.001,1)]],0)
+    dorsal=loft([1,0,2],[(.062,.013,0,.101,.031),(.086,.008,0,.082,.023),
+        (.106,-.002,0,.055,.014),(.136,-.017,0,.036,.009),(.189,-.042,0,.023,.006),
+        (.231,-.065,0,.012,.004),(.237,-.075,0,.002,.001)],1)
+    parts=[body,dorsal]
+    for side in (-1,1):
+        parts.append(loft([1,2,0],[(side*z,x,y,h,.011*h/.05) for z,x,y,h in [
+            (.045,.232,-.043,.028),(.078,.217,-.059,.045),(.108,.188,-.086,.051),
+            (.139,.16,-.117,.053),(.167,.134,-.137,.045),(.18,.122,-.144,.028),(.185,.118,-.146,.003)]],2))
+        parts.append(loft([1,2,0],[(side*z,x,-.13*z,h,.009*h/.056) for z,x,h in [
+            (0,-.428,.03),(.021,-.437,.047),(.055,-.442,.05),(.094,-.456,.036),
+            (.13,-.481,.017),(.154,-.511,.001)]],3))
+    return join(*parts)
+
+
 BUILDERS = {
+    "orca": lambda p: orca(),
     "sphere": lambda p: sphere(), "box": lambda p: box(), "ring": lambda p: torus(),
     "cylinder": lambda p: lathe([(0, -0.5), (0.5, -0.5), (0.5, 0.5), (0, 0.5)], 64, False),
     "cone": lambda p: lathe([(0, -0.5), (0.5, -0.5), (0, 0.5)], 64, False),
@@ -285,7 +326,7 @@ BUILDERS = {
     "extrusion": lambda p: extrusion(p, 0.3),
     "rocket": lambda p: rocket(), "earth": lambda p: sphere(), "planet": lambda p: sphere(), "saturn": lambda p: saturn(),
 }
-KIND = {"earth": 1, "planet": 2, "saturn": 3, "rocket": 4}
+KIND = {"orca": 5, "earth": 1, "planet": 2, "saturn": 3, "rocket": 4}
 SURFACE = {"metal": 0, "matte": 1, "gloss": 2, "light": 3}
 
 # ── GLSL ──────────────────────────────────────────────────────────────────────
@@ -302,12 +343,27 @@ MESH_VS = """#version 330
 uniform mat4 u_mvp; uniform mat4 u_model; uniform mat3 u_nmat;
 in vec3 in_pos; in vec3 in_nrm; in float in_part;
 out vec3 v_wpos; out vec3 v_nrm; out vec3 v_obj; flat out float v_part;
-void main(){ v_wpos=(u_model*vec4(in_pos,1.)).xyz; v_nrm=normalize(u_nmat*in_nrm); v_obj=in_pos; v_part=in_part;
-  gl_Position=u_mvp*vec4(in_pos,1.); }
+uniform int u_kind; uniform float u_time; uniform vec3 u_swim;
+void main(){
+  vec3 p=in_pos,n=in_nrm;
+  if(u_kind==5){
+    float beat=u_time*2.45+u_swim.x;
+    float s=max(0.,.17-p.x),phase=beat-6.6*s;
+    float wave=.205*u_swim.y;
+    p.y+=wave*s*s*sin(phase)+.008*sin(beat);
+    n.x+=n.y*wave*(2.*s*sin(phase)-6.6*s*s*cos(phase));
+    if(in_part==1.)p.y=.068+(p.y-.068)*u_swim.z;
+    if(in_part==2.)p.y+=.023*sin(beat*.58+.6)*smoothstep(.05,.18,abs(p.z));
+    if(in_part==3.)p.y+=.41*(p.x+.43)*cos(phase)*u_swim.y;
+  }
+  v_wpos=(u_model*vec4(p,1.)).xyz; v_nrm=normalize(u_nmat*n); v_obj=in_pos; v_part=in_part;
+  gl_Position=u_mvp*vec4(p,1.); }
 """
 
 MESH_FS = """#version 330
 uniform vec3 u_cam; uniform vec3 u_albedo; uniform vec3 u_sky; uniform vec3 u_horizon;
+uniform vec3 u_grade;
+uniform int u_pattern; uniform float u_grain;
 uniform int u_surface; uniform int u_kind; uniform float u_time; uniform float u_space;
 in vec3 v_wpos; in vec3 v_nrm; in vec3 v_obj; flat in float v_part;
 out vec4 frag;
@@ -316,6 +372,9 @@ const vec3 KEY=normalize(vec3(-.45,.75,.55)); const vec3 FILL=normalize(vec3(.7,
 vec3 env(vec3 d){
   float h=smoothstep(-.25,.9,d.y); vec3 c=mix(u_horizon,u_sky,h);
   c+=vec3(1.,.95,.85)*2.4*pow(max(dot(d,KEY),0.),40.)+vec3(.6,.75,1.)*.9*pow(max(dot(d,FILL),0.),20.);
+  float x=atan(d.x,d.z)+.22*sin(.7*u_time);
+  c+=vec3(1.,.94,.85)*1.8*(1.-smoothstep(.05,.19,abs(x+1.25)))*smoothstep(-.8,.1,d.y);
+  c+=vec3(.66,.82,1.)*.94*(1.-smoothstep(.03,.11,abs(x-1.6)));
   c+=.12*smoothstep(0.,1.,-d.y)*u_horizon+.04;
   return c; }
 vec3 light(vec3 N, vec3 albedo){
@@ -339,7 +398,38 @@ vec3 surface(int kind, vec3 N, vec3 V, vec3 albedo, vec3 o){
 void main(){
   vec3 N=normalize(v_nrm); vec3 V=normalize(u_cam-v_wpos); if(dot(N,V)<0.) N=-N;
   vec3 col; int part=int(v_part+.5);
-  if(u_kind==1){ // earth
+  if(u_kind==5){
+    vec3 p=v_obj;
+    float x=p.x,y=p.y,z=abs(p.z);
+    float jaw=-.055+.032*smoothstep(.32,.5,x)+.005*sin(x*33.);
+    float belly=1.-smoothstep(jaw-.002,jaw+.002,y);
+    vec2 m=vec2((x-.292)/.057,(y-.017-.28*(x-.292))/.019);
+    float white=max(belly,1.-smoothstep(.93,1.,length(m*vec2(1.,1.+.33*m.x))));
+    float flank=length(vec2((x+.15)/.105,(y+.042+.24*(x+.15))/.016));
+    white=max(white,1.-smoothstep(.91,1.,flank));
+    float saddle=length(vec2((x+.106+.9*(y-.045))/.035,(y-.061)/.036));
+    vec3 skin=mix(vec3(.001,.002,.004),vec3(.71,.84,.82),part==0?white:0.);
+    if(part==0){
+      skin+=vec3(.13,.16,.18)*(1.-smoothstep(.52,1.2,saddle));
+      vec2 eye=vec2((x-.363)/.009,(y+.012)/.005);
+      float line=abs(y-jaw-.008+.01*smoothstep(.39,.49,x));
+      skin*=1.-.96*smoothstep(.34,.41,x)*(1.-smoothstep(.001,.0023,line));
+      skin+=vec3(.03,.027,.018)*(1.-smoothstep(.81,1.,length(eye)));
+      skin*=smoothstep(.34,.6,length(eye));
+      skin+=vec3(.8,.95,1.)*(1.-smoothstep(.04,.24,length(eye-vec2(.25,.31))));
+    }
+    float rim=pow(1.-clamp(dot(N,V),0.,1.),3.);
+    vec3 q=v_wpos*1.55+vec3(.18*u_time,.27*u_time,0.);
+    float ripple=fbm(q*.66)+.05*vnoise(q*7.);
+    float lines=pow(max(0.,1.-abs(ripple-.48)*11.),3.);
+    vec3 L=normalize(vec3(-.42,1.,.28));
+    float light=max(0.,dot(N,L));
+    float sheen=pow(max(0.,dot(reflect(-V,N),L)),12.);
+    vec3 ocean=vec3(.23,.72,.93);
+    col=skin*ocean*(.22+light*(.85+lines));
+    col+=ocean*(rim*(.035+.29*light)+.078*sheen+(.025+.21*lines)*light*light);
+    col+=vec3(.001,.006,.012)*(1.+2.*rim);
+  } else if(u_kind==1){ // earth
     vec3 d=normalize(v_obj); float lat=abs(d.y);
     float land=smoothstep(.5,.54,fbm(d*3.1+4.)); float mount=fbm(d*9.);
     vec3 ocean=mix(vec3(.01,.06,.2),vec3(.02,.2,.4),fbm(d*14.));
@@ -362,8 +452,26 @@ void main(){
     else if(part==1){ vec3 R=reflect(-V,N); col=vec3(.03,.18,.45)+env(R)*.9+pow(max(dot(R,KEY),0.),90.)*2.; }
     else if(part==2) col=surface(2,N,V,u_albedo,v_obj);
     else { float t=clamp((v_obj.y+.5)/.14,0.,1.); col=mix(vec3(1.,.9,.5)*3.,vec3(1.,.35,.05)*2.,1.-t); }
-  } else col=surface(u_surface,N,V,u_albedo,v_obj);
-  frag=vec4(col,1.);
+  } else {
+    vec3 a=u_albedo;
+    if(u_pattern>0){
+      vec3 p=v_obj*u_grain;
+      float f=fbm(p*5.);
+      if(u_pattern==1)a=mix(a,a*.18,pow(1.-abs(sin(8.*p.x+15.*f)),3.));
+      if(u_pattern==2)a*=.48+.52*abs(sin(66.*length(p.xz)+f*10.));
+      if(u_pattern==3){
+        vec2 tile=vec2(atan(p.z,p.x)*7.,p.y*30.);
+        tile.x+=.5*mod(floor(tile.y),2.);
+        float edge=smoothstep(.31,.53,length(fract(tile)-.5));
+        a*=1.-edge*.45;
+      }
+      if(u_pattern==4)a*=.38+f+.16*vnoise(p*120.);
+      if(u_pattern==5)a+=sqrt(a)*pow(1.-abs(dot(N,V)),2.)*.75;
+    }
+    col=surface(u_surface,N,V,a,v_obj);
+  }
+  // Pack distance into HDR alpha for the depth-aware lens pass.
+  frag=vec4(col*u_grade,length(u_cam-v_wpos)/40.);
 }
 """
 
@@ -383,7 +491,35 @@ void main(){
   else {
     float h=smoothstep(.0,1.,uv.y); c=mix(u_horizon,u_sky,h);
     vec2 q=(uv-vec2(.5,.45))*vec2(u_res.x/u_res.y,1.); c*=1.+.3*exp(-dot(q,q)*3.5); // soft studio spot
-    if(u_space>.5){
+    if(u_space>1.5){
+      // Refracted sun, perspective waves, scattering and drifting suspended particles.
+      float time=u_time*.23;
+      vec2 ray=vec2((uv.x-.33)*u_res.x/u_res.y,1.015-uv.y);
+      vec2 surfaceUV=vec2(ray.x,1.)/max(.075,ray.y+.075);
+      vec3 wave=vec3(surfaceUV*vec2(1.25,.96),time);
+      float foam=fbm(wave+vec3(time,0.,0.))+.18*fbm(wave*4.1-time);
+      float sky=smoothstep(.73,1.,uv.y+.025*(foam-.5));
+      float zone=length(ray*vec2(.76,1.35));
+      float sun=exp(-2.65*zone);
+      float shaft=atan(ray.x,ray.y+.2);
+      float scatter=.65*fbm(vec3(shaft*23.,ray.y*.64,time*.47))+
+                    .35*vnoise(vec3(shaft*84.,time*.43,2.));
+      c=mix(vec3(.0004,.005,.018),vec3(.002,.127,.21),pow(uv.y,1.65));
+      c+=vec3(.16,.65,.74)*sun*pow(scatter,2.8)*3.;
+      c+=sky*vec3(.14,.75,.88)*(.04+.96*sun)*pow(max(0.,foam-.22),3.)*5.;
+      c+=vec3(1.,.95,.78)*pow(sun,5.)*(.08+smoothstep(.5,.87,foam)*4.);
+      c+=vec3(.01,.11,.14)*sun;
+      for(int i=0;i<3;i++){
+        float level=float(i);
+        vec2 grid=uv*vec2(u_res.x/u_res.y,1.)*(54.-level*21.);
+        vec2 dust=grid+vec2(time*(2.+level),-time*.63);
+        vec2 id=floor(dust);
+        vec2 offset=.17+.66*vec2(hash31(vec3(id,4.)),hash31(vec3(id,17.)));
+        vec2 d=fract(dust)-offset;
+        float strength=smoothstep(.89,1.,hash31(vec3(id,32.+level)));
+        c+=vec3(.19,.47,.48)*strength*exp(-dot(d,d)*1050.)*(.1+sun)*(.75-.21*level);
+      }
+    }else if(u_space>.5){
       vec3 p=vec3(uv*vec2(u_res.x/u_res.y,1.)*3.,u_time*.01);
       float n=fbm(p*1.3)*fbm(p*2.7+9.); c+=mix(u_horizon,u_sky*4.,fbm(p*.7+3.))*smoothstep(.12,.5,n)*.9;
       vec2 g=uv*vec2(u_res.x/u_res.y,1.)*vec2(150.); vec2 id=floor(g); float r=hash31(vec3(id,1.7));
@@ -394,12 +530,23 @@ void main(){
 """
 
 POST_FS = """#version 330
-uniform sampler2D u_tex; uniform vec2 u_res; uniform float u_time; uniform float u_fade;
+uniform float u_focus; uniform sampler2D u_tex; uniform vec2 u_res; uniform float u_time; uniform float u_fade;
 in vec2 v_uv; out vec4 frag;
 """ + NOISE + """
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){
   vec2 px=1./u_res; vec3 c=texture(u_tex,v_uv).rgb;
+  if(u_focus>0.){
+    float radius=smoothstep(.65,4.,abs(texture(u_tex,v_uv).a*40.-u_focus))*u_res.y*.006;
+    if(radius>.25){
+      vec3 sum=c;
+      for(int k=1;k<=16;k++){
+        float a=float(k)*2.39996;
+        sum+=texture(u_tex,v_uv+px*radius*sqrt(float(k)/16.)*vec2(cos(a),sin(a))).rgb;
+      }
+      c=sum/17.;
+    }
+  }
   vec3 b=vec3(0.); float wsum=0.; // cheap bloom from the bright parts
   for(int i=-3;i<=3;i++) for(int j=-3;j<=3;j++){ vec3 s=texture(u_tex,v_uv+vec2(i,j)*px*5.).rgb; float w=exp(-float(i*i+j*j)*.12); b+=max(s-1.,0.)*w; wsum+=w; }
   c+=b/wsum*.9;
@@ -472,7 +619,11 @@ class Scene:
             self.programs[source] = scene_program.load(source, sys.modules[__name__])
         return self.programs[source]
 
-    def _draw(self, mp, proj, view, vao, pos, rot, size, color, surface, kind):
+    def _draw(self, mp, proj, view, vao, pos, rot, size, color, surface, kind, part=None):
+        part = part or {}
+        put(mp,"u_swim",tuple(part.get("rig",(0.,1.,1.))))
+        put(mp,"u_pattern",{"marble":1,"wood":2,"scales":3,"stone":4,"silk":5}.get(part.get("texture"),0))
+        put(mp,"u_grain",part.get("grain",1.))
         model = translate(pos) @ rotation(*rot) @ scale(size)
         mp["u_model"].write(gl(model))
         mp["u_mvp"].write(gl(proj @ view @ model))
@@ -487,18 +638,37 @@ class Scene:
         ctx = self.ctx
         aspect = self.w / self.h
         sky, horizon = linear(shot["sky"]), linear(shot["horizon"])
-        space = 1.0 if shot.get("environment") == "space" else 0.0
+        space = {"space":1., "underwater":2.}.get(shot.get("environment"),0.)
+        parts=self._program(shot["program"])(t) if shot.get("program") else []
+        if any(o["shape"]=="orca" for o in shot.get("objects",[])) or any("rig" in p for p in parts):
+            space=2.
         e = smooth(t)
         dist, fov = 9.5, math.radians(35)
         cam = shot["camera"]
         eye, target = np.array([0.0, 0.0, dist]), np.zeros(3)
         if cam == "push":
             eye[2] = dist * (1.18 - 0.3 * e)
+        elif cam == "pull":
+            eye[2] = dist * (.92 + .34 * e)
+        elif cam == "crane":
+            eye[1] = -1.2 + 4.1 * e
+            eye[2] -= 1.4 * e
+        elif cam == "track":
+            hero = (parts or shot.get("objects") or [{}])[0]
+            target = np.array(hero.get("position", [0, 0, 0])) + e * np.array(hero.get("move", [0, 0, 0]))
+            eye += target + np.array([1.6 * e - .8, .5, 0])
         elif cam == "orbit":
             a = -0.42 + 0.84 * e
             eye = np.array([dist * math.sin(a), 0.5, dist * math.cos(a)])
         elif cam == "pan":
             eye[0], target[0] = -1.0 + 2.0 * e, -0.4 + 0.8 * e
+        if shot.get("lens"):
+            lens = shot["lens"]
+            eye = (1-e)*np.array(lens["start"])+e*np.array(lens["end"])
+            target = (1-e)*np.array(lens["aim"])+e*np.array(lens["aimEnd"])
+            fov = math.radians(lens["fov"])
+            if np.linalg.norm((eye-target)[[0,2]]) < .01:
+                eye[2] += .1
         view = look_at(eye, target)
         proj = perspective(fov, aspect, 0.1, 100.0)
 
@@ -521,6 +691,7 @@ class Scene:
 
         ctx.enable(self.mgl.DEPTH_TEST)
         mp = self.mesh_prog
+        put(mp, "u_grade", {"warm": (1.18, .98, .78), "cool": (.77, .96, 1.22)}.get(shot.get("lighting"), (1., 1., 1.)))
         put(mp, "u_cam", tuple(eye))
         put(mp, "u_sky", sky); put(mp, "u_horizon", horizon); put(mp, "u_time", clock); put(mp, "u_space", space)
         for obj in shot.get("objects", []):
@@ -531,11 +702,11 @@ class Scene:
             rot = rot + np.array(obj.get("spin", (0, 0, 0)), dtype=float) * t
             self._draw(mp, proj, view, vao, pos, rot, obj["size"], obj["color"], obj.get("surface"), KIND.get(shape, 0))
         if shot.get("program"):
-            for part in self._program(shot["program"])(t):
+            for part in parts:
                 buf = self.ctx.buffer(np.ascontiguousarray(part["mesh"], dtype="f4").tobytes())
                 vao = self.ctx.vertex_array(mp, [(buf, "3f 3f 8x 1f", "in_pos", "in_nrm", "in_part")])
                 try:
-                    self._draw(mp, proj, view, vao, part["position"], part["rotation"], part["size"], part["color"], part["surface"], 0)
+                    self._draw(mp, proj, view, vao, part["position"], part["rotation"], part["size"], part["color"], part["surface"], 5 if "rig" in part else 0, part)
                 finally:
                     vao.release(); buf.release()
 
@@ -544,6 +715,7 @@ class Scene:
         ctx.disable(self.mgl.DEPTH_TEST)
         self.hdr_tex.use(0)
         pp = self.post_prog
+        put(pp, "u_focus", float(np.linalg.norm(eye - [0, 0, shot["focus"]])) if "focus" in shot else 0.)
         pp["u_tex"].value, pp["u_res"].value, pp["u_time"].value, pp["u_fade"].value = 0, (self.w, self.h), clock, fade
         self.post_vao.render(self.mgl.TRIANGLE_STRIP)
         raw = self.out.read(components=3)
@@ -693,8 +865,9 @@ def ffmpeg_exe():
 
 def size_for(job):
     height = int(job.get("height") or 720)
-    width = int(round(height * 9 / 16)) if job["portrait"] else int(round(height * 16 / 9))
-    return width - width % 2, height - height % 2
+    width = int(round(height * 16 / 9))
+    dims = (width - width % 2, height - height % 2)
+    return dims[::-1] if job["portrait"] else dims
 
 
 def timeline(job):
@@ -730,8 +903,24 @@ def mix_audio(job, durs, clips):
     total = sum(durs)
     starts = [sum(durs[:i]) for i in range(len(durs))]
     music = synth_audio(total, starts[1:], int(job.get("seed") or 7)).astype("f4") / 32767.0 if job.get("music") else None
+    rng = np.random.default_rng(int(job.get("seed") or 7))
+    for shot, start, length in zip(job["shots"], starts, durs):
+        effect = shot.get("effect")
+        if not effect:
+            continue
+        if music is None:
+            music = np.zeros((int(total * SR), 2), dtype="f4")
+        section = music[int(start * SR):int((start + length) * SR)]
+        t = np.arange(len(section)) / SR
+        noise = rng.normal(size=len(t))
+        span = {"surf": 20, "wind": 110, "engine": 45}[effect]
+        wave = np.convolve(noise, np.ones(span) / math.sqrt(span), mode="same")
+        if effect == "engine":
+            wave += np.sin(2 * np.pi * (46 * t + 2 * t * t))
+        swell = .65 + .35 * np.sin(t * (1.7 if effect == "surf" else .7))
+        section += (.044 * swell * wave * np.minimum(1., np.minimum(t, length-t)*4))[:, None]
     if not any(c is not None for c in clips):
-        return None if music is None else (music * 32767).astype("<i2")
+        return None if music is None else (np.clip(music,-1,1) * 32767).astype("<i2")
     n = int(total * SR)
     voice, duck = np.zeros(n, dtype="f4"), np.zeros(n, dtype="f4")
     for start, clip in zip(starts, clips):
@@ -749,6 +938,29 @@ def mix_audio(job, durs, clips):
         mixed += music[:n] * (1 - 0.7 * duck)[:, None] * 0.9
     peak = float(np.max(np.abs(mixed))) or 1.0
     return (mixed / max(1.0, peak / 0.98) * 32767).astype("<i2")
+
+
+def review_frames(job):
+    """Three instants per shot for composition and continuity review."""
+    from PIL import Image
+    w, h = (270, 480) if job["portrait"] else (480, 270)
+    scene = Scene(w, h, job.get("images", []))
+    each, _ = timeline(job)
+    sheet = Image.new("RGB", (w * 3, h * len(job["shots"])))
+    issues = []
+    for i, shot in enumerate(job["shots"]):
+        samples = []
+        for j, t in enumerate((.12, .5, .88)):
+            frame = np.array(scene.frame(shot, t, (i+t)*each, 1., job["seconds"]))
+            samples.append(frame[::4, ::4].astype("f4"))
+            overlay(frame, caption_layer(shot.get("caption", ""), w, h), 1.)
+            sheet.paste(Image.fromarray(frame), (j*w, i*h))
+        if min(np.std(a.mean(axis=2)) for a in samples) < 3 and not shot.get("caption"):
+            issues.append(f"Shot {i+1} appears blank or has very low contrast")
+        if shot["camera"] != "still" and max(np.mean(np.abs(a-samples[0])) for a in samples[1:]) < 1.3:
+            issues.append(f"Shot {i+1} has little visible movement")
+    sheet.save(os.path.join(os.path.dirname(job["out"]), "review.jpg"), quality=90)
+    print(json.dumps({"issues": issues}))
 
 
 def render_preview(job):
@@ -795,12 +1007,17 @@ def render_video(job):
     if audio is not None:
         wav = out + ".wav"
         write_wav(wav, audio)
-    scene = Scene(width, height, job.get("images", []))
+    footage = job.get("clips")
+    scene = None if footage else Scene(width, height, job.get("images", []))
+    decoder, current = None, None
     layers = [caption_layer(s.get("caption", ""), width, height) for s in job["shots"]]
     cmd = [exe, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "-"]
     if wav:
         cmd += ["-i", wav]
     cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", str(job.get("crf") or 21), "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    # Reserve room for AAC and container overhead within the portal output limit.
+    rate = int(182000 / seconds)
+    cmd += ["-maxrate", f"{rate}k", "-bufsize", f"{rate}k"]
     if wav:
         cmd += ["-c:a", "aac", "-b:a", "160k", "-shortest"]
     cmd += [out]
@@ -814,7 +1031,26 @@ def render_video(job):
             t = min(1.0, local / each)
             edge = 0.3
             fade = min(smooth(local / edge), smooth((each - local) / edge))
-            frame = np.array(scene.frame(job["shots"][i], t, clock, fade, seconds))
+            if footage:
+                if current != i:
+                    if decoder:
+                        decoder.kill()
+                        decoder.wait()
+                        decoder.stdout.close()
+                    current = i
+                    vf = (f"setpts={each / (81/16):.8f}*PTS,scale={width}:{height}:force_original_aspect_ratio=increase,"
+                          f"crop={width}:{height},fps={fps},tpad=stop_mode=clone:stop_duration=1")
+                    decoder = subprocess.Popen([exe, "-loglevel", "error", "-protocol_whitelist", "file,pipe",
+                                                "-f", "mov", "-i", footage[i], "-an", "-vf", vf,
+                                                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+                raw = decoder.stdout.read(width * height * 3)
+                if len(raw) != width * height * 3:
+                    raise ValueError("Incomplete footage for shot " + str(i+1))
+                frame = np.frombuffer(raw, dtype=np.uint8).reshape(height,width,3).copy()
+                if fade < 1:
+                    frame[:] = frame * fade
+            else:
+                frame = np.array(scene.frame(job["shots"][i], t, clock, fade, seconds))
             overlay(frame, layers[i], min(smooth(local / 0.5), smooth((each - local) / 0.5)))
             proc.stdin.write(frame.tobytes())
             if f % 5 == 0:
@@ -824,6 +1060,10 @@ def render_video(job):
         if proc.wait() != 0:
             raise SystemExit("FFmpeg failed: " + err[-400:])
     finally:
+        if decoder:
+            decoder.kill()
+            decoder.wait()
+            decoder.stdout.close()
         if proc.poll() is None:
             proc.kill()
         if wav and os.path.exists(wav):
@@ -879,13 +1119,13 @@ def check():
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("check", "preview", "render", "validate"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("check", "preview", "render", "validate", "review"):
         raise SystemExit(__doc__)
     if sys.argv[1] == "check":
         return check()
     with open(sys.argv[2], encoding="utf8") as handle:
         job = json.load(handle)
-    {"preview": render_preview, "render": render_video, "validate": validate}[sys.argv[1]](job)
+    {"review": review_frames, "preview": render_preview, "render": render_video, "validate": validate}[sys.argv[1]](job)
 
 
 if __name__ == "__main__":

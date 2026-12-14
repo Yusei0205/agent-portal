@@ -77,6 +77,7 @@ export interface CodexTurnOptions {
   openClient: () => Promise<CodexClient>;
   managedAuth: boolean;
   prompt?: string;
+  imageUrls?: string[];
   onThread?: (id: string) => Promise<void>;
   onUsage?: (usage: Omit<CodexTurnResult, 'text'>) => Promise<void>;
   config?: Record<string, unknown>;
@@ -212,7 +213,7 @@ export async function driveCodexTurn(ctx: CodexSessionContext, options: CodexTur
     await options.onThread?.(threadId);
     emit('status', { text: 'Codex is running with your ChatGPT sign-in. Dollar cost is not reported by Codex.' });
     turnRequested = true;
-    const started = await client.request('turn/start', { threadId, input: [{ type: 'text', text: options.prompt ?? run.goal }] });
+    const started = await client.request('turn/start', { threadId, input: [{ type: 'text', text: options.prompt ?? run.goal }, ...(options.imageUrls ?? []).map(url => ({type:'image',url}))] });
     turnId ||= started.turn?.id ?? '';
     if (turnId) flushUsage();
     await completed;

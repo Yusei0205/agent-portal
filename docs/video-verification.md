@@ -42,3 +42,38 @@ Evidence (this Windows machine, RTX 5060 Ti, Python 3.14, piper-tts 1.9.1):
 - CI and the test suite use `PORTAL_VIDEO_FAKE_VOICE=1` (a tone as long as the words would take) because tests must not use the network.
 
 Gaps: the program checker is a whitelist plus a time limit inside the renderer subprocess, not an operating-system sandbox, so run the renderer in a container on a shared server. The director has not yet been run against a real model to write a program (only against stubs). Piper voice quality was not listened to by the author.
+
+## Short-prompt workflow, 14 December 2026
+
+Working tree based on eb91ec1, built asset main-MAOP36NG.js. The examples below are local evidence in the ignored qa folder.
+
+- In Chrome against an isolated signed-in portal project, choose AI director, landscape, 6 seconds, 1080p and Generate video. The prompt "An orca swimming peacefully with relaxing music" used real Kiro, local frame checks, ModernGL and FFmpeg. The MP4 played 180 frames in 6 seconds with audible music and surf. No narration was requested or generated. See qa/movie.log, qa/movie.json, qa/movie-frame.png and qa/movie-kyuubit.mp4 (SHA-256 FA178563FA230BC64EA4836726AC3426C8323CFA0D6ABD831670C90B465C26C5).
+- Reused the scene directly through renderVideo, requested portrait 2160p with a supplied sentence and the installed Lessac voice, music and effects off. FFmpeg confirmed 2160 by 3840 H.264 at 30 fps and stereo AAC. The browser file-URL meter read zero. The extracted WAV was audible and contained the expected sentence. FFmpeg measured a -0.9 dB peak. See qa/movie-speaker.log and qa/movie-4k.mp4 (SHA-256 E56B50E8D9A8782EC7450E8D054BA887FD71D265E471DCC09AE3DECABF766E08).
+- Build and typecheck passed. Test mapping had zero errors and warnings about local Python bytecode caches. With PLAYWRIGHT_CHANNEL=chrome, npm run test:file -- test/codex.test.ts test/video-footage.test.ts test/video-render.test.ts test/video.test.ts test/web-video.test.ts test/kiro-text-call.test.ts test/text-model-effort.test.ts test/help-content.test.ts reported 59 passes and one CI-only skip (qa/movie-tests.log).
+- Incomplete live verification covers reference analysis, vision-based revision and the paid Wan provider. The vision response and fal.ai calls were simulated in tests. Recheck with an image-capable sign-in and a permitted billable clip before claiming live provider support. No full QA or CI result applies to this revision.
+
+## Local Python and GLSL follow-up, 14 December 2026
+
+Working tree on eb91ec1. Repeat the Chrome steps above with real Kiro, no footage key and the two prompts below. Inspect Scene code, play the preview to the end, then download and play the MP4. Each preview reported 1920 x 1080, six seconds, 180 frames, nonzero audio and empty narration. Both downloaded files independently reached the end in Chrome (qa/playback.log). Evidence files are local and ignored. Model output varies.
+
+- "An orca swimming peacefully with relaxing music" produced Python motion using the articulated orca helper. See qa/cinema.json, qa/cinema.log, qa/cinema-frame.png and qa/cinema-kyuubit.mp4 (SHA-256 5A7353461E2661ED622381DD250F0DE322EC3D467D5126067610FBB14A617708). This run preceded the invalid-plan retry change.
+- "A marble vase with gold trim turning slowly on a stone plinth, with relaxing music. Use Python scene code." initially returned an invalid plan. After adding validation feedback, a fresh run generated a custom lathe profile. See qa/vase.json, qa/vase.log, qa/vase-frame.png and qa/vase-kyuubit.mp4 (SHA-256 7A1ECD2B606D779FA590418E97D0C2709CC6E130E9053DDD3670D7BF14A4725A). The correction sequence itself was tested with scripted model replies.
+- Final build main-HE6C4L7W.js served on port 8787 (HTTP 200). Both real generations used isolated test projects. The focused command above passed 60 tests with one CI-only skip (qa/cinema-tests.log). Typecheck passed. Mapping reported five warnings from three local Python caches and zero errors.
+- The renders are stylized, with bright underwater dots and gold rings extending past the vase. No proof of photorealism, parity with a Codex reference, or live Codex account generation. No paid provider used.
+
+## Proposed next experiment for realism
+
+Keep the existing local renderer available. Prototype Blender Cycles on the
+portal server with physically based materials, lighting and camera settings.
+Use the same short orca and vase prompts above, without a separate video
+generation service. Keep narration off unless the prompt requests it.
+
+Have a vision-capable director inspect low-resolution frames from the start,
+middle and end of each shot. Check anatomy, contact between objects, material
+appearance, framing and motion continuity. Allow a bounded revision pass before
+the full render and keep the before and after previews for comparison.
+
+This is a proposal. Compare the rendered clips with the original Codex
+reference and current ModernGL output at the same resolution and duration.
+Record render time, GPU memory use, visible defects and playback evidence
+before deciding whether to make Cycles the default.

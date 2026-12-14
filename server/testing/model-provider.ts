@@ -101,6 +101,8 @@ export interface CallTextModelOptions {
    * Each entry is a raw image buffer, its MIME type, and a filename (for diagnostics).
    */
   images?: Array<{ data: Buffer; mimeType: string; filename: string }>;
+  /** Only the director opts into sending reference images and rendered frames to local Codex. */
+  directorVision?: boolean;
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -250,9 +252,12 @@ export async function callTextModel(
   }
   if (personalEngine === 'codex' || (!personalEngine && settings.provider.mode === 'codex')) {
     if (!createdBy) throw new Error('Codex AI generation requires a signed-in portal user with a ChatGPT connection.');
-    if (images.length) throw new Error('Codex portal AI generation currently accepts text only. Remove image attachments or select an image-capable provider.');
+    if (images.length && !opts.directorVision) {
+      throw new Error('Codex portal AI generation accepts text only outside AI Director.');
+    }
+    const imageUrls = images.map(img=>'data:'+img.mimeType+';base64,'+img.data.toString('base64'));
     const { callCodexText } = await import('../agent/codex-text.ts');
-    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null), undefined, effort);
+    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null), undefined, effort, imageUrls);
   }
 
   // A person who works with Kiro has a Kiro credential and no Claude one: the prompt goes to the Kiro runner.

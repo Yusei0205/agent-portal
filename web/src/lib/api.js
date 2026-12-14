@@ -29,7 +29,6 @@ async function requestUpload(url, formData) {
       headers,
       body: formData,
       credentials: 'same-origin',
-      signal,
     });
   } catch {
     throw new ApiError(0, 'Cannot reach the portal server. Check that it is running.');
@@ -88,8 +87,10 @@ async function request(method, url, body, retried = false, signal) {
       headers,
       body: payload,
       credentials: 'same-origin',
+      signal,
     });
   } catch {
+    signal?.throwIfAborted();
     throw new ApiError(0, 'Cannot reach the portal server. Check that it is running.');
   }
   const contentType = res.headers.get('content-type') || '';

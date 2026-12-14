@@ -57,7 +57,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     const base='http://localhost/api/projects/test/video';
     let planned:any, rendered:any;
     const shot={image:1,caption:'Hello',sky:'#112233',horizon:'#554433',camera:'push',objects:[]};
-    await page.route(base+'/plan',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{music:false,shots:[shot]}});});
+    await page.route(base+'/direct',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{review:{reviewed:false,issues:[],revisions:0},plan:{music:false,shots:[shot]}}});});
     await page.route(base+'/preview',route=>route.fulfill({json:{frames:[{shot:1,data:tinyPng}]}}));
     await page.route(base+'/progress',route=>route.fulfill({json:{progress:.5,log:[{at:Date.now(),text:'The model replied (812 characters). Checking the shot list'}]}}));
     await page.route(base+'/render',route=>{rendered=route.request().postDataJSON();return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
@@ -67,6 +67,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
       {name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('Greet viewers')},
     ]);
     await page.getByText('notes.txt',{exact:true}).waitFor();
+    await page.getByText("Advanced settings").click();
     const provider=page.getByLabel('Director provider');
     assert.deepEqual(await provider.locator('option').allInnerTexts(),['Automatic (portal or personal default)','Claude · Work plan','Codex · my ChatGPT account']);
     assert.equal(await page.getByLabel('Effort').isEnabled(),true,'effort can be set with the automatic provider too');
@@ -76,7 +77,9 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByLabel('Effort').selectOption('xhigh');
     await page.getByRole('button',{name:'Generate scenes'}).click();
     await page.getByLabel('Shot 1').waitFor();
-    assert.deepEqual(planned,{prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
+    assert.equal(planned.references.length,1);
+    assert.equal(planned.references[0].mime_type,'image/png');
+    assert.deepEqual(planned,{references:planned.references,shareImages:false,revisions:1,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
       credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',voice:null});
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
@@ -87,7 +90,46 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     assert.equal(rendered.plan.shots[0].caption,'Good morning');
     assert.equal(rendered.images.length,1);
     assert.equal(rendered.seconds,10);
+    assert.equal(rendered.resolution,1080);
     });
+});
+
+test('unresolved review holds export, excludes narration and requires fresh consent for paid footage', async()=>{
+  await withStudio(async page=>{
+    const base='http://localhost/api/projects/test/video';
+    let request:any,paid:any;
+    await page.route(base,route=>route.fulfill({json:{ok:true,footage:true}}));
+    await page.route(base+'/direct',route=>{
+      request=route.request().postDataJSON();
+      return route.fulfill({json:{review:{reviewed:true,issues:['Shot 1 clipped'],revisions:1},
+        plan:{music:true,shots:[{caption:'',image:0,footage:'Camera follows the whale'}]}}});
+    });
+    await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[]}}));
+    await page.route(base+'/preview',route=>route.fulfill({json:{frames:[]}}));
+    await page.route(base+'/footage',route=>{
+      paid=route.request().postDataJSON();
+      return route.fulfill({json:{data:Buffer.from('mock').toString('base64')}});
+    });
+    await page.getByLabel('Describe your video').fill('A whale with no voice-over');
+    await page.getByText('Advanced settings').click();
+    await page.getByLabel('Also prepare optional paid footage prompts').check();
+    await page.getByRole('button',{name:'Generate video'}).click();
+    await page.getByText(/Automatic export paused/).waitFor();
+    assert.equal(request.voice,null);
+    assert.equal(await page.locator('video').count(),0);
+    await page.getByText(/Realistic footage/).click();
+    const consent=page.getByLabel(/Send these prompts/);
+    const button=page.getByRole('button',{name:'Generate paid footage'});
+    assert.ok(await button.isDisabled());
+    await consent.check();
+    await page.getByLabel('Clip 1').fill('A whale dives into the ocean');
+    assert.ok(await button.isDisabled());
+    await consent.check();
+    await button.click();
+    await page.getByRole('link',{name:'Download MP4'}).waitFor();
+    assert.equal(paid.confirmClips,1);
+    assert.equal(paid.plan.shots[0].footage,'A whale dives into the ocean');
+  });
 });
 
 test('AI director explains how to install the renderer when the server has none', async () => {
@@ -104,13 +146,13 @@ test('AI director with a voice shows editable narration and the scene code, and 
   await withStudio(async page=>{
     const base='http://localhost/api/projects/test/video';
     let planned:any, rendered:any;
-    await page.route(base+'/plan',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{music:true,shots:[
-      {image:0,caption:'',sky:'#112233',horizon:'#554433',camera:'orbit',objects:[],narration:'Meet Orca Cloud.',program:'def scene(g, t):\n    return []'}]}});});
+    await page.route(base+'/direct',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{review:{reviewed:true,issues:[],revisions:0},plan:{music:true,shots:[
+      {image:0,caption:'',sky:'#112233',horizon:'#554433',camera:'orbit',objects:[],narration:'Meet Orca Cloud.',program:'def scene(g, t):\n    return []'}]}}});});
     await page.route(base+'/preview',route=>route.fulfill({json:{frames:[]}}));
     await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[]}}));
     await page.route(base+'/render',route=>{rendered=route.request().postDataJSON();return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
-    await page.getByLabel('Describe your video').fill('An advert for Orca Cloud');
-    await page.getByLabel('Voice-over').selectOption('en_US-lessac-medium');
+    await page.getByLabel('Describe your video').fill('An advert for Orca Cloud with narration');
+    assert.equal(await page.getByLabel('Voice-over').count(),0);
     await page.getByRole('button',{name:'Generate scenes'}).click();
     assert.equal(planned.voice,'en_US-lessac-medium');
     const narration=page.getByLabel('Narration 1');

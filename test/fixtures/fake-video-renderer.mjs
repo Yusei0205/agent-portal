@@ -14,7 +14,10 @@ if (command === 'check') {
 } else {
   const job = JSON.parse(readFileSync(jobFile, 'utf8'));
   if (process.env.FAKE_RENDERER_MODE === 'fail') { console.error('Traceback...\nRuntimeError: shader failed'); process.exit(1); }
-  if (command === 'preview') {
+  if(command==='review'){
+    writeFileSync(path.join(path.dirname(job.out),'review.jpg'),Buffer.from('contact sheet'));
+    console.log(JSON.stringify({issues:[]}));
+  } else if (command === 'preview') {
     mkdirSync(job.outDir, { recursive: true });
     const files = job.shots.map((_, i) => { const f = path.join(job.outDir, `shot-${i + 1}.png`); writeFileSync(f, png); return f; });
     console.log(JSON.stringify({ files }));

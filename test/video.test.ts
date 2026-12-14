@@ -25,6 +25,37 @@ async function signedIn() {
   return { baseUrl, cookie, url:'/api/projects/' + (r.body as {project:{id:string}}).project.id + '/video' };
 }
 
+test('director checks the rendered sheet, revises the shot and preserves image consent',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  try {
+    const input={prompt:'A flight',images:['ref.png'],references:[{mime_type:'image/png',data:png}],seconds:6,portrait:false,shareImages:true,revisions:1};
+    let reviews=0;
+    const seen:string[][]=[];
+    setCallTextModelOverride(async(system,_,options)=>{
+      seen.push((options.images||[]).map(i=>i.filename));
+      if(system.includes('actual rendered storyboard')){
+        reviews++;
+        return JSON.stringify({approved:reviews>1,issues:reviews===1?['Shot 1 subject clipped']:[]});
+      }
+      return JSON.stringify({music:false,shots:[{...shot,caption:system.includes('subject clipped')?'Reframed':'Fly'}]});
+    });
+    const direct=()=>fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body:input});
+    const r=await direct();
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    assert.equal((r.body as any).plan.shots[0].caption,'Reframed');
+    assert.deepEqual((r.body as any).review,{reviewed:true,revisions:1,issues:[]});
+    assert.deepEqual(seen,[['ref.png'],['ref.png','rendered-shots.jpg'],['ref.png'],['ref.png','rendered-shots.jpg']]);
+    input.shareImages=false;
+    const local=await direct();
+    assert.equal((local.body as any).review.reviewed,false);
+    assert.deepEqual(seen.slice(4),[[]]);
+    const job={plan:{music:true,shots:[{...shot,footage:'A plane in the sky'}]},seconds:6,portrait:false};
+    assert.equal((await fetchJson(baseUrl,url+'/footage',{method:'POST',cookie,body:job})).status,403);
+    assert.equal((await fetchJson(baseUrl,url+'/footage',{method:'POST',cookie,body:{...job,confirmClips:2}})).status,403);
+    assert.equal((await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body:{...job,resolution:5000}})).status,400);
+  } finally { setCallTextModelOverride(null);await cleanup(); }
+});
+
 test('the director plans shots with the chosen provider, model and effort and rejects bad scenes', async () => {
   const { baseUrl, cookie, url } = await signedIn();
   try {
@@ -69,15 +100,17 @@ test('the director writes a scene program, retries when it does not run, and wri
     const brief = { prompt: 'An orca ad', notes: '', images: [], seconds: 6, portrait: false };
     const asked: { system: string; user: string }[] = [];
     let answers: object[] = [
+      { music: true, shots: [{ ...shot, camera: 'unknown' }] },
       { music: true, shots: [{ ...shot, objects: [], program: 'import os BAD', narration: 'Meet the orca.' }] },
       { music: true, shots: [{ ...shot, objects: [], program, narration: 'Meet the orca.' }] },
     ];
     setCallTextModelOverride(async (system, user) => { asked.push({ system, user }); return JSON.stringify(answers.shift()); });
     const planned = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { ...brief, voice: 'en_GB-alan-medium' } });
     assert.equal(planned.status, 200, JSON.stringify(planned.body));
-    assert.equal(asked.length, 2, 'the model is asked again with the problem');
+    assert.equal(asked.length, 3, 'both the shot list and program are corrected');
+    assert.match(JSON.parse(asked[1].user).problem, /shots.0.camera/);
     assert.match(asked[0].system, /Alan · British English/);
-    assert.match(JSON.parse(asked[1].user).problem, /Shot 1: 'Import' is not allowed/);
+    assert.match(JSON.parse(asked[2].user).problem, /Shot 1: 'Import' is not allowed/);
     assert.equal((planned.body as any).shots[0].program, program);
     assert.equal((planned.body as any).shots[0].narration, 'Meet the orca.');
     const log = ((await fetchJson(baseUrl, url + '/progress', { cookie })).body as { log: { text: string }[] }).log;

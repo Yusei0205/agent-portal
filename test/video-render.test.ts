@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { checkPrograms, previewShots, renderVideo, rendererStatus } from '../server/video-render.ts';
+import { reviewFrames, checkPrograms, previewShots, renderVideo, rendererStatus } from '../server/video-render.ts';
 
 // The real renderer: ModernGL on the machine's OpenGL driver, numpy audio, Pillow, FFmpeg. Runs where those are installed
 // (pip install -r server/video-render/requirements.txt) and says why when it cannot.
@@ -38,6 +38,35 @@ test('the GPU renderer encodes an H.264 video with a synthesized AAC soundtrack'
   assert.ok(progress.length > 1 && progress.at(-1)! <= 1, 'progress is reported while rendering');
   const silent = await renderVideo(job(false), undefined, undefined, 180);
   assert.ok(!silent.includes('mp4a'), 'no audio track when music is off');
+});
+
+test('a moving organic subject renders a three-frame sheet and a soundtrack with only effects', {skip:skipUnlessReady},async()=>{
+  const program='def scene(g,t):\n    return [g.part(g.body([[-.5,.01,.01,0],[-.12,.35,.2,0],[.15,.36,.3,0],[.5,.03,.02,0]]),position=[t,0,0])]';
+  const input={...job(false),plan:{music:false,shots:[shot({camera:'crane',lighting:'cool',focus:0,objects:[],program,effect:'wind'})]}};
+  const sheet=await reviewFrames(input);
+  assert.equal(sheet.data.toString('hex',0,2),'ffd8');
+  const clip=await renderVideo(input,undefined,undefined,180);
+  assert.ok(clip.includes('mp4a'));
+  const composed=await renderVideo(job(true),undefined,undefined,180,[clip,clip]);
+  assert.ok(composed.includes('avc1')&&composed.includes('mp4a'));
+});
+
+test('local director renders articulated Python motion with a moving lens and procedural surfaces', {skip:skipUnlessReady},async()=>{
+  const program=[
+    'def scene(g,t):',
+    '    whale=g.orca(position=[t-0.5,0,0],rotation=[0,-0.4,t*0.1],stroke=0.8,dorsal=0.9)',
+    '    rock=g.part(g.sphere(),color="#a08846",texture="stone",grain=1.4,position=[1,-2,-1])',
+    '    return [whale,rock]',
+  ].join('\n');
+  const input: Parameters<typeof reviewFrames>[0] = {...job(false),plan:{music:false,shots:[{
+    ...shot(),environment:'underwater',camera:'track',objects:[],program,
+    lens:{start:[-2,0,9],end:[2,1,8],aim:[0,0,0],aimEnd:[.5,.2,0],fov:36},
+  }]}};
+  assert.equal(await checkPrograms(input.plan.shots),null);
+  const sheet=await reviewFrames(input);
+  assert.deepEqual(sheet.issues,[]);
+  assert.ok(sheet.data.length>5000);
+  assert.match(await checkPrograms([{program:program.replace('stroke=0.8','stroke=8')}])??'',/stroke/);
 });
 
 test('cancelling stops a running render', { skip: skipUnlessReady }, async () => {

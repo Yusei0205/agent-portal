@@ -40,7 +40,7 @@ export const TUTORIAL_LESSONS = [
   { id: 'create', title: 'Create something useful', icon: 'sparkles', screen: 'Create', page: { tab: 'create', project: true }, topics: ['create', 'blueprints', 'cost-reviews'], steps: [
     { label: 'Choose output', text: 'Choose a diagram, document, deck, video, blueprint or cost review.', result: 'Blueprints explain or design a system. Cost reviews estimate AWS costs.', example: 'Diagrams · Documents · Blueprints' },
     { label: 'Add sources', text: 'Choose repositories and documents. Describe the audience and purpose.', result: 'For cost reviews, include workload and region; inspect assumptions in the result.', example: 'Repository + Requirements + Brief' },
-    { label: 'Video', text: 'Open Video → AI director. Try a short idea or add a brief and images. Click Generate scenes.', result: 'Edit a caption, choose music and Render video. Download before leaving.', example: 'A rocket flying past Earth' },
+    { label: 'Video', text: 'Open Video → AI director. Try “An orca swimming peacefully with music” and click Generate video.', result: 'Play the local MP4. Open Scene code on a programmed shot to see the animation.', example: 'An orca swimming peacefully with music' },
     { label: 'Review & download', text: 'Inspect the output, correct it if needed, then download or share it.', result: 'For screenshot user guides, use the User guide type with the cloud browser enabled.', example: 'Inspect → Refine → Download' },
   ] },
   { id: 'services', title: 'Use external services', icon: 'ticket', screen: 'Connected services', page: { tab: 'connect', sub: 'tools' }, topics: ['tickets', 'mail', 'connections', 'api-access'], steps: [

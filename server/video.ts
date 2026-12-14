@@ -1,3 +1,5 @@
+import { generateClip } from './video-footage.ts';
+import { produce, productionInput } from './video-production.ts';
 import { router, sendJson } from './http.ts';
 import { requireProjectOwnerOrAdmin } from './project-access-routes.ts';
 import { directVideo, directorInput, renderInput } from './video-director.ts';
@@ -27,12 +29,30 @@ export function registerVideoRoutes(): void {
   /** Renderer readiness: Python, ModernGL, numpy, Pillow, FFmpeg and an OpenGL context. */
   router.get(route, async (req, res) => {
     if (!await requireProjectOwnerOrAdmin(req, res, req.params.id)) return;
-    sendJson(res, 200, { ...await rendererStatus(req.query?.get('refresh') === '1'), voices: await voiceStatus() });
+    sendJson(res, 200, { ...await rendererStatus(req.query?.get('refresh') === '1'), footage: Boolean(process.env.PORTAL_VIDEO_FAL_KEY), voices: await voiceStatus() });
   });
   router.get(route + '/progress', async (req, res) => {
     if (!await guard(req, res)) return;
     const user = req.user!.id;
     sendJson(res, 200, { progress: progress.get(user) ?? 0, busy: active.has(user), log: logs.get(user) ?? [] });
+  });
+  router.post(route + '/direct', async (req,res) => {
+    if (!await guard(req,res)) return;
+    const parsed=productionInput.safeParse(req.body);
+    if(!parsed.success) return sendJson(res,400,{error:'Check your prompt, images and review settings.'});
+    const user=req.user!.id;
+    if(active.has(user)) return sendJson(res,409,{error:'A video is already generating for your account.'});
+    active.add(user);
+    fresh(user,'Preparing the visual brief');
+    const stop=new AbortController();
+    res.on('close',()=>{if(!res.writableEnded)stop.abort();});
+    try{
+      const result=await produce(parsed.data,user,s=>note(user,s),stop.signal);
+      res.setHeader('Cache-Control','no-store');
+      if(!stop.signal.aborted)sendJson(res,200,result);
+    }catch(error){
+      if(!stop.signal.aborted)sendJson(res,502,{error:invalidPlan(error)?'Invalid shot list. Try a different model.':'Could not direct the video. '+why(error)});
+    }finally{active.delete(user);}
   });
   /** The director model turns a brief into shots. The person picks the sign-in (provider), model and effort. */
   router.post(route + '/plan', async (req, res) => {
@@ -73,6 +93,38 @@ export function registerVideoRoutes(): void {
       note(user, 'Failed: ' + why(error));
       sendJson(res, 502, { error: 'Could not render the preview. ' + (error as Error).message });
     } finally { active.delete(user); }
+  });
+  // Paid generation is separate from preview, local export and automatic retries.
+  router.post(route + '/footage', async(req,res)=>{
+    if(!await guard(req,res))return;
+    const {confirmClips,...job}=(req.body??{}) as Record<string,unknown>;
+    const parsed=renderInput.safeParse(job);
+    if(!parsed.success||!parsed.data.plan.shots.every(s=>s.footage))return sendJson(res,400,{error:'Every shot needs a footage prompt.'});
+    const input=parsed.data;
+    if(confirmClips!==input.plan.shots.length)return sendJson(res,403,{error:'Confirm the exact number of paid clips.'});
+    const key=process.env.PORTAL_VIDEO_FAL_KEY;
+    if(!key)return sendJson(res,503,{error:'Configure PORTAL_VIDEO_FAL_KEY and restart.'});
+    const user=req.user!.id;
+    if(active.has(user))return sendJson(res,409,{error:'A video is already generating for your account.'});
+    active.add(user);
+    const stop=new AbortController();
+    res.on('close',()=>{if(!res.writableEnded)stop.abort();});
+    fresh(user,'Generating paid footage');
+    try{
+      const clips:Buffer[]=[];
+      for(const shot of input.plan.shots){
+        stop.signal.throwIfAborted();
+        note(user,'Generating clip '+(clips.length+1)+' of '+input.plan.shots.length);
+        clips.push(await generateClip(key,shot.footage!,input.portrait,stop.signal));
+      }
+      stop.signal.throwIfAborted();
+      note(user,'Composing video and audio');
+      const video=await renderVideo(input,stop.signal,n=>progress.set(user,n),input.resolution,clips);
+      res.setHeader('Cache-Control','no-store');
+      sendJson(res,200,{data:video.toString('base64')});
+    }catch{
+      if(!stop.signal.aborted)sendJson(res,502,{error:'No finished MP4. Check fal.ai activity and billing before retrying.'});
+    }finally{active.delete(user);progress.delete(user);}
   });
   /** The MP4: GPU-rendered frames and a synthesized soundtrack, encoded by FFmpeg. */
   router.post(route + '/render', async (req, res) => {

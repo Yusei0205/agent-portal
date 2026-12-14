@@ -112,6 +112,34 @@ class Geometry:
     def lathe(self, profile, seg=48):
         return self._b.lathe(profile, seg=int(min(max(seg, 8), 96)))
 
+    def body(self, profile):
+        """Loft elliptical cross sections with smooth vertex normals."""
+        if not 4 <= len(profile) <= 20:
+            raise ProgramError("A body needs 4-20 sections")
+        rows = np.asarray(profile, dtype="f4")
+        if rows.shape != (len(profile), 4) or not np.isfinite(rows).all() or np.max(np.abs(rows)) > 2 or np.any(np.diff(rows[:, 0]) <= 0):
+            raise ProgramError("Use increasing [y, radiusX, radiusZ, offsetZ] sections")
+        a = np.linspace(0, 2*np.pi, 48, endpoint=False)
+        y = np.linspace(rows[0, 0], rows[-1, 0], 64)
+        rx, rz, offset = [np.interp(y, rows[:, 0], rows[:, k])[:, None] for k in (1, 2, 3)]
+        p = np.stack((np.maximum(rx, .0001)*np.cos(a), np.broadcast_to(y[:, None], (64, 48)),
+                      offset + np.maximum(rz, .0001)*np.sin(a)), axis=-1)
+        n = np.cross(np.gradient(p, axis=0), np.roll(p,-1,axis=1)-np.roll(p,1,axis=1))
+        n /= np.maximum(np.linalg.norm(n,axis=2,keepdims=True), 1e-10)
+        def triangles(grid):
+            nxt = np.roll(grid, -1, axis=1)
+            return np.stack((grid[:-1],grid[1:],nxt[1:],grid[:-1],nxt[1:],nxt[:-1]),axis=2)
+        return self._b._mesh(triangles(p),triangles(n))
+
+    def orca(self, position=(0, 0, 0), rotation=(0, 0, 0), length=5.6, phase=0., stroke=1., dorsal=1.):
+        """An articulated part with independent body proportions and stroke cycle."""
+        if not (0.1 <= length <= 12 and 0 <= stroke <= 1.6 and .55 <= dorsal <= 1.4 and math.isfinite(phase)):
+            raise ProgramError("Invalid orca length, stroke, phase or dorsal height")
+        mesh = self.cache(("orca",), self._b.orca)
+        result = self.part(mesh, position=position, rotation=rotation, size=(length,)*3)
+        result["rig"] = (float(phase), float(stroke), float(dorsal))
+        return result
+
     def sphere(self):
         return self._b.sphere()
 
@@ -144,13 +172,15 @@ class Geometry:
     def copy(self, mesh):
         return mesh.copy()
 
-    def part(self, mesh, color="#cccccc", surface="gloss", position=(0, 0, 0), rotation=(0, 0, 0), size=(1, 1, 1)):
+    def part(self, mesh, color="#cccccc", surface="gloss", position=(0, 0, 0), rotation=(0, 0, 0), size=(1, 1, 1), texture="plain", grain=1.):
+        if texture not in ("plain","marble","wood","scales","stone","silk") or not .1 <= grain <= 20:
+            raise ProgramError("Unknown texture or grain outside 0.1 to 20")
         if surface not in ("metal", "matte", "gloss", "light"):
             raise ProgramError("surface must be metal, matte, gloss or light.")
         vec = lambda v: [float(x) for x in v][:3]
         if len(mesh) > MAX_VERTICES:
             raise ProgramError("A part has too many vertices.")
-        return {"mesh": mesh, "color": _color(color), "surface": surface, "position": vec(position), "rotation": vec(rotation), "size": vec(size)}
+        return {"mesh": mesh, "texture": texture, "grain": float(grain), "color": _color(color), "surface": surface, "position": vec(position), "rotation": vec(rotation), "size": vec(size)}
 
 
 def load(source, builders):
@@ -170,6 +200,8 @@ def load(source, builders):
         for p in out:
             if not isinstance(p, dict) or "mesh" not in p:
                 raise ProgramError("scene(g, t) must return only g.part(...) results.")
+            if any(len(p[k]) != 3 or not np.isfinite(p[k]).all() for k in ("position", "rotation", "size")) or min(p["size"]) <= 0:
+                raise ProgramError("Each part needs 3 finite coordinates and strictly positive sizes")
             total += len(p["mesh"])
         if total > MAX_VERTICES:
             raise ProgramError("The scene has too many vertices.")

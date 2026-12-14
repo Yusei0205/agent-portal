@@ -47,7 +47,8 @@ function python() { return process.env.PORTAL_VIDEO_PYTHON || (process.platform 
 /** Run the script; every stdout line that is JSON goes to onLine, the last one is returned. */
 function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; onLine?: (line: any) => void }): Promise<any> {
   return new Promise((resolve, reject) => {
-    const child = spawn(python(), [SCRIPT, ...args], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    opts.signal?.throwIfAborted();
+    const child = spawn(python(), [SCRIPT, ...args], { env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let buffer = '', last: any = null, stderr = '', done = false;
     const finish = (error?: Error) => {
       if (done) return;
@@ -120,6 +121,15 @@ async function stage(job: Job, extra: Record<string, unknown>) {
   return { dir, file, out: path.join(dir, 'video.mp4') };
 }
 
+export async function reviewFrames(job: Job, signal?: AbortSignal) {
+  const work = await stage(job, {});
+  try {
+    const result = await run(['review', work.file], {signal, timeoutMs:120_000});
+    const data = await fs.readFile(path.join(work.dir,'review.jpg'));
+    return {data, issues:result.issues as string[]};
+  } finally { await fs.rm(work.dir,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }
+}
+
 /** One PNG per shot (base64), drawn at the middle of the shot with its caption. */
 export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ shot: number; data: string }[]> {
   const work = await stage(job, {});
@@ -130,10 +140,20 @@ export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ sh
   } finally { await fs.rm(work.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 
-/** The finished MP4 (720p unless height says otherwise, H.264 + AAC). Rejects above the 25 MB session output limit. */
-export async function renderVideo(job: Job, signal?: AbortSignal, onProgress?: (fraction: number) => void, height = 720): Promise<Buffer> {
+/** The finished MP4 (1080p unless height says otherwise, H.264 + AAC). Rejects above the 25 MB session output limit. */
+export async function renderVideo(job: Job, signal?: AbortSignal, onProgress?: (fraction: number) => void, height:number = job.resolution ?? 1080, clips?:Buffer[]): Promise<Buffer> {
   const work = await stage(job, { height });
   try {
+    if(clips){
+      if(clips.length!==job.plan.shots.length)throw new Error('Missing footage clips.');
+      const paths=await Promise.all(clips.map(async (bytes,i)=>{
+        const file=path.join(work.dir,i+'.mp4');
+        await fs.writeFile(file,bytes);
+        return file;
+      }));
+      const staged=JSON.parse(await fs.readFile(work.file,'utf8'));
+      await fs.writeFile(work.file,JSON.stringify({...staged,clips:paths}));
+    }
     await run(['render', work.file], { signal, timeoutMs: 20 * 60_000, onLine: l => { if (typeof l.progress === 'number') onProgress?.(l.progress); } });
     const stat = await fs.stat(work.out);
     if (stat.size > MAX_VIDEO_BYTES) throw new Error('The video is larger than 25 MB. Choose a shorter duration or fewer shots.');
