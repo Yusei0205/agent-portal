@@ -93,6 +93,9 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByRole('link',{name:'Download MP4'}).waitFor();
     assert.equal(renders.length,1,'a review with no issues exports automatically');
     assert.equal(renders[0].plan.shots[0].caption,'Hello');
+    await page.getByLabel('Describe your video').fill('A quiet morning, edited');
+    assert.equal(await page.getByRole('link',{name:'Download MP4'}).count(),1,'typing a new description keeps the finished video until Generate video is clicked');
+    assert.equal(await page.getByLabel('Shot 1').inputValue(),'Hello');
     await page.getByLabel('Shot 1').fill('Good morning');
     await page.getByRole('button',{name:'Render video'}).click();
     await page.getByRole('link',{name:'Download MP4'}).waitFor();

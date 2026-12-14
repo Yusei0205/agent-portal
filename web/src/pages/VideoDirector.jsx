@@ -125,7 +125,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       const next=[...files,...await Promise.all(batch.map(readMaterial))];
       if(notesFor(next).length>12000 || next.reduce((sum,f)=>sum+(f.url?.split(',')[1].length||0),0)>4194304)
         throw new Error('Use up to 3 MB of images combined and 12,000 characters of notes including filenames.');
-      reset();setShareImages(false);setFiles(next);
+      setShareImages(false);setFiles(next);
     } catch(e){setError(e.message);} finally {setReading(false);}
   }
 
@@ -194,36 +194,36 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     <fieldset disabled={busy||reading}>
       <label>Describe your video<textarea rows={5} maxLength={4000} value={prompt}
         placeholder="Try a short idea like a rocket passing Earth. Add details if you like…"
-        onChange={e=>{reset();setPrompt(e.target.value);}}/></label>
+        onChange={e=>{setPrompt(e.target.value);}}/></label>
       <div className="video-controls">{examples.map(([label,text])=>
-        <button type="button" key={label} className="btn btn-sm" onClick={()=>{reset();setPrompt(text);}}>{label}</button>)}</div>
+        <button type="button" key={label} className="btn btn-sm" onClick={()=>{setPrompt(text);}}>{label}</button>)}</div>
       <label className="btn video-file">Add supporting materials<input type="file" multiple accept="image/jpeg,image/png,image/webp,.txt,.md,.csv" onChange={e=>addFiles(e.target)}/></label>
       <small>Up to 6 files · JPG, PNG, WebP (3 MB total) · TXT, Markdown, CSV (12,000 characters)</small>
       {reading && <small role="status">Reading files…</small>}
       {files.map((f,i)=><div key={i} className="video-controls video-reference">
         {f.url ? <img src={f.url} alt="" width="54" height="40"/> : <small>Text</small>}
         <span>{f.url?'Image '+(images.indexOf(f)+1)+' · ':''}{f.name}</span>
-        <button type="button" className="btn btn-sm" aria-label={'Remove '+f.name} onClick={()=>{reset();setShareImages(false);setFiles(files.filter(item=>item!==f));}}>Remove</button>
+        <button type="button" className="btn btn-sm" aria-label={'Remove '+f.name} onClick={()=>{setShareImages(false);setFiles(files.filter(item=>item!==f));}}>Remove</button>
       </div>)}
       <div className="video-controls">
-        <label>Duration<select value={seconds} onChange={e=>{reset();setSeconds(Number(e.target.value));}}>
+        <label>Duration<select value={seconds} onChange={e=>{setSeconds(Number(e.target.value));}}>
           {[6,10,15,18,20,30].map(n=><option key={n} value={n}>{n} seconds</option>)}
         </select></label>
         <label>Quality<select value={resolution} onChange={e=>{setVideo(null);setResolution(Number(e.target.value));}}>
           <option value={720}>720p</option><option value={1080}>1080p Full HD</option><option value={2160}>4K UHD</option>
         </select></label>
       </div>
-      {images.length>0&&<label className="choice"><input type="checkbox" checked={shareImages} onChange={e=>{reset();setShareImages(e.target.checked);}}/>Share images and preview frames with the selected model for visual analysis</label>}
+      {images.length>0&&<label className="choice"><input type="checkbox" checked={shareImages} onChange={e=>{setShareImages(e.target.checked);}}/>Share images and preview frames with the selected model for visual analysis</label>}
       <details><summary>Advanced settings</summary>
       <div className="video-controls">
-        <label>Director provider<select value={choice?.value||'auto'} onChange={e=>{reset();setProvider(e.target.value);}}>
+        <label>Director provider<select value={choice?.value||'auto'} onChange={e=>{setProvider(e.target.value);}}>
           {choices.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
         </select></label>
-        {choice?.engine && <label>Director model<select value={model} onChange={e=>{reset();setModel(e.target.value);}}>
+        {choice?.engine && <label>Director model<select value={model} onChange={e=>{setModel(e.target.value);}}>
           <option value="">Provider default</option>
           {models.map(m=><option key={m.id} value={m.id}>{m.label||m.id}</option>)}
         </select>{modelError&&<small role="alert">{modelError}</small>}</label>}
-        <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{reset();setEffort(e.target.value);}}>
+        <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
         <label>Automatic revisions<select value={revisions} onChange={e=>setRevisions(Number(e.target.value))}>
@@ -232,7 +232,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
       {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API, Bedrock or a Claude plan) or Codex; pick a provider to also choose the model.</small>}
-      {renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{reset();setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
+      {renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
       </details>
       <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
