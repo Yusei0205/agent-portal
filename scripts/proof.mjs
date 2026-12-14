@@ -28,7 +28,10 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--before') before = true;
-    else if (a === '--out') out = argv[++i];
+    else if (a === '--out') {
+      out = argv[++i];
+      if (out === undefined || out.startsWith('--')) throw new Error(`--out needs a folder\n${USAGE}`);
+    }
     else if (a.startsWith('--')) throw new Error(`unknown option ${a}\n${USAGE}`);
     else name = a;
   }

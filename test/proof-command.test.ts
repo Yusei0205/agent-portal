@@ -20,6 +20,10 @@ describe('proof command arguments', () => {
     assert.deepEqual(parseArgs(['clear-view', '--before', '--out', 'somewhere']), { name: 'clear-view', before: true, out: 'somewhere' });
     assert.deepEqual(parseArgs(['clear-view']), { name: 'clear-view', before: false, out: undefined });
   });
+  it('asks for a folder after --out', () => {
+    assert.throws(() => parseArgs(['clear-view', '--out']), /--out needs a folder/);
+    assert.throws(() => parseArgs(['clear-view', '--out', '--before']), /--out needs a folder/);
+  });
 });
 
 describe('proof command plan', () => {

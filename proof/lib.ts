@@ -11,8 +11,8 @@ import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Locator, Page } from 'playwright';
-import { createApi, startPortal, type PortalApi } from '../test/ui/portal-harness.ts';
+import type { Browser, Locator, Page } from 'playwright';
+import { createApi, startPortal, type Portal, type PortalApi } from '../test/ui/portal-harness.ts';
 
 // ── Logic without a browser ───────────────────────────────────────────────────
 
@@ -176,18 +176,23 @@ export async function runProof(name: string, script: (p: Proof) => Promise<void>
   const tmpVideos = fs.mkdtempSync(path.join(outDir, '.video-'));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-data-'));
 
-  const portal = await startPortal({ dataDir, entry: opts.entry, cwd });
-  const startedAt = new Date().toISOString();
-  const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ headless: true });
+  // Everything from here is undone in `finally`, also when the portal does not start or Chromium does not launch.
+  let portal: Portal | null = null;
+  let browser: Browser | null = null;
   let code = 0;
   try {
-    const api = createApi(portal.base, ADMIN.password);
+    const running = await startPortal({ dataDir, entry: opts.entry, cwd });
+    portal = running;
+    const startedAt = new Date().toISOString();
+    const { chromium } = await import('playwright');
+    const launched = await chromium.launch({ headless: true });
+    browser = launched;
+    const api = createApi(running.base, ADMIN.password);
     await api.post('/api/auth/setup', { ...ADMIN, provider: 'demo' });
     await api.post('/api/auth/login', { email: ADMIN.email, password: ADMIN.password });
 
-    const context = await browser.newContext({ baseURL: portal.base, viewport: SIZE, recordVideo: { dir: tmpVideos, size: SIZE } });
-    await context.addCookies(parseCookies(api.cookie(), portal.base));
+    const context = await launched.newContext({ baseURL: running.base, viewport: SIZE, recordVideo: { dir: tmpVideos, size: SIZE } });
+    await context.addCookies(parseCookies(api.cookie(), running.base));
     await context.addInitScript(() => { try { localStorage.setItem('portal-ui-level', 'advanced'); } catch { /* storage blocked */ } });
     await context.addInitScript(OVERLAY_SCRIPT);
     const page = await context.newPage();
@@ -209,7 +214,7 @@ export async function runProof(name: string, script: (p: Proof) => Promise<void>
       await page.waitForTimeout(300);
     };
     const proof: Proof = {
-      page, base: portal.base, api,
+      page, base: running.base, api,
       step: (title, fn) => runner.step(title, fn),
       click: async (target) => { await moveTo(target); await target.click(); },
       type: async (target, text) => { await moveTo(target); await target.click(); await target.pressSequentially(text, { delay: 60 }); },
@@ -218,13 +223,13 @@ export async function runProof(name: string, script: (p: Proof) => Promise<void>
           const problems: string[] = [];
           const onError = (e: Error) => problems.push(`page error: ${e.message}`);
           const onResponse = (r: { status(): number; url(): string }) => {
-            if (r.status() >= 500 && r.url().startsWith(portal.base)) problems.push(`HTTP ${r.status()} from ${new URL(r.url()).pathname}`);
+            if (r.status() >= 500 && r.url().startsWith(running.base)) problems.push(`HTTP ${r.status()} from ${new URL(r.url()).pathname}`);
           };
           page.on('pageerror', onError);
           page.on('response', onResponse);
           try {
             await caption(`Still works: ${route}`);
-            await page.goto(`${portal.base}/#${route}`);
+            await page.goto(`${running.base}/#${route}`);
             await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
             await page.waitForTimeout(900);
             if (await page.getByRole('heading', { name: /page not found/i }).count() > 0) problems.push('the page says "Page not found"');
@@ -260,9 +265,9 @@ export async function runProof(name: string, script: (p: Proof) => Promise<void>
     fs.writeFileSync(path.join(outDir, 'proof.md'), renderProofMd(all));
     if (label === 'after' && failedAny(result)) code = 1;
   } finally {
-    await browser.close().catch(() => {});
-    portal.stop();
-    portal.cleanup();
+    await browser?.close().catch(() => {});
+    portal?.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
     fs.rmSync(tmpVideos, { recursive: true, force: true });
   }
   exit(code);

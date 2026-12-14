@@ -35,7 +35,24 @@ async function run(name: string, script: Parameters<typeof runProof>[1], extra: 
 }
 const readResult = (outDir: string, label: string): ProofResult => JSON.parse(fs.readFileSync(path.join(outDir, `${label}.json`), 'utf8'));
 
+const dying = path.join(dir, 'dying-portal.mjs');
+fs.writeFileSync(dying, `process.stderr.write('boom: cannot open the database\\n'); process.exit(3);`);
+const proofDataDirs = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('proof-data-')).sort();
+
 describe('runProof', () => {
+  it('rejects when the portal does not start, and leaves no temporary folders behind', async () => {
+    const outDir = path.join(dir, 'out-dying');
+    const dataBefore = proofDataDirs();
+    let exited = false;
+    await assert.rejects(
+      runProof('dying', async () => { assert.fail('the script must not run'); }, { outDir, entry: dying, cwd: dir, exit: () => { exited = true; } }),
+      /boom: cannot open the database/,
+    );
+    assert.equal(exited, false);
+    assert.deepEqual(fs.readdirSync(outDir), [], 'no temporary video folder is left');
+    assert.deepEqual(proofDataDirs().filter((d) => !dataBefore.includes(d)), [], 'no temporary data folder is left');
+  });
+
   it('records a video, the step log and proof.md for a passing script', async () => {
     const { outDir, code } = await run('stub', async (p) => {
       await p.step('Open the portal', async () => { await p.page.goto(p.base); await p.page.getByRole('heading', { name: 'Stub portal' }).waitFor(); });
