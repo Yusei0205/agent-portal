@@ -5,6 +5,7 @@ import { getEngineModels, planCheckModelIds } from '../models.ts';
 import { resolveCredentialEnv } from '../credentials.ts';
 import { invokeAgentCoreOneShot } from '../agent/kiro-agentcore.ts';
 import { callCodexText } from '../agent/codex-text.ts';
+import type { Effort } from '../testing/model-provider.ts';
 
 export interface AssistantModel { engine: 'codex' | 'claude-code'; credentialId: string | null; model: string; label: string }
 
@@ -47,11 +48,16 @@ export async function generateAssistantAnswer(system: string, user: string, user
   const env = await resolveCredentialEnv('claude-code',userId,owned.id);
   const token = env.CLAUDE_CODE_OAUTH_TOKEN;
   if (!token) throw new Error('Claude subscription sign-in is unavailable');
+  return callClaudePlan(prompt,token,selection.model,signal);
+}
+
+/** One tool-free Claude Code turn on a Claude plan token (AgentCore runtime when configured, else the local Agent SDK). */
+export async function callClaudePlan(prompt: string, token: string, model: string | null, signal: AbortSignal = new AbortController().signal, effort: Effort | null = null): Promise<string> {
   const runtime = process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN;
   if (runtime) {
     const runId=randomUUID(); let text=''; let complete=false;
     for await (const raw of (claudeInvokeOverride ?? invokeAgentCoreOneShot)(runtime,'kyu-'+runId,{
-      runId,prompt,model:selection.model,auth:{kind:'oauth_token',secret:token},trustTools:false,maxTurns:1,
+      runId,prompt,...(model?{model}:{}),...(effort?{effort}:{}),auth:{kind:'oauth_token',secret:token},trustTools:false,maxTurns:1,
       rules:[{pattern:'.*',category:null,action:'block',scope:'always',reason:'Kyu answers without tools.'}],
     },signal)) {
       const event=raw as unknown as Record<string,any>;
@@ -70,7 +76,7 @@ export async function generateAssistantAnswer(system: string, user: string, user
   const controller=new AbortController(); const abort=()=>controller.abort();
   signal.addEventListener('abort',abort,{once:true});
   try {
-    const response=query({prompt,options:{model:selection.model,maxTurns:1,tools:[],settingSources:[],persistSession:false,abortController:controller,
+    const response=query({prompt,options:{...(model?{model}:{}),...(effort?{effort}:{}),maxTurns:1,tools:[],settingSources:[],persistSession:false,abortController:controller,
       env:{...process.env,ANTHROPIC_API_KEY:undefined,ANTHROPIC_AUTH_TOKEN:undefined,ANTHROPIC_BASE_URL:undefined,CLAUDE_CODE_OAUTH_TOKEN:token}}});
     for await (const message of response) if (message.type==='result') {
       if (message.subtype==='success') return message.result;

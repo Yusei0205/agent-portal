@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { getSettings } from './settings.ts';
 import { codexUsesCloud } from './codex-auth.ts';
+import { resolveCredentialEnv } from './credentials.ts';
 import { callTextModel, pickTextEngine } from './testing/model-provider.ts';
 import { directorInput, directVideo, reference } from './video-director.ts';
 import { reviewFrames } from './video-render.ts';
@@ -17,7 +18,9 @@ export async function produce(input:z.infer<typeof productionInput>, user:string
   const {references,shareImages,revisions,...brief}=input;
   const {credentialId,model,effort,portrait,seconds}=brief;
   const engine=await pickTextEngine(user,credentialId) || getSettings().provider.mode;
-  const vision=!['kiro','cursor'].includes(engine) && !(engine==='codex' && codexUsesCloud());
+  // A Claude plan runs through Claude Code with a text prompt only.
+  const claudePlan=engine==='claude-code' && !!(await resolveCredentialEnv('claude-code',user,credentialId)).CLAUDE_CODE_OAUTH_TOKEN;
+  const vision=!claudePlan && !['kiro','cursor'].includes(engine) && !(engine==='codex' && codexUsesCloud());
   const inspect=vision && (!references.length || shareImages);
   const photos=inspect ? references.map((r,i)=>({
     data:Buffer.from(r.data,'base64'),mimeType:r.mime_type,filename:brief.images[i],

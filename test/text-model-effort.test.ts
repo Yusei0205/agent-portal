@@ -4,6 +4,9 @@ import { createTestServer, cleanup } from './fixtures.ts';
 import { setBedrockClientFactory, callTextModel, claudeEffort, type BedrockConverseInput } from '../server/testing/model-provider.ts';
 import { setSetting } from '../server/settings.ts';
 import { getDb } from '../server/db.ts';
+import { config } from '../server/config.ts';
+import { encrypt } from '../server/secrets.ts';
+import { setAssistantClaudeInvokeForTest } from '../server/assistant/provider.ts';
 
 describe('claudeEffort', () => {
   it('passes effort only to models that accept it, and caps xhigh on the older ones', () => {
@@ -39,5 +42,65 @@ describe('callTextModel effort on Bedrock', () => {
   it('sends nothing when no effort is chosen or the model has none', async () => {
     assert.equal((await call('anthropic.claude-opus-5-5-v1:0')).additionalModelRequestFields, undefined);
     assert.equal((await call('anthropic.claude-3-5-sonnet-20241022-v2:0', 'high')).additionalModelRequestFields, undefined);
+  });
+});
+
+describe('callTextModel with a personal Claude credential (no portal provider)', () => {
+  const user = 'user-plan';
+  before(async () => {
+    await createTestServer();
+    const ts = new Date().toISOString();
+    getDb().prepare('INSERT INTO users (id, email, name, password_hash, is_admin, disabled, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
+      .run(user, 'plan@test.local', 'Plan', 'x', ts);
+    setSetting(getDb(), 'provider.mode', 'demo');
+  });
+  after(async () => { setAssistantClaudeInvokeForTest(null); await cleanup(); });
+
+  function useCredential(mode: 'subscription_token' | 'api_key', secret: string) {
+    const ts = new Date().toISOString();
+    getDb().prepare('DELETE FROM engine_credentials WHERE user_id = ?').run(user);
+    getDb().prepare(`INSERT INTO engine_credentials (id, user_id, engine, name, mode, secret_enc, extra_config, is_default, last4, created_at, updated_at, updated_by)
+      VALUES (?, ?, 'claude-code', 'Mine', ?, ?, '{}', 1, 'fake', ?, ?, ?)`).run('cred-' + mode, user, mode, encrypt(secret, config.secretKey), ts, ts, user);
+    return 'cred-' + mode;
+  }
+
+  it('runs a Claude plan through Claude Code with the chosen model and effort, without tools', async () => {
+    const credentialId = useCredential('subscription_token', 'oauth-fake');
+    const previous = process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN;
+    process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN = 'arn:aws:bedrock-agentcore:ap-southeast-1:123456789012:runtime/fixture';
+    const sent: any[] = [];
+    setAssistantClaudeInvokeForTest((async function* (_arn: any, _session: any, payload: any) {
+      sent.push(payload);
+      yield { type: 'assistant-text', text: '{"ok":true}' };
+      yield { type: 'result', subtype: 'success', metrics: {} };
+    }) as any);
+    try {
+      assert.equal(await callTextModel('sys', 'msg', { createdBy: user, credentialId, model: 'claude-opus-5-5', effort: 'high' }), '{"ok":true}');
+      assert.equal(sent.length, 1);
+      assert.deepEqual(sent[0].auth, { kind: 'oauth_token', secret: 'oauth-fake' });
+      assert.equal(sent[0].model, 'claude-opus-5-5');
+      assert.equal(sent[0].effort, 'high');
+      assert.equal(sent[0].trustTools, false);
+      assert.equal(sent[0].maxTurns, 1);
+      assert.match(sent[0].prompt, /^sys\n\nmsg/);
+      await assert.rejects(callTextModel('sys', 'msg', { createdBy: user, credentialId, images: [{ data: Buffer.from('x'), mimeType: 'image/png', filename: 'a.png' }] }), /text only/);
+    } finally {
+      if (previous === undefined) delete process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN; else process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN = previous;
+    }
+  });
+
+  it('still sends an API key credential to the Messages API', async () => {
+    const credentialId = useCredential('api_key', 'sk-ant-key');
+    const realFetch = globalThis.fetch;
+    const seen: Array<{ url: string; init: any }> = [];
+    globalThis.fetch = (async (url: any, init: any) => {
+      seen.push({ url: String(url), init });
+      return new Response(JSON.stringify({ content: [{ type: 'text', text: 'api' }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      assert.equal(await callTextModel('sys', 'msg', { createdBy: user, credentialId, model: 'claude-opus-5-5' }), 'api');
+      assert.equal(seen[0].url, 'https://api.anthropic.com/v1/messages');
+      assert.equal(seen[0].init.headers['x-api-key'], 'sk-ant-key');
+    } finally { globalThis.fetch = realFetch; }
   });
 });

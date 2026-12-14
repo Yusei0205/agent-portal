@@ -94,7 +94,7 @@ export interface CallTextModelOptions {
   credentialId?: string | null;
   /** The model to use instead of the portal's default (a Bedrock model id or an Anthropic model id, to match the credential). */
   model?: string | null;
-  /** Reasoning effort for the call. Used by Codex and by Claude on the Anthropic API or Bedrock; other providers ignore it. */
+  /** Reasoning effort for the call. Used by Codex and by Claude on the Anthropic API, Bedrock or a Claude plan; other providers ignore it. */
   effort?: Effort | null;
   /**
    * Optional image attachments for multi-modal generation.
@@ -296,7 +296,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
 
   // The portal's own provider may be unset (demo) while the person has a credential of their own: that is enough.
   const personalEnv = settings.provider.mode === 'demo' ? await resolveCredentialEnv('claude-code', createdBy, credentialId) : null;
-  if (settings.provider.mode === 'demo' && !personalEnv?.CLAUDE_CODE_USE_BEDROCK && !personalEnv?.ANTHROPIC_API_KEY) {
+  if (settings.provider.mode === 'demo' && !personalEnv?.CLAUDE_CODE_USE_BEDROCK && !personalEnv?.ANTHROPIC_API_KEY && !personalEnv?.CLAUDE_CODE_OAUTH_TOKEN) {
     throw new Error(
       'No AI provider configured. Set up an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI ' +
       'in Settings to use this feature.',
@@ -367,6 +367,14 @@ Reply with the requested output only: no explanation, no markdown fences, no que
 
   // ── 2. Resolve credential env (user cred first, then portal fallback) ─────
   const env = personalEnv ?? await resolveCredentialEnv('claude-code', createdBy, credentialId);
+
+  // ── 2a. Claude plan sign-in: Claude Code, never the Messages API (no tools, one turn, text only) ──
+  if (env.CLAUDE_CODE_OAUTH_TOKEN) {
+    if (images.length) throw new Error('A Claude plan sign-in accepts text only here. Remove image attachments or select an API key or Bedrock sign-in.');
+    const { callClaudePlan } = await import('../assistant/provider.ts');
+    // The portal's default model may be a Bedrock or gateway ID, so only the chosen model is passed; else Claude Code picks.
+    return callClaudePlan(`${systemPrompt}\n\n${userMessage}\n\nReturn only the requested output. Do not call tools or ask questions.`, env.CLAUDE_CODE_OAUTH_TOKEN, modelOverride, undefined, effort);
+  }
 
   // ── 3. Kiro CLI mode ─────────────────────────────────────────────────────
   // Use kiro-cli when provider mode is kiro AND the user has no personal
