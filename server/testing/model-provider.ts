@@ -625,7 +625,7 @@ async function callKiroCli(
     const startedAt = Date.now();
     let received = 0;
     const say = (text: string) => { try { onProgress?.(text); } catch { /* progress is best effort */ } };
-    say(`Kiro CLI started${dm && dm !== 'auto' ? ` with ${dm}` : ''}. It gives no output until the answer is complete, and may take several minutes (limit ${Math.round(timeoutMs / 60_000)} min)`);
+    say(`Kiro CLI started${dm && dm !== 'auto' ? ` with ${dm}` : ''}. It can be silent for minutes while the model thinks (limit ${Math.round(timeoutMs / 60_000)} min)`);
     const beat = setInterval(() => {
       say(`Kiro CLI is still working: ${Math.round((Date.now() - startedAt) / 1000)} s, ${received} characters received`);
     }, 30_000);
@@ -690,7 +690,11 @@ async function callKiroCli(
         } else if (tail.includes('expired') && (tail.includes('token') || tail.includes('session'))) {
           msg = 'Kiro CLI session has expired. Sign in again via Settings › Provider › Kiro sign-in.';
         } else {
-          msg = `kiro-cli exited with code ${code}.${stderrTail.trim() ? ` ${stderrTail.trim().slice(-500)}` : ''}`;
+          // Kiro prints its real error on stdout; stderr is mostly [INFO]/[sandbox] noise.
+          const real = (stdoutParts.join('') + '\n' + stderrTail).replace(ANSI_RE, '').split(/\r?\n/)
+            .map((l) => l.trim()).filter((l) => l && !l.startsWith('[sandbox]') && !l.startsWith('[INFO]'));
+          const detail = real.join(' ').slice(-500);
+          msg = `kiro-cli exited with code ${code} after ${Math.round((Date.now() - startedAt) / 1000)} s with ${received} characters of output.${detail ? ` ${detail}` : ' It gave no error message (the Kiro service dropped the request).'}`;
         }
         reject(new Error(msg));
         return;
