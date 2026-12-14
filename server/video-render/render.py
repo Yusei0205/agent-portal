@@ -545,28 +545,29 @@ void main(){
 """
 
 POST_FS = """#version 330
-uniform float u_focus; uniform sampler2D u_tex; uniform vec2 u_res; uniform float u_time; uniform float u_fade;
+uniform float u_focus; uniform sampler2D u_tex; uniform vec2 u_res; uniform float u_time; uniform float u_fade; uniform float u_pixel;
 in vec2 v_uv; out vec4 frag;
 """ + NOISE + """
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){
-  vec2 px=1./u_res; vec3 c=texture(u_tex,v_uv).rgb;
+  vec2 uv=v_uv; if(u_pixel>0.){ vec2 cells=u_res/u_pixel; uv=(floor(v_uv*cells)+.5)/cells; }
+  vec2 px=1./u_res; vec3 c=texture(u_tex,uv).rgb;
   if(u_focus>0.){
-    float radius=smoothstep(.65,4.,abs(texture(u_tex,v_uv).a*40.-u_focus))*u_res.y*.006;
+    float radius=smoothstep(.65,4.,abs(texture(u_tex,uv).a*40.-u_focus))*u_res.y*.006;
     if(radius>.25){
       vec3 sum=c;
       for(int k=1;k<=16;k++){
         float a=float(k)*2.39996;
-        sum+=texture(u_tex,v_uv+px*radius*sqrt(float(k)/16.)*vec2(cos(a),sin(a))).rgb;
+        sum+=texture(u_tex,uv+px*radius*sqrt(float(k)/16.)*vec2(cos(a),sin(a))).rgb;
       }
       c=sum/17.;
     }
   }
   vec3 b=vec3(0.); float wsum=0.; // cheap bloom from the bright parts
-  for(int i=-3;i<=3;i++) for(int j=-3;j<=3;j++){ vec3 s=texture(u_tex,v_uv+vec2(i,j)*px*5.).rgb; float w=exp(-float(i*i+j*j)*.12); b+=max(s-1.,0.)*w; wsum+=w; }
+  for(int i=-3;i<=3;i++) for(int j=-3;j<=3;j++){ vec3 s=texture(u_tex,uv+vec2(i,j)*px*5.).rgb; float w=exp(-float(i*i+j*j)*.12); b+=max(s-1.,0.)*w; wsum+=w; }
   c+=b/wsum*.9;
   c=aces(c*1.05); vec2 q=v_uv-.5; c*=1.-dot(q,q)*.55;
-  c=pow(c,vec3(1./2.2)); c+=(hash31(vec3(gl_FragCoord.xy,u_time*60.))-.5)*.035;
+  c=pow(c,vec3(1./2.2)); if(u_pixel>0.){ c=floor(c*24.+.5)/24.; } else { c+=(hash31(vec3(gl_FragCoord.xy,u_time*60.))-.5)*.035; }
   frag=vec4(c*u_fade,1.); }
 """
 
@@ -855,6 +856,7 @@ class Scene:
         ctx.disable(self.mgl.DEPTH_TEST)
         self.hdr_tex.use(0)
         pp = self.post_prog
+        put(pp, "u_pixel", float(shot.get("pixel") or 6) if shot.get("look") == "pixel" else 0.)
         put(pp, "u_focus", float(np.linalg.norm(eye - [0, 0, shot["focus"]])) if "focus" in shot else 0.)
         pp["u_tex"].value, pp["u_res"].value, pp["u_time"].value, pp["u_fade"].value = 0, (self.w, self.h), clock, fade
         self.post_vao.render(self.mgl.TRIANGLE_STRIP)

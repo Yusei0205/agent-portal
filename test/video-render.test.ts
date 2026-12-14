@@ -130,6 +130,14 @@ test('a scene program that could do harm or does not run is refused with a reaso
   assert.match((await check('def helper(g):\n    return []'))!, /Define `def scene\(g, t\):`/);
 });
 
+test('a program can sweep a continuous tube and build a raw triangle mesh, and bad input is refused', { skip: skipUnlessReady }, async () => {
+  const check = (source: string) => checkPrograms([{ program: source }]);
+  const ok = 'def scene(g, t):\n    tail = [[i*.1, .1*math.sin(t*6+i), 0] for i in range(12)]\n    return [g.part(g.tube(tail, .05)), g.part(g.mesh([[0,0,0],[1,0,0],[0,1,0]], [[0,1,2]]))]';
+  assert.equal(await check(ok), null);
+  assert.match((await check('def scene(g, t):\n    return [g.part(g.tube([[0,0,0]], .1))]'))!, /tube needs/);
+  assert.match((await check('def scene(g, t):\n    return [g.part(g.mesh([[0,0,0],[1,0,0],[0,1,0]], [[0,1,5]]))]'))!, /out of range/);
+});
+
 function duration(mp4: Buffer) {
   const py = process.env.PORTAL_VIDEO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const exe = spawnSync(py, ['-c', 'import shutil,imageio_ffmpeg;print(shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe())'], { encoding: 'utf8' }).stdout.trim();
