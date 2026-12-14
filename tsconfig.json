@@ -13,5 +13,5 @@
     "types": ["node"],
     "lib": ["ES2023"]
   },
-  "include": ["server/**/*.ts", "test/**/*.ts"]
+  "include": ["server/**/*.ts", "test/**/*.ts", "proof/**/*.ts"]
 }
