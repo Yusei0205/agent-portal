@@ -43,7 +43,7 @@ export const directorInput = z.object({
   prompt:z.string().trim().min(1).max(4000),
   includeFootage:z.boolean().optional(),
   portrait:z.boolean(),
-  seconds:z.number().int().min(6).max(30),
+  seconds:z.number().int().min(5).max(300),
   images:z.array(z.string().trim().min(1).max(160)).max(6),
   notes:z.string().max(12000).default(''),
   /** 'codex-account', one of the person's credential ids, or null for the portal's own provider. */
@@ -57,7 +57,7 @@ export const directorInput = z.object({
 const instructions = `Design a cinematic animated short for the brief. Return one JSON object. Put any Python exclusively inside the escaped program string.
 Format: {"music":true,"shots":[{"caption":"","sky":"#0a1534","horizon":"#4354ac","camera":"orbit","image":0,"objects":[{"shape":"lathe","profile":[[0,-0.5],[0.35,-0.5],[0.49,0.1],[0.16,0.4],[0.16,0.5]],"surface":"metal","color":"#f19451","position":[0,0,0],"size":[2,2,2],"spin":[0,2,0]}]}]}.
 Apply the same presentation standard to every subject. Before writing JSON, decide the defining silhouette, proportions, fine details, moving joints or forces, surface response and a coherent setting. Design the geometry for this brief. Avoid placeholder primitives. Frame the whole action with margin, vary scale deliberately, keep contact points attached and use acceleration, follow-through and moving highlights. For a simple idea default to a continuous, legible shot. Choose sound cues and material details that belong to this particular subject. Do not add unrelated decoration or text.
-For a short prompt, infer a sophisticated visual concept, a complementary palette, motivated camera movement, material details and logical action without requiring the user to specify them. For product shots use lathed or extruded custom profiles, highlights and fine trim. Avoid titles unless requested. For 6 to 10 seconds prefer a continuous shot. Create 1 to 5 distinct shots of equal length. Match the prompt language and sequence. Music means an ambient instrumental. Follow the voice instructions below.
+For a short prompt, infer a sophisticated visual concept, a complementary palette, motivated camera movement, material details and logical action without requiring the user to specify them. For product shots use lathed or extruded custom profiles, highlights and fine trim. Avoid titles unless requested. For 5 to 10 seconds prefer a continuous shot. Create 1 to 5 distinct shots of equal length. Match the prompt language and sequence. Music means an ambient instrumental. Follow the voice instructions below.
 Reference image indices are 1-based, 0 for none. When image pixels are provided, inspect them for shapes, materials, identity and palette. Otherwise rely only on filenames and the brief. Respect instructions to omit captions, otherwise keep them under 60 characters. Use short title cards sparingly.
 Write bespoke Python animation for organic subjects, complex objects and physical interactions. Use "program" and objects=[] for such shots. For photos or geometric subjects you can use objects. Custom 3D: Python source that defines scene(g, t). t runs 0 to 1 across the shot and drives all animation. scene returns a list of up to 64 parts built with g.part(mesh, color="#rrggbb", surface="metal|matte|gloss|light", position=[x,y,z], rotation=[rx,ry,rz], size=[sx,sy,sz], texture="plain", grain=1.0). Choose texture from plain, marble, wood, scales, stone, silk. Grain 0.1 to 20 controls spatial frequency. Size scales the mesh in its own axes, then rotation (radians, X then Y then Z) and position apply.
 Meshes are centered and one unit across: g.sphere(seg=80) (use seg=16 for small repeated details), g.sheet(rows,wrap=False) for custom smooth surfaces (2-128 rows of equal length, 2-128 XYZ triples each, wrap joins last column to first, rebuild from t for deformation), g.body(profile) for smooth organic subjects (4 to 20 ordered [height, horizontal radius, depth radius, forward offset] sections along Y from -0.5 to 0.5), g.box(), g.torus(major, minor), g.lathe(profile, seg) (revolves [[radius,y],...] from bottom to top, radius 0 to 0.5, y -0.5 to 0.5, around the Y axis, so its long axis is Y), g.extrusion([[x,y],...], depth) (flat outline in x,y pushed along z), g.star(), g.join(*meshes), g.moved(mesh, offset, scale), g.copy(mesh), g.positions(mesh) (a writable (n,3) numpy array of a copy, to bend or ripple it) then g.normals(mesh), and g.cache(key, lambda: mesh), which builds a mesh once: always cache meshes that never change.
@@ -140,7 +140,7 @@ export const renderInput=z.object({
   resolution:z.union([z.literal(720),z.literal(1080),z.literal(2160)]).optional(),
   plan:directorPlan,
   portrait:z.boolean(),
-  seconds:z.number().int().min(6).max(30),
+  seconds:z.number().int().min(5).max(300),
   voice:z.enum(VOICE_IDS).nullable().default(null),
   images:z.array(reference).max(6).default([]),
 }).strict().refine(v=>v.images.reduce((n,r)=>n+r.data.length,0)<=4194304)
