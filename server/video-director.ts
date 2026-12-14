@@ -56,6 +56,8 @@ export const directorInput = z.object({
   voice:z.enum(VOICE_IDS).nullable().default(null),
 }).strict();
 
+const PIXEL_BRIEF=/\bpixel(?:ated|s)?\b|\b(?:8|16)[- ]?bit\b|\bvoxel\b/i;
+
 const instructions = `Design a cinematic animated short for the brief. Return one JSON object. Put any Python exclusively inside the escaped program string.
 Format: {"music":true,"shots":[{"caption":"","sky":"#0a1534","horizon":"#4354ac","camera":"orbit","image":0,"objects":[{"shape":"lathe","profile":[[0,-0.5],[0.35,-0.5],[0.49,0.1],[0.16,0.4],[0.16,0.5]],"surface":"metal","color":"#f19451","position":[0,0,0],"size":[2,2,2],"spin":[0,2,0]}]}]}.
 Apply the same presentation standard to every subject. Before writing JSON, decide the defining silhouette, proportions, fine details, moving joints or forces, surface response and a coherent setting. Design the geometry for this brief. Never show placeholder primitives: build every subject from real geometry in the visual style the brief asks for (pixel art, cartoon, low-poly, realistic, clay and so on), with detail, continuous limbs and tails and believable proportions. When the brief asks for pixel art or a retro pixel look set "look":"pixel" and "pixel":6 on the shot (larger pixel for a chunkier look) and model blocky voxel-like shapes. Frame the whole action with margin, vary scale deliberately, keep contact points attached and use acceleration, follow-through and moving highlights. For a simple idea default to a continuous, legible shot. Choose sound cues and material details that belong to this particular subject. Do not add unrelated decoration or text.
@@ -117,6 +119,8 @@ export async function directVideo(brief:z.infer<typeof directorInput>, userId:st
       continue;
     }
     if(!voice) for(const s of plan.shots) s.narration='';
+    // A pixel-art brief must look pixelated everywhere (background, water, bubbles), whatever the model remembered to set.
+    if(PIXEL_BRIEF.test(brief.prompt)) for(const s of plan.shots){s.look??='pixel';s.pixel??=6;}
     signal?.throwIfAborted();
     problem=await checkPrograms(plan.shots,signal)??'';
     if(!problem){
