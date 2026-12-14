@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { runProof, type ProofResult } from '../proof/lib.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-rec-test-'));
@@ -114,4 +116,45 @@ describe('runProof', () => {
     assert.deepEqual(r.walk.map((w) => w.ok), [true, false]);
     assert.match(r.walk[1].problem ?? '', /Page not found/);
   });
+
+  it('says what failed when the portal cannot be set up, and that --before may be the cause', async () => {
+    const oldPortal = path.join(dir, 'old-portal.mjs');
+    fs.writeFileSync(oldPortal, `
+import http from 'node:http';
+http.createServer((req, res) => {
+  const code = req.url === '/api/health' ? 200 : 404;
+  res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'no such route' }));
+}).listen(Number(process.env.PORT), '127.0.0.1');
+`);
+    const outDir = path.join(dir, 'out-oldportal');
+    let exited = false;
+    await assert.rejects(
+      runProof('oldapi', async () => {}, { outDir, label: 'before', commit: 'abc1234', entry: oldPortal, cwd: dir, exit: () => { exited = true; } }),
+      (err: Error) => /could not set up the portal/i.test(err.message) && /origin\/main_v3/.test(err.message) && /no such route/.test(err.message),
+    );
+    assert.equal(exited, false);
+    assert.deepEqual(fs.readdirSync(outDir).filter((f) => f.startsWith('.')), [], 'no temporary files are left');
+  });
+
+  for (const [signal, expected] of [['SIGTERM', 143], ['SIGINT', 130]] as const) {
+    it(`${signal} while recording stops the portal and the browser, removes the temporary folders and exits ${expected}`, async () => {
+      const outDir = path.join(dir, `out-${signal}`);
+      const driver = path.join(dir, `driver-${signal}.mjs`);
+      fs.writeFileSync(driver, `
+import { runProof } from ${JSON.stringify(pathToFileURL(path.resolve('proof/lib.ts')).href)};
+await runProof('sig', async (p) => { await p.step('Wait', async () => { console.log('ready'); await new Promise(() => {}); }); },
+  { outDir: ${JSON.stringify(outDir)}, label: 'after', commit: 'abc1234', entry: ${JSON.stringify(stub)}, cwd: ${JSON.stringify(dir)} });
+`);
+      const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', driver], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'inherit'] });
+      await new Promise<void>((resolve, reject) => {
+        child.once('exit', (c) => reject(new Error(`the driver exited early with ${c}`)));
+        child.stdout.on('data', (d: Buffer) => { if (d.toString().includes('ready')) { child.removeAllListeners('exit'); resolve(); } });
+      });
+      const exitCode = new Promise<number | null>((resolve) => child.once('exit', (c) => resolve(c)));
+      child.kill(signal);
+      assert.equal(await exitCode, expected);
+      assert.equal(spawnSync('pgrep', ['-f', stub]).status, 1, 'the stand-in portal process is gone');
+      assert.deepEqual(fs.readdirSync(outDir).filter((f) => f.startsWith('.')), [], 'no temporary video folders are left');
+    });
+  }
 });

@@ -8,7 +8,7 @@
  *              before.webm, before.json (a fix that is not on main_v3 yet should fail its steps there)
  * `npm run qa` and `npm run qa:full` never run this and never require its output.
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,14 +50,37 @@ export function planRun(args, ctx) {
 }
 
 const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim();
-const sh = (cmd, args, cwd, env = process.env) => spawnSync(cmd, args, { cwd, env, stdio: 'inherit' }).status ?? 1;
+
+/**
+ * Runs a command with its output shown. A SIGINT or SIGTERM sent to this process is forwarded to the command, and the
+ * returned promise then resolves with 130 or 143, so the caller still gets to clean up (a synchronous spawn would let
+ * the signal kill this process first and leave the worktree behind).
+ */
+export function runCommand(cmd, args, cwd, env = process.env) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { cwd, env, stdio: 'inherit' });
+    let received = null;
+    const forward = (signal) => { received = signal; child.kill(signal); };
+    const onInt = () => forward('SIGINT');
+    const onTerm = () => forward('SIGTERM');
+    process.on('SIGINT', onInt);
+    process.on('SIGTERM', onTerm);
+    const done = (code) => {
+      process.off('SIGINT', onInt);
+      process.off('SIGTERM', onTerm);
+      resolve(received === 'SIGINT' ? 130 : received === 'SIGTERM' ? 143 : code);
+    };
+    child.on('error', () => done(1));
+    child.on('exit', (code, signal) => done(code ?? (signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : 1)));
+  });
+}
 
 function listProofs() {
   const dir = path.join(ROOT, 'proof');
   return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.proof.ts')).map((f) => f.replace('.proof.ts', '')) : [];
 }
 
-function main() {
+async function main() {
   const args = parseArgs(process.argv.slice(2));
   const plan = planRun(args, {
     root: ROOT,
@@ -79,14 +102,14 @@ function main() {
         const from = path.join(ROOT, dir, 'node_modules');
         if (fs.existsSync(from)) fs.symlinkSync(from, path.join(plan.worktree, dir, 'node_modules'), 'dir');
       }
-      status = sh(process.execPath, ['scripts/build.mjs'], plan.worktree);
+      status = await runCommand(process.execPath, ['scripts/build.mjs'], plan.worktree);
     } else {
       console.log('Building this branch …');
-      status = sh(process.execPath, ['scripts/build.mjs'], ROOT);
+      status = await runCommand(process.execPath, ['scripts/build.mjs'], ROOT);
     }
     if (status !== 0) { console.error('The build failed.'); return status; }
     console.log(`Recording ${plan.label} run of proof/${args.name}.proof.ts …`);
-    status = sh(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', plan.scriptPath], ROOT, { ...process.env, ...plan.env });
+    status = await runCommand(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', plan.scriptPath], ROOT, { ...process.env, ...plan.env });
   } finally {
     if (plan.worktree) {
       try { git('worktree', 'remove', '--force', plan.worktree); } catch { /* already gone */ }
@@ -99,5 +122,5 @@ function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { process.exit(main()); } catch (err) { console.error(err.message); process.exit(2); }
+  main().then((code) => process.exit(code), (err) => { console.error(err.message); process.exit(2); });
 }

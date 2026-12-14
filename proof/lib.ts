@@ -176,20 +176,39 @@ export async function runProof(name: string, script: (p: Proof) => Promise<void>
   const tmpVideos = fs.mkdtempSync(path.join(outDir, '.video-'));
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-data-'));
 
-  // Everything from here is undone in `finally`, also when the portal does not start or Chromium does not launch.
+  // Everything from here is undone in `cleanup`, also when the portal does not start, Chromium does not launch
+  // or the run is interrupted (Ctrl-C, kill).
   let portal: Portal | null = null;
   let browser: Browser | null = null;
   let code = 0;
+  let cleaned: Promise<void> | null = null;
+  const cleanup = (): Promise<void> => (cleaned ??= (async () => {
+    await browser?.close().catch(() => {});
+    portal?.stop();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(tmpVideos, { recursive: true, force: true });
+  })());
+  const onSignal = (signal: NodeJS.Signals) => {
+    void cleanup().finally(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
   try {
     const running = await startPortal({ dataDir, entry: opts.entry, cwd });
     portal = running;
     const startedAt = new Date().toISOString();
     const { chromium } = await import('playwright');
-    const launched = await chromium.launch({ headless: true });
+    // Our own handlers (above) stop the portal too; Playwright's would only close the browser.
+    const launched = await chromium.launch({ headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
     browser = launched;
     const api = createApi(running.base, ADMIN.password);
-    await api.post('/api/auth/setup', { ...ADMIN, provider: 'demo' });
-    await api.post('/api/auth/login', { email: ADMIN.email, password: ADMIN.password });
+    try {
+      await api.post('/api/auth/setup', { ...ADMIN, provider: 'demo' });
+      await api.post('/api/auth/login', { email: ADMIN.email, password: ADMIN.password });
+    } catch (err) {
+      const hint = label === 'before' ? ' The base (origin/main_v3) may have a different setup or login API than this branch, so a --before run cannot start.' : '';
+      throw new Error(`Proof could not set up the portal: ${err instanceof Error ? err.message : String(err)}.${hint}`);
+    }
 
     const context = await launched.newContext({ baseURL: running.base, viewport: SIZE, recordVideo: { dir: tmpVideos, size: SIZE } });
     await context.addCookies(parseCookies(api.cookie(), running.base));
@@ -265,10 +284,9 @@ export async function runProof(name: string, script: (p: Proof) => Promise<void>
     fs.writeFileSync(path.join(outDir, 'proof.md'), renderProofMd(all));
     if (label === 'after' && failedAny(result)) code = 1;
   } finally {
-    await browser?.close().catch(() => {});
-    portal?.stop();
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    fs.rmSync(tmpVideos, { recursive: true, force: true });
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    await cleanup();
   }
   exit(code);
 }

@@ -1,7 +1,11 @@
 /** `npm run proof -- <name> [--before]`: argument checks and the plan of what a run does (no build, no browser). */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 // @ts-expect-error pure JavaScript command has no declaration file
 import { parseArgs, planRun } from '../scripts/proof.mjs';
 
@@ -48,5 +52,41 @@ describe('proof command plan', () => {
   });
   it('--out overrides the output folder', () => {
     assert.equal(planRun({ name: 'x1', before: false, out: '/tmp/o' }, ctx).outDir, '/tmp/o');
+  });
+});
+
+describe('proof command interruption', () => {
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+  for (const [signal, expected] of [['SIGTERM', 143], ['SIGINT', 130]] as const) {
+    it(`${signal} stops the running step, and the command gets control back to remove the worktree (exit ${expected})`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-cmd-test-'));
+      try {
+        const pidFile = path.join(dir, 'child.pid');
+        const driver = path.join(dir, 'driver.mjs');
+        fs.writeFileSync(driver, `
+import fs from 'node:fs';
+import { runCommand } from ${JSON.stringify(pathToFileURL(path.resolve('scripts/proof.mjs')).href)};
+const code = await runCommand(process.execPath, ['-e', ${JSON.stringify(`require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`)}], process.cwd(), process.env);
+console.log('resolved ' + code);
+`);
+        const driverProc = spawn(process.execPath, [driver], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] });
+        let out = '';
+        driverProc.stdout.on('data', (d: Buffer) => { out += d.toString(); });
+        const exited = new Promise<number | null>((resolve) => driverProc.once('exit', (c) => resolve(c)));
+        for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+        const childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+        driverProc.kill(signal);
+        assert.equal(await exited, 0, 'the command itself was not killed by the signal');
+        assert.match(out, new RegExp(`resolved ${expected}`));
+        assert.equal(alive(childPid), false, 'the child is gone');
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    });
+  }
+
+  it('runCommand resolves with the child exit code', async () => {
+    // @ts-expect-error pure JavaScript command has no declaration file
+    const { runCommand } = await import('../scripts/proof.mjs');
+    assert.equal(await runCommand(process.execPath, ['-e', 'process.exit(7)'], process.cwd(), process.env), 7);
   });
 });
