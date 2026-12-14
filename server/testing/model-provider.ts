@@ -283,16 +283,19 @@ Reply with the requested output only: no explanation, no markdown fences, no que
     }
   }
 
+  // kiro-cli thinks hard by default and drafts long answers twice (in its notes, then as the reply): the video director
+  // measured 13+ minutes at the default and about 3 minutes at low, so the director defaults to low.
+  const kiroEffort = effort ?? (opts.directorVision ? 'low' : null);
   // A Kiro sign-in on a portal with no Kiro runner (a local install): run kiro-cli here with the person's own API key.
   if (personalEngine === 'kiro' && createdBy) {
     const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);
     if (kiroEnv.KIRO_API_KEY) {
-      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress);
+      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress, kiroEffort);
     }
     // Identity Center sign-in: give kiro-cli a private copy of the token (temp home + auth DB), then clean up.
     const idc = await materialiseKiroIdc(kiroEnv);
     try {
-      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress);
+      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress, kiroEffort);
     } finally {
       await idc.cleanup(credentialId);
     }
@@ -404,6 +407,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       '',
       undefined,
       onProgress,
+      kiroEffort,
     );
   }
 
@@ -582,6 +586,7 @@ async function callKiroCli(
   apiKey = '',
   baseEnv?: NodeJS.ProcessEnv,
   onProgress?: (text: string) => void,
+  effort?: string | null,
 ): Promise<string> {
   const { spawn } = await import('node:child_process');
 
@@ -600,7 +605,7 @@ async function callKiroCli(
 
   const { resolveKiroCmd } = await import('../kiro-cmd.ts');
   const { cmd: kiroCmd, fullArgs: kiroArgs } = resolveKiroCmd([
-    'chat', '--no-interactive', '--trust-tools=', ...modelArgs,
+    'chat', '--no-interactive', '--output-format', 'stream-json', '--trust-tools=', ...modelArgs, ...(effort ? ['--effort', effort] : []),
   ]);
 
   const childEnv: NodeJS.ProcessEnv = { ...(baseEnv ?? process.env) };
@@ -624,10 +629,13 @@ async function callKiroCli(
     const timeoutMs = Math.max(60_000, Number(process.env.PORTAL_KIRO_TEXT_TIMEOUT_MS) || 900_000);
     const startedAt = Date.now();
     let received = 0;
+    let thinking = 0;
+    let lastNote = '';
     const say = (text: string) => { try { onProgress?.(text); } catch { /* progress is best effort */ } };
-    say(`Kiro CLI started${dm && dm !== 'auto' ? ` with ${dm}` : ''}. It can be silent for minutes while the model thinks (limit ${Math.round(timeoutMs / 60_000)} min)`);
+    say(`Kiro CLI started${dm && dm !== 'auto' ? ` with ${dm}` : ''}. The model may think and write for minutes before the answer arrives (limit ${Math.round(timeoutMs / 60_000)} min)`);
     const beat = setInterval(() => {
-      say(`Kiro CLI is still working: ${Math.round((Date.now() - startedAt) / 1000)} s, ${received} characters received`);
+      const secs = Math.round((Date.now() - startedAt) / 1000);
+      say(`Kiro CLI is still working: ${secs} s, ${thinking} characters of working notes, ${received} characters of answer${lastNote ? `. Latest note: ${lastNote}` : ''}`);
     }, 30_000);
     beat.unref();
     const timer = setTimeout(() => {
@@ -655,14 +663,41 @@ async function callKiroCli(
       child.stdin!.end();
     } catch { /* stdin may already be closed if the process errored immediately */ }
 
-    const stdoutParts: string[] = [];
+    // --output-format stream-json: one event per line. The model's thinking arrives as agent_thought_chunk (so a long
+    // silent wait shows real progress), the answer as agent_message_chunk and in runFinished.finalText.
+    const rawParts: string[] = [];
     let stderrTail = '';
+    let buffer = '';
+    let thoughtText = '';
+    let answerText = '';
+    let finished: { status?: string; stopReason?: string; finalText?: string } | null = null;
+    const onAnswer = (n: number) => { if (received === 0) say('Kiro CLI began returning its answer'); received += n; };
+    const onLine = (line: string) => {
+      const t = line.trim();
+      if (!t) return;
+      let ev: { type?: string; data?: Record<string, unknown> } | null = null;
+      try { ev = JSON.parse(t); } catch { /* not an event: plain output from an older CLI or a test double */ }
+      if (!ev || typeof ev.type !== 'string') { rawParts.push(line); onAnswer(line.length); return; }
+      if (ev.type === 'runFinished') { finished = (ev.data ?? {}) as typeof finished; return; }
+      const u = (ev.data?.update ?? null) as { sessionUpdate?: string; content?: { text?: string } } | null;
+      const text = u?.content?.text ?? '';
+      if (u?.sessionUpdate === 'agent_thought_chunk') {
+        thinking += text.length;
+        thoughtText = (thoughtText + text).slice(-600);
+        const note = thoughtText.split(/\n+/).map((p) => p.trim()).filter(Boolean).pop() ?? '';
+        lastNote = note.slice(0, 140);
+      } else if (u?.sessionUpdate === 'agent_message_chunk') {
+        answerText += text;
+        onAnswer(text.length);
+      }
+    };
 
     child.stdout!.setEncoding('utf8');
     child.stdout!.on('data', (chunk: string) => {
-      if (received === 0) say('Kiro CLI began returning its answer');
-      received += chunk.length;
-      stdoutParts.push(chunk);
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const l of lines) onLine(l);
     });
 
     child.stderr?.setEncoding('utf8');
@@ -677,6 +712,7 @@ async function callKiroCli(
     child.on('close', (code) => {
       clearTimeout(timer);
       clearInterval(beat);
+      if (buffer) onLine(buffer);
       say(`Kiro CLI finished after ${Math.round((Date.now() - startedAt) / 1000)} s (exit ${code ?? 'signal'}, ${received} characters)`);
       if (code !== 0 && code !== null) {
         const tail = stderrTail.toLowerCase();
@@ -691,7 +727,7 @@ async function callKiroCli(
           msg = 'Kiro CLI session has expired. Sign in again via Settings › Provider › Kiro sign-in.';
         } else {
           // Kiro prints its real error on stdout; stderr is mostly [INFO]/[sandbox] noise.
-          const real = (stdoutParts.join('') + '\n' + stderrTail).replace(ANSI_RE, '').split(/\r?\n/)
+          const real = (rawParts.join('\n') + '\n' + stderrTail).replace(ANSI_RE, '').split(/\r?\n/)
             .map((l) => l.trim()).filter((l) => l && !l.startsWith('[sandbox]') && !l.startsWith('[INFO]'));
           const detail = real.join(' ').slice(-500);
           msg = `kiro-cli exited with code ${code} after ${Math.round((Date.now() - startedAt) / 1000)} s with ${received} characters of output.${detail ? ` ${detail}` : ' It gave no error message (the Kiro service dropped the request).'}`;
@@ -699,7 +735,12 @@ async function callKiroCli(
         reject(new Error(msg));
         return;
       }
-      resolve(stdoutParts.join('').replace(ANSI_RE, '').trim());
+      const done = finished as { status?: string; stopReason?: string; finalText?: string } | null;
+      if (done && done.status && done.status !== 'success') {
+        reject(new Error(`Kiro CLI stopped without an answer (${done.status}${done.stopReason ? `, ${done.stopReason}` : ''}) after ${Math.round((Date.now() - startedAt) / 1000)} s.`));
+        return;
+      }
+      resolve((done?.finalText ?? (answerText || rawParts.join('\n'))).replace(ANSI_RE, '').trim());
     });
   });
 }

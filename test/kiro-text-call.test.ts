@@ -30,12 +30,42 @@ describe('callTextModel with a personal Kiro API key and no runner', () => {
     assert.ok(seen.args.includes('--model') && seen.args.includes('claude-sonnet-4.5'));
   });
 
+  it('passes the chosen effort to kiro-cli, and the director defaults to low', async () => {
+    const run = async (o: object) => (JSON.parse((await callTextModel('s', 'u', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', ...o })).trim().split('\n').pop()!) as { args: string[] }).args;
+    const chosen = await run({ effort: 'medium' });
+    assert.equal(chosen[chosen.indexOf('--effort') + 1], 'medium');
+    const director = await run({ directorVision: true });
+    assert.equal(director[director.indexOf('--effort') + 1], 'low');
+    assert.ok(!(await run({})).includes('--effort'));
+  });
+
   it('reports progress lines while kiro-cli works', async () => {
     const lines: string[] = [];
     await callTextModel('system', 'user', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', onProgress: t => lines.push(t) });
     assert.match(lines[0], /^Kiro CLI started with claude-sonnet-4\.5/);
     assert.ok(lines.some(l => l === 'Kiro CLI began returning its answer'));
     assert.match(lines[lines.length - 1], /^Kiro CLI finished after \d+ s \(exit 0, \d+ characters\)$/);
+  });
+
+  it('reads the stream-json events: thinking shows as progress, runFinished gives the answer', async () => {
+    const fake = path.join(dir, 'fake-kiro-stream.mjs');
+    await fs.writeFile(fake, [
+      'const e = (u) => console.log(JSON.stringify({ type: "sessionUpdate", data: { update: u } }));',
+      'console.log(JSON.stringify({ type: "runStarted", data: {} }));',
+      'e({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Still writing the cat tail." } });',
+      'e({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "he" } });',
+      'console.log(JSON.stringify({ type: "runFinished", data: { status: "success", stopReason: "end_turn", finalText: "hello" } }));',
+      '',
+    ].join('\n'));
+    const before = process.env.PORTAL_KIRO_FAKE;
+    process.env.PORTAL_KIRO_FAKE = fake;
+    try {
+      const lines: string[] = [];
+      const out = await callTextModel('system', 'user', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', onProgress: t => lines.push(t) });
+      assert.equal(out, 'hello');
+      assert.match(lines[lines.length - 1], /^Kiro CLI finished after \d+ s \(exit 0, 2 characters\)$/);
+      assert.ok(lines.some(l => l === 'Kiro CLI began returning its answer'));
+    } finally { process.env.PORTAL_KIRO_FAKE = before; }
   });
 
   it('runs an Identity Center sign-in with a private token copy and cleans it up', async () => {

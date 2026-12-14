@@ -10,7 +10,7 @@ const examples=[
 const EFFORTS=[['','Model default'],['low','Low'],['medium','Medium'],['high','High'],['xhigh','Extra high'],['max','Max']];
 const ENGINE_LABEL={'claude-code':'Claude','kiro':'Kiro','cursor':'Cursor',codex:'Codex'};
 // Effort reaches the model for Codex and for Claude on the Anthropic API or Amazon Bedrock. Kiro and Cursor have no setting for it.
-const NO_EFFORT=new Set(['kiro','cursor']);
+const NO_EFFORT=new Set(['cursor']);
 
 async function readMaterial(file) {
   if(file.name.length>160) throw new Error('Use a shorter filename.');
