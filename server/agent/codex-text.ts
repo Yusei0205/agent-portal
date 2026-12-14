@@ -8,9 +8,9 @@ import { invokeAgentCoreOneShot, agentCoreControlSender } from './kiro-agentcore
 import { driveCodexTurn } from './codex-session.ts';
 
 /** Short, isolated generation request using only the requesting person's Codex connection. */
-export async function callCodexText(prompt: string, userId: string, model?: string | null, parentSignal?: AbortSignal, effort?: string | null, imageUrls?: string[]): Promise<string> {
+export async function callCodexText(prompt: string, userId: string, model?: string | null, parentSignal?: AbortSignal, effort?: string | null, imageUrls?: string[], timeoutMs=120_000): Promise<string> {
   if (!await hasCodexLogin(userId)) throw new Error('Connect your ChatGPT account in Connect > Agent sign-ins to use the Codex provider.');
-  const signal = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000);
+  const signal = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   if (codexUsesCloud()) {
     if (imageUrls?.length) throw new Error('The cloud Codex runner does not support images.');
     const arn = process.env.PORTAL_CODEX_AGENTCORE_RUNTIME_ARN;

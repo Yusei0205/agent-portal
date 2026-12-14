@@ -16,6 +16,7 @@ Commands (all print JSON lines on stdout):
 JOB: {portrait, seconds, fps, music, seed, images:[paths], voice, voiceDir, shots:[...]}; shots use the director's schema
 (objects from the built-in shapes, or a `program`, see program.py; `narration` is spoken with Piper when `voice` is set).
 """
+import ctypes as ct
 import json
 import math
 import os
@@ -332,6 +333,14 @@ SURFACE = {"metal": 0, "matte": 1, "gloss": 2, "light": 3}
 # ── GLSL ──────────────────────────────────────────────────────────────────────
 
 NOISE = """
+uniform vec3 u_water;
+vec2 swell(vec2 p,float t){
+  t*=u_water.y;
+  vec2 slope=vec2(.76,.32)*sin(dot(p,vec2(2.7,1.2))+t*1.45)
+            +vec2(-.31,.65)*sin(dot(p,vec2(-2.3,4.8))-t*1.93)
+            +vec2(.19,.17)*sin(dot(p,vec2(11.,9.))+t*2.83);
+  return slope*u_water.x;
+}
 float hash31(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
 float vnoise(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(mix(hash31(i),hash31(i+vec3(1,0,0)),f.x), mix(hash31(i+vec3(0,1,0)),hash31(i+vec3(1,1,0)),f.x),f.y),
@@ -420,8 +429,9 @@ void main(){
     }
     float rim=pow(1.-clamp(dot(N,V),0.,1.),3.);
     vec3 q=v_wpos*1.55+vec3(.18*u_time,.27*u_time,0.);
+    q.xz+=.38*swell(v_wpos.xz+.3*v_wpos.y,u_time);
     float ripple=fbm(q*.66)+.05*vnoise(q*7.);
-    float lines=pow(max(0.,1.-abs(ripple-.48)*11.),3.);
+    float lines=.48*pow(max(0.,1.-abs(ripple-.48)*8.),3.);
     vec3 L=normalize(vec3(-.42,1.,.28));
     float light=max(0.,dot(N,L));
     float sheen=pow(max(0.,dot(reflect(-V,N),L)),12.);
@@ -468,6 +478,7 @@ void main(){
       if(u_pattern==4)a*=.38+f+.16*vnoise(p*120.);
       if(u_pattern==5)a+=sqrt(a)*pow(1.-abs(dot(N,V)),2.)*.75;
     }
+    // material layers
     col=surface(u_surface,N,V,a,v_obj);
   }
   // Pack distance into HDR alpha for the depth-aware lens pass.
@@ -496,16 +507,20 @@ void main(){
       float time=u_time*.23;
       vec2 ray=vec2((uv.x-.33)*u_res.x/u_res.y,1.015-uv.y);
       vec2 surfaceUV=vec2(ray.x,1.)/max(.075,ray.y+.075);
-      vec3 wave=vec3(surfaceUV*vec2(1.25,.96),time);
+      vec2 slope=swell(surfaceUV,u_time);
+      vec3 wave=vec3(surfaceUV*vec2(1.25,.96)+.24*slope,time*u_water.y);
+      float glint=pow(max(0.,dot(normalize(vec3(.29*slope,1.)),normalize(vec3(ray.x,-.16,1.)))),64.);
       float foam=fbm(wave+vec3(time,0.,0.))+.18*fbm(wave*4.1-time);
       float sky=smoothstep(.73,1.,uv.y+.025*(foam-.5));
       float zone=length(ray*vec2(.76,1.35));
       float sun=exp(-2.65*zone);
       float shaft=atan(ray.x,ray.y+.2);
-      float scatter=.65*fbm(vec3(shaft*23.,ray.y*.64,time*.47))+
-                    .35*vnoise(vec3(shaft*84.,time*.43,2.));
+      float scatter=.68*fbm(vec3(shaft*6.,ray.y*1.8,time*.47))+
+                    .32*vnoise(vec3(shaft*26.,time*.43,2.));
+      scatter*=.4+.6*smoothstep(.0,.85,uv.y);
       c=mix(vec3(.0004,.005,.018),vec3(.002,.127,.21),pow(uv.y,1.65));
-      c+=vec3(.16,.65,.74)*sun*pow(scatter,2.8)*3.;
+      c+=vec3(.16,.65,.74)*sun*pow(scatter,2.8)*1.65*u_water.z;
+      c+=sky*sun*vec3(.36,.76,.92)*glint*(.12+.48*foam);
       c+=sky*vec3(.14,.75,.88)*(.04+.96*sun)*pow(max(0.,foam-.22),3.)*5.;
       c+=vec3(1.,.95,.78)*pow(sun,5.)*(.08+smoothstep(.5,.87,foam)*4.);
       c+=vec3(.01,.11,.14)*sun;
@@ -557,6 +572,13 @@ void main(){
 
 # ── renderer ──────────────────────────────────────────────────────────────────
 
+LIBRARY = "scene.dylib" if sys.platform == "darwin" else "scene.so"
+BUNDLED_SCENE = os.path.join(os.path.dirname(__file__), LIBRARY)
+if not os.path.isfile(BUNDLED_SCENE) and os.path.basename(os.path.dirname(os.path.dirname(__file__))) == "server":
+    # A development server uses the same compiled backend as the production build.
+    BUNDLED_SCENE = os.path.join(os.path.dirname(__file__), "..", "..", "dist", "video-render", LIBRARY)
+
+
 def make_context():
     """A headless OpenGL context. Linux servers have no display, so use EGL (a GPU driver or Mesa software rendering)."""
     import moderngl
@@ -565,12 +587,93 @@ def make_context():
             return moderngl.create_standalone_context(backend="egl")
         except Exception:
             pass
-    return moderngl.create_standalone_context()
+    try:
+        return moderngl.create_standalone_context()
+    except Exception:
+        if sys.platform != "darwin" or os.environ.get("PORTAL_VIDEO_OFFLINE_GL", "1" if os.path.isfile(BUNDLED_SCENE) else "0") != "1":
+            raise
+    # Headless macOS workers may only expose offline renderers (CGL 96, core profile 99).
+    import ctypes as c
+    gl = c.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+    fmt, ctx, count = c.c_void_p(), c.c_void_p(), c.c_int()
+    attrs = (c.c_int * 4)(96, 99, 0x3200, 0)
+    if gl.CGLChoosePixelFormat(attrs, c.byref(fmt), c.byref(count)):
+        raise RuntimeError("No offline OpenGL pixel format")
+    try:
+        if gl.CGLCreateContext(fmt, None, c.byref(ctx)) or gl.CGLSetCurrentContext(ctx):
+            raise RuntimeError("Cannot activate offline OpenGL context")
+    finally:
+        gl.CGLDestroyPixelFormat(fmt)
+    return moderngl.create_context()
 
 
 def put(prog, name, value):
     if name in prog:  # GLSL drops uniforms a shader does not use
         prog[name].value = value
+
+
+class Draw(ct.Structure):
+    _fields_ = [("mesh", ct.c_void_p), ("count", ct.c_int), ("model", ct.c_void_p),
+                ("normal", ct.c_void_p), ("material", ct.c_void_p)]
+
+
+class NativeScene:
+    """Pass only validated contiguous buffers to the bundled CPU rasterizer."""
+    def __init__(self, path):
+        self.render = ct.CDLL(path).render_scene
+        self.render.argtypes = [ct.c_void_p, ct.c_void_p, ct.c_int, ct.c_int, ct.POINTER(Draw), ct.c_int,
+                                ct.c_void_p, ct.c_float, ct.c_float, ct.c_void_p, ct.c_void_p, ct.c_float, ct.c_int]
+        self.cache = {}
+
+    def frame(self, w, h, shot, parts, view, proj, eye, t, clock, fade, space, mask):
+        buffers = []
+
+        def pointer(value, shape):
+            a = np.ascontiguousarray(value, dtype="f4")
+            if a.shape != shape or not np.isfinite(a).all() or np.max(np.abs(a)) > 1e6:
+                raise ValueError("Invalid scene data")
+            buffers.append(a)
+            return a.ctypes.data
+
+        draws = []
+        for obj in [*shot.get("objects", []), *parts]:
+            if "mesh" in obj:
+                mesh = obj["mesh"]
+            else:
+                key = (obj["shape"], json.dumps(obj.get("profile")))
+                if key not in self.cache:
+                    self.cache[key] = BUILDERS[key[0]](obj.get("profile"))
+                mesh = self.cache[key]
+            if not len(mesh) or len(mesh)%3 or len(mesh)>400000:
+                raise ValueError("Invalid triangle count")
+            pos = np.array(obj["position"]) + smooth(t)*np.array(obj.get("move", [0]*3))
+            rot = np.array(obj.get("rotation", [0]*3)) + t*np.array(obj.get("spin", [0]*3))
+            model = view @ translate(pos) @ rotation(*rot) @ scale(obj["size"])
+            texture = ("plain","marble","wood","scales","stone","silk").index(obj.get("texture","plain"))
+            kind = 5 if "rig" in obj or obj.get("shape") == "orca" else 0
+            if kind and (len(mesh)!=110592 or not np.isin(mesh[:,8], [0,1,2,3]).all()):
+                raise ValueError("Invalid articulated mesh")
+            material = [*rgb(obj["color"]), SURFACE[obj.get("surface","gloss")], texture,
+                        obj.get("grain",1.), kind, *obj.get("rig", [0.,1.,1.])]
+            draws.append(Draw(pointer(mesh,(len(mesh),9)),len(mesh),pointer(model,(4,4)),
+                              pointer(np.linalg.inv(model).T,(4,4)),pointer(material,(10,))))
+        scene = [space,*rgb(shot["sky"]),*rgb(shot["horizon"]),*shot.get("water",[1.,1.,1.])]
+        layers = shot.get("materialLayers", [])
+        records = [len(layers)]
+        for layer in layers:
+            records.extend([*layer["axis"],layer["speed"],("bands","cloud","edge").index(layer["mask"]),
+                            *rgb(layer["color"]),layer["mix"]])
+        frame = np.empty((h,w,3),dtype=np.uint8)
+        focus = np.linalg.norm(eye-[0,0,shot["focus"]]) if "focus" in shot else 0.
+        if self.render(frame.ctypes.data,mask.ctypes.data if mask is not None else None,w,h,(Draw*len(draws))(*draws),len(draws),
+                       pointer(proj,(4,4)),clock,fade,pointer(scene,(10,)),pointer(records,(1+9*len(layers),)),
+                       focus,{"warm":1,"cool":2}.get(shot.get("lighting"),0)):
+            raise ValueError("Invalid native scene")
+        return frame
+
+
+def rgb(color):
+    return tuple(bytes.fromhex(color.lstrip("#")))
 
 
 class Scene:
@@ -580,24 +683,44 @@ class Scene:
         self.w, self.h = width, height
         self.ctx = make_context()
         ctx = self.ctx
-        self.mesh_prog = ctx.program(vertex_shader=MESH_VS, fragment_shader=MESH_FS)
+        self.materials = {}
+        self.mesh_prog = self.material_program([])
         self.bg_prog = ctx.program(vertex_shader=BG_VS, fragment_shader=BG_FS)
         self.post_prog = ctx.program(vertex_shader=BG_VS, fragment_shader=POST_FS)
         quad = ctx.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype="f4").tobytes())
         self.bg_vao = ctx.vertex_array(self.bg_prog, [(quad, "2f", "in_pos")])
         self.post_vao = ctx.vertex_array(self.post_prog, [(quad, "2f", "in_pos")])
-        samples = 4
+        samples = 0 if ctx.info["GL_RENDERER"] == "Apple Software Renderer" else 4
         self.msaa = ctx.framebuffer([ctx.renderbuffer((width, height), 4, samples=samples, dtype="f2")],
                                     ctx.depth_renderbuffer((width, height), samples=samples))
         self.hdr_tex = ctx.texture((width, height), 4, dtype="f2")
         self.hdr_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self.hdr = ctx.framebuffer([self.hdr_tex])
         self.out = ctx.framebuffer([ctx.renderbuffer((width, height), 3)])
+        native = os.environ.get("PORTAL_VIDEO_SCENE_LIB", BUNDLED_SCENE)
+        self.native = NativeScene(native) if os.path.isfile(native) else None
         self.meshes = {}
         self.programs = {}
         self.images = {}
         for i, path in enumerate(images, 1):
             self.images[i] = self._load_image(path)
+
+    def material_program(self, layers):
+        """Compile a bounded, numeric material description, never raw model GLSL."""
+        key = json.dumps(layers, sort_keys=True)
+        if key not in self.materials:
+            source = []
+            for layer in layers:
+                axis = ",".join(str(float(v)) for v in layer["axis"])
+                phase = f"dot(v_obj,vec3({axis}))+u_time*{float(layer['speed'])}"
+                mask = {"bands": f"(.5+.5*sin({phase}))",
+                        "cloud": f"fbm(vec3({phase}, v_obj.yz*4.))",
+                        "edge": "pow(1.-abs(clamp(dot(N,V),-1.,1.)),3.)"}[layer["mask"]]
+                rgb = ",".join(str(float(v)) for v in linear(layer["color"]))
+                source.append(f"a=mix(a,vec3({rgb}),{float(layer['mix'])}*{mask});")
+            fragment = MESH_FS.replace("// material layers", "\n".join(source))
+            self.materials[key] = self.ctx.program(vertex_shader=MESH_VS, fragment_shader=fragment)
+        return self.materials[key]
 
     def _load_image(self, path):
         from PIL import Image
@@ -607,7 +730,7 @@ class Scene:
         return tex, img.size
 
     def _vao(self, shape, profile):
-        key = (shape, json.dumps(profile))
+        key = (self.mesh_prog.glo, shape, json.dumps(profile))
         if key not in self.meshes:
             data = BUILDERS[shape](profile)
             buf = self.ctx.buffer(data.tobytes())
@@ -633,7 +756,7 @@ class Scene:
         put(mp, "u_kind", kind)
         vao.render(self.mgl.TRIANGLES)
 
-    def frame(self, shot, t, clock, fade, seconds):
+    def frame(self, shot, t, clock, fade, seconds, mask=None, jitter=(0., 0.)):
         """Render one frame at shot-progress t (0..1). clock is seconds since the video start."""
         ctx = self.ctx
         aspect = self.w / self.h
@@ -672,11 +795,24 @@ class Scene:
         view = look_at(eye, target)
         proj = perspective(fov, aspect, 0.1, 100.0)
 
+        proj[0,2] = -2*jitter[0]/self.w
+        proj[1,2] = 2*jitter[1]/self.h
+
+        # Preserve the specialized shader passes for planets, spacecraft and image plates.
+        objects = shot.get("objects", [])
+        if (self.native and (objects or parts) and not shot.get("image")
+                and all(KIND.get(o["shape"],0) in (0,5) for o in objects)):
+            return self.native.frame(self.w,self.h,shot,parts,view,proj,eye,t,clock,fade,space,mask)
+
         self.msaa.use()
         ctx.viewport = (0, 0, self.w, self.h)
         ctx.clear(0, 0, 0, 1)
         ctx.disable(self.mgl.DEPTH_TEST)
         bp = self.bg_prog
+        water = shot.get("water", [1., 1., 1.])
+        put(bp, "u_water", tuple(water))
+        self.mesh_prog = self.material_program(shot.get("materialLayers", []))
+        put(self.mesh_prog, "u_water", tuple(water))
         put(bp, "u_sky", sky); put(bp, "u_horizon", horizon); put(bp, "u_space", space); put(bp, "u_time", clock); put(bp, "u_res", (self.w, self.h))
         img = self.images.get(shot.get("image", 0))
         bp["u_hasimg"].value = 1 if img else 0
@@ -711,6 +847,10 @@ class Scene:
                     vao.release(); buf.release()
 
         ctx.copy_framebuffer(self.hdr, self.msaa)
+        if mask is not None:
+            # The geometry pass stores lens distance / 40 in alpha. Background alpha is 1.
+            hdr = np.frombuffer(self.hdr.read(components=4, dtype="f4"), dtype="f4")
+            mask[:] = hdr.reshape(self.h, self.w, 4)[::-1,:,3] < .999
         self.out.use()
         ctx.disable(self.mgl.DEPTH_TEST)
         self.hdr_tex.use(0)
@@ -898,6 +1038,28 @@ def plan_timeline(job, out):
     return durs, clips
 
 
+def sound_cues(section, cues):
+    """Local pitch contours, harmonics and alternating stereo reflections."""
+    for cue in cues:
+        start = int(cue["at"] * len(section))
+        n = min(len(section)-start, int(cue["duration"]*SR))
+        if n < 2:
+            continue
+        t = np.arange(n) / SR
+        pitch = cue["pitch"]
+        hz = np.interp(t, np.linspace(0, t[-1], len(pitch)), pitch)
+        phase = np.cumsum(hz * (1 + .012*np.sin(42*t))) * (2*np.pi/SR)
+        wave = np.sin(phase) + .32*np.sin(2*phase) + .12*np.sin(3*phase)
+        wave *= np.sin(np.linspace(0, np.pi, n)) ** .65 * cue["gain"]
+        for k in range(5 if cue["echo"] else 1):
+            for channel in (0, 1):
+                delay = k * .185 + (.037 if k and channel == k%2 else 0)
+                a = start + int(delay*SR)
+                count = min(n, len(section)-a)
+                if count > 0:
+                    section[a:a+count, channel] += wave[:count] * .52**k
+
+
 def mix_audio(job, durs, clips):
     """Music bed (ducked under the voice) plus the narration, int16 stereo; None when there is neither."""
     total = sum(durs)
@@ -906,21 +1068,30 @@ def mix_audio(job, durs, clips):
     rng = np.random.default_rng(int(job.get("seed") or 7))
     for shot, start, length in zip(job["shots"], starts, durs):
         effect = shot.get("effect")
-        if not effect:
+        if not effect and not shot.get("cues"):
             continue
         if music is None:
             music = np.zeros((int(total * SR), 2), dtype="f4")
         section = music[int(start * SR):int((start + length) * SR)]
+        sound_cues(section, shot.get("cues", []))
+        if not effect:
+            continue
         t = np.arange(len(section)) / SR
         noise = rng.normal(size=len(t))
         span = {"surf": 20, "wind": 110, "engine": 45}[effect]
         wave = np.convolve(noise, np.ones(span) / math.sqrt(span), mode="same")
+        if effect == "surf" and shot.get("environment") == "underwater":
+            # Distant surf loses high frequencies below the surface. Leave calls clear.
+            wave = .58 * np.convolve(wave, np.hanning(81) / 40, mode="same")
         if effect == "engine":
             wave += np.sin(2 * np.pi * (46 * t + 2 * t * t))
         swell = .65 + .35 * np.sin(t * (1.7 if effect == "surf" else .7))
         section += (.044 * swell * wave * np.minimum(1., np.minimum(t, length-t)*4))[:, None]
     if not any(c is not None for c in clips):
-        return None if music is None else (np.clip(music,-1,1) * 32767).astype("<i2")
+        if music is None:
+            return None
+        music /= max(1., float(np.max(np.abs(music))) / .98)
+        return (music * 32767).astype("<i2")
     n = int(total * SR)
     voice, duck = np.zeros(n, dtype="f4"), np.zeros(n, dtype="f4")
     for start, clip in zip(starts, clips):
@@ -940,21 +1111,31 @@ def mix_audio(job, durs, clips):
     return (mixed / max(1.0, peak / 0.98) * 32767).astype("<i2")
 
 
+REVIEW_TIMES = (.04, .2, .4, .6, .8, .96)
+
+
 def review_frames(job):
-    """Three instants per shot for composition and continuity review."""
+    """Six instants per shot for composition and continuity review."""
     from PIL import Image
     w, h = (270, 480) if job["portrait"] else (480, 270)
     scene = Scene(w, h, job.get("images", []))
     each, _ = timeline(job)
-    sheet = Image.new("RGB", (w * 3, h * len(job["shots"])))
+    sheet = Image.new("RGB", (w * 3, h * 2 * len(job["shots"])))
     issues = []
     for i, shot in enumerate(job["shots"]):
-        samples = []
-        for j, t in enumerate((.12, .5, .88)):
-            frame = np.array(scene.frame(shot, t, (i+t)*each, 1., job["seconds"]))
+        samples, coverage = [], []
+        mask = np.empty((h,w), dtype=np.uint8)
+        for j, t in enumerate(REVIEW_TIMES):
+            frame = np.array(scene.frame(shot, t, (i+t)*each, 1., job["seconds"], mask))
+            coverage.append(float(mask.mean()))
             samples.append(frame[::4, ::4].astype("f4"))
             overlay(frame, caption_layer(shot.get("caption", ""), w, h), 1.)
-            sheet.paste(Image.fromarray(frame), (j*w, i*h))
+            sheet.paste(Image.fromarray(frame), ((j%3)*w, (2*i+j//3)*h))
+        if (shot.get("objects") or shot.get("program")) and not shot.get("image"):
+            if max(coverage) < .002:
+                issues.append(f"Shot {i+1} geometry is nearly invisible. Enlarge it or move the camera closer.")
+            elif max(coverage) > .04 and min(coverage[1:-1]) < .001:
+                issues.append(f"Shot {i+1} loses its subject mid-shot. Check camera tracking and movement.")
         if min(np.std(a.mean(axis=2)) for a in samples) < 3 and not shot.get("caption"):
             issues.append(f"Shot {i+1} appears blank or has very low contrast")
         if shot["camera"] != "still" and max(np.mean(np.abs(a-samples[0])) for a in samples[1:]) < 1.3:
@@ -1050,7 +1231,16 @@ def render_video(job):
                 if fade < 1:
                     frame[:] = frame * fade
             else:
-                frame = np.array(scene.frame(job["shots"][i], t, clock, fade, seconds))
+                shot = job["shots"][i]
+                if shot.get("smoothMotion", height >= 720):
+                    # Sample a triangle within each pixel and a half-frame shutter.
+                    acc = np.zeros((height,width,3), dtype=np.uint16)
+                    for offset, dx, dy in ((-.25,-.33,.19), (0.,0.,-.38), (.25,.33,.19)):
+                        at = min(each, max(0., local + offset/fps))
+                        acc += scene.frame(shot, at/each, starts[i]+at, fade, seconds, jitter=(dx,dy))
+                    frame = ((acc+1)//3).astype(np.uint8)
+                else:
+                    frame = np.array(scene.frame(shot,t,clock,fade,seconds))
             overlay(frame, layers[i], min(smooth(local / 0.5), smooth((each - local) / 0.5)))
             proc.stdin.write(frame.tobytes())
             if f % 5 == 0:
@@ -1072,14 +1262,14 @@ def render_video(job):
 
 
 def validate(job):
-    """Check every shot's program and run it at three moments, so the director can fix mistakes before any rendering."""
+    """Check every shot's program and run it at review instants and boundaries, so the director can fix mistakes before any rendering."""
     for n, shot in enumerate(job["shots"], 1):
         source = shot.get("program")
         if not source:
             continue
         try:
             run = scene_program.load(source, sys.modules[__name__])
-            for t in (0.0, 0.5, 1.0):
+            for t in (0., *REVIEW_TIMES, .5, 1.):
                 for part in run(t):
                     if not np.all(np.isfinite(part["mesh"][:, 0:6])):
                         raise scene_program.ProgramError("The mesh has NaN or infinite values (check divisions and sqrt).")

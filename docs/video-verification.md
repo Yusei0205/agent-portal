@@ -78,3 +78,31 @@ This is a proposal. Compare the rendered clips with the original Codex
 reference and current ModernGL output at the same resolution and duration.
 Record render time, GPU memory use, visible defects and playback evidence
 before deciding whether to make Cycles the default.
+
+## Single-prompt orca benchmark (macOS, 14 December 2026)
+
+Run `npm run build` to package the Python worker. The current build compiles the shared CPU rasterizer in scene.cpp with Apple clang++ on macOS or c++ on Linux when available. It handles ordinary meshes, animated surface grids, material layers and compound scenes. Image plates, spacecraft and specialized planets retain their OpenGL shaders, which may be slow on the offline Apple Software Renderer. The worker still needs an OpenGL context. The development server can load the native library after a full build. Set PORTAL_VIDEO_OFFLINE_GL=0 to prevent offline context fallback.
+
+For the bundled worker, run:
+
+```sh
+python3 dist/video-render/render.py check
+PORTAL_VIDEO_RENDERER="$PWD/dist/video-render/render.py" npm run test:file -- --test-name-pattern='single swimming orca' test/video-render.test.ts
+```
+
+The live benchmark passed the prompt “can you create a 3d orca animation along with it's voice echo” to directVideo with 18 seconds, landscape and no images. An isolated test adapter used a signed-in local Codex app server with tools disabled. The first response exceeded the mesh budget. The second passed validation and supplied one scene and 20 audio cues. The prompt guidance was then updated to include the mesh budget. The isolated portal HTTP preview and render tests reused the accepted plan with the bundled worker. FFmpeg decoded 540 H.264 frames, 1920×1080 at 30 fps, 18.00 seconds, AAC stereo, 5,125,743 bytes. This does not verify the portal sign-in, browser UI, live automated visual critique, or other subjects.
+
+## General scene benchmark (macOS, 14 December 2026)
+
+Two six-second landscape prompts went through directVideo using the same isolated live Codex adapter, without reference images or custom assets.
+
+- “A luxury wristwatch commercial” required one plan correction. The accepted scene generated a watch face, strap, dial markings, crown and moving hands.
+- “A blue butterfly gently flapping its wings” passed program validation on the first attempt. The scene recalculates wing geometry as the pose changes.
+
+Both programs use g.sheet with the same rasterizer. They received six local review frames each and were replayed through the authenticated HTTP preview route on a disposable test server. The watch was also exported through the HTTP render route. No live model critique or browser interaction was used in these two tests. No watch or butterfly assets or prompt routing were added to the application.
+
+The shared regression test exercises an animated surface plus a separate solid, moves geometry outside the view and checks that local review flags it. Run after building with the renderer dependencies installed.
+
+```sh
+PORTAL_VIDEO_RENDERER="$PWD/dist/video-render/render.py" npm run test:file -- --test-name-pattern='waving|single swimming orca|local director renders|a moving organic' test/video-render.test.ts
+```

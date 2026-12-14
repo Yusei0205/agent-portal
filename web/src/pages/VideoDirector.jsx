@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {api} from '../lib/api.js';
 
 const examples=[
+  ['Orca echo','An orca swimming underwater with its calls echoing.'],
   ['Product launch','Create a three-shot product reveal. Use my first image as the hero shot, highlight the benefits from the brief, then end with a short call to action. Slow camera push and ambient music.'],
   ['Space flight','A silver rocket with red fins and a blue window rising past a ringed planet and stars. Deep navy sky, violet horizon, orbit camera. No captions.'],
   ['Perfume reveal','Luxury perfume bottle turning slowly on a dark studio set, warm rim light, brushed gold cap, slow push in, ambient music.'],
@@ -78,7 +79,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [effort,setEffort]=useState('');
   const voice=requestedVoice(prompt);
   const [resolution,setResolution]=useState(1080);
-  const [revisions,setRevisions]=useState(1);
+  const [revisions,setRevisions]=useState(2);
+  const [adjustment,setAdjustment]=useState('');
   const [shareImages,setShareImages]=useState(false);
   const [review,setReview]=useState(null);
   const [confirmed,setConfirmed]=useState(false);
@@ -88,7 +90,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const choice=choices.find(c=>c.value===provider)||choices[0];
   const [log,setLog]=useState([]);
 
-  function reset(){setConfirmed(false);setReview(null);setVideo(null);setPlan(null);setFrames([]);setError('');}
+  function reset(){setAdjustment('');setConfirmed(false);setReview(null);setVideo(null);setPlan(null);setFrames([]);setError('');}
   useEffect(()=>{reset();},[portrait]);
   useEffect(()=>{
     api.get(endpoint).then(setRenderer).catch(e=>setRenderer({ok:false,error:e.message}));
@@ -135,19 +137,22 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     if(!job.signal.aborted) setFrames(list);
   }
 
-  async function generate() {
+  async function generate(refine=false) {
     const job=controller.current=new AbortController();
-    reset();setBusy(true);
+    if(refine){setConfirmed(false);setError('');}
+    else reset();
+    setBusy(true);
     try {
       setStep('The director is planning your scenes…');
       const {plan:result,review:report}=await api.post(endpoint+'/direct',{
         ...(renderer?.footage && includeFootage ? {includeFootage:true}:{}),
+        ...(refine?{refine:{plan,request:adjustment.trim()}}:{}),
         revisions,shareImages,references:renderBody(null).images,
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
         credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,
       },job.signal);
       if(job.signal.aborted) return;
-      setPlan(result);setReview(report);
+      setAdjustment('');setVideo(null);setFrames([]);setPlan(result);setReview(report);
       await preview(result,job);
       if(!job.signal.aborted&&!report.issues.length) await encode(result,job);
     } catch(e){if(!job.signal.aborted)setError(e.message);}
@@ -202,7 +207,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       </div>)}
       <div className="video-controls">
         <label>Duration<select value={seconds} onChange={e=>{reset();setSeconds(Number(e.target.value));}}>
-          {[6,10,15,20,30].map(n=><option key={n} value={n}>{n} seconds</option>)}
+          {[6,10,15,18,20,30].map(n=><option key={n} value={n}>{n} seconds</option>)}
         </select></label>
         <label>Quality<select value={resolution} onChange={e=>{setVideo(null);setResolution(Number(e.target.value));}}>
           <option value={720}>720p</option><option value={1080}>1080p Full HD</option><option value={2160}>4K UHD</option>
@@ -232,7 +237,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
       {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. Install: <code>{renderer.install}</code></p>}
-      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer} onClick={generate}>Generate video</button>
+      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer} onClick={()=>generate()}>Generate video</button>
     </fieldset>
     <div className="video-monitor">
       {!plan&&!video&&<div className="video-poster" style={{aspectRatio:portrait?'9/16':'16/9'}}>
@@ -251,6 +256,10 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       {review&&<div role="status"><strong>{review.reviewed?'AI visual review':'Local frame checks only'}</strong> / {review.revisions} revisions
         {review.issues.length>0?<p>{review.issues.join(' ')} Automatic export paused. Review the shots before rendering.</p>:<p>No issues flagged.</p>}</div>}
       {plan&&!busy&&<>
+        <div className="video-controls">
+          <label>Refine this scene<textarea rows={2} maxLength={1200} value={adjustment} placeholder="Soften the sunlight and keep the same movement" onChange={e=>setAdjustment(e.target.value)}/></label>
+          <button type="button" className="btn" disabled={!adjustment.trim()||reading||unavailable} onClick={()=>generate(true)}>Apply changes</button>
+        </div>
         {plan.shots.map((shot,i)=><div className="video-controls" key={i}>
           <label>Shot {i+1}<input value={shot.caption} maxLength={100} placeholder="Optional caption" onChange={e=>editShot(i,{caption:e.target.value})}/></label>
           {voice&&<label>Narration {i+1}<textarea rows={2} maxLength={600} value={shot.narration||''} placeholder="What the voice says in this shot" onChange={e=>editShot(i,{narration:e.target.value})}/></label>}

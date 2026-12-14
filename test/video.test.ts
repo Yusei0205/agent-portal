@@ -31,20 +31,20 @@ test('director checks the rendered sheet, revises the shot and preserves image c
     const input={prompt:'A flight',images:['ref.png'],references:[{mime_type:'image/png',data:png}],seconds:6,portrait:false,shareImages:true,revisions:1};
     let reviews=0;
     const seen:string[][]=[];
-    setCallTextModelOverride(async(system,_,options)=>{
+    setCallTextModelOverride(async(system,message,options)=>{
       seen.push((options.images||[]).map(i=>i.filename));
       if(system.includes('actual rendered storyboard')){
         reviews++;
         return JSON.stringify({approved:reviews>1,issues:reviews===1?['Shot 1 subject clipped']:[]});
       }
-      return JSON.stringify({music:false,shots:[{...shot,caption:system.includes('subject clipped')?'Reframed':'Fly'}]});
+      return JSON.stringify({music:false,shots:[{...shot,caption:message.includes('subject clipped')?'Reframed':'Fly'}]});
     });
     const direct=()=>fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body:input});
     const r=await direct();
     assert.equal(r.status,200,JSON.stringify(r.body));
     assert.equal((r.body as any).plan.shots[0].caption,'Reframed');
     assert.deepEqual((r.body as any).review,{reviewed:true,revisions:1,issues:[]});
-    assert.deepEqual(seen,[['ref.png'],['ref.png','rendered-shots.jpg'],['ref.png'],['ref.png','rendered-shots.jpg']]);
+    assert.deepEqual(seen,[['ref.png'],['ref.png','rendered-shots.jpg'],['ref.png','rendered-shots.jpg'],['ref.png','rendered-shots.jpg']]);
     input.shareImages=false;
     const local=await direct();
     assert.equal((local.body as any).review.reviewed,false);
@@ -66,6 +66,32 @@ test('director checks the rendered sheet, revises the shot and preserves image c
     assert.equal((await fetchJson(baseUrl,url+'/footage',{method:'POST',cookie,body:{...job,confirmClips:2}})).status,403);
     assert.equal((await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body:{...job,resolution:5000}})).status,400);
   } finally { setCallTextModelOverride(null);await cleanup(); }
+});
+
+test('refinements carry forward editable scene, water, material and audio settings',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  try {
+    const cue={at:.1,duration:1.5,pitch:[400,710,540],gain:.2,echo:true};
+    const scene={...shot,water:[1,.8,1],smoothMotion:true,cues:[cue],
+      materialLayers:[{mask:'bands',axis:[0,4,1],mix:.3,color:'#aabbcc',speed:-1}]};
+    const plan={music:false,shots:[scene]};
+    const body={prompt:'Swim',images:[],references:[],seconds:18,portrait:false,shareImages:false,revisions:0,
+      refine:{plan,request:'Softer light'}};
+    let request='';
+    setCallTextModelOverride(async(system,message)=>{
+      if(system.includes('actual rendered storyboard'))return JSON.stringify({approved:true,issues:[]});
+      request=message;
+      return JSON.stringify(plan);
+    });
+    const send=()=>fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body});
+    const result=await send();
+    assert.equal(result.status,200);
+    assert.match(request,/Softer light/);
+    assert.deepEqual(JSON.parse(JSON.parse(request).revision).plan.shots[0].cues,[cue]);
+    assert.deepEqual((result.body as any).plan.shots[0].materialLayers,scene.materialLayers);
+    cue.pitch=[80000,1];
+    assert.equal((await send()).status,400);
+  } finally {setCallTextModelOverride(null);await cleanup();}
 });
 
 test('the director plans shots with the chosen provider, model and effort and rejects bad scenes', async () => {

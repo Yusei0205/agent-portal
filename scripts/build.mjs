@@ -1,6 +1,7 @@
 // Builds the web UI (dist/web) and the server bundle (dist/server.mjs) with esbuild.
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -188,6 +189,22 @@ if (!webOnly) {
     logLevel: 'warning',
   });
   console.log('server: dist/server.mjs');
+
+  // The bundled server resolves Python workers relative to dist/server.mjs.
+  const renderer = path.join(out, 'video-render');
+  fs.mkdirSync(renderer, { recursive: true });
+  for (const file of ['render.py', 'voice.py', 'program.py', 'requirements.txt']) {
+    fs.copyFileSync(path.join(root, 'server/video-render', file), path.join(renderer, file));
+  }
+  if (['darwin','linux'].includes(process.platform)) {
+    const mac = process.platform === 'darwin';
+    const lib = path.join(renderer, mac ? 'scene.dylib' : 'scene.so');
+    fs.rmSync(lib, { force: true });
+    const build = spawnSync(mac ? '/usr/bin/clang++' : 'c++', ['-O3', '-std=c++17',
+      ...(mac ? ['-dynamiclib'] : ['-shared','-fPIC','-pthread']),
+      path.join(root, 'server/video-render/scene.cpp'), '-o', lib], { stdio: 'inherit' });
+    if (build.status !== 0) console.warn('Optional CPU scene renderer unavailable. Using OpenGL.');
+  }
 
   // Pre-flight tool
   await esbuild.build({

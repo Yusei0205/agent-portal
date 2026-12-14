@@ -84,7 +84,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByAltText('Shot 1 preview').waitFor();
     assert.equal(planned.references.length,1);
     assert.equal(planned.references[0].mime_type,'image/png');
-    assert.deepEqual(planned,{references:planned.references,shareImages:false,revisions:1,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
+    assert.deepEqual({...planned},{references:planned.references,shareImages:false,revisions:2,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
       credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',voice:null});
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
@@ -101,6 +101,11 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     assert.equal(rendered.images.length,1);
     assert.equal(rendered.seconds,10);
     assert.equal(rendered.resolution,1080);
+    await page.getByLabel('Refine this scene').fill('Soften the light');
+    await Promise.all([page.waitForResponse(r=>r.url()===base+'/render'),
+      page.getByRole('button',{name:'Apply changes'}).click()]);
+    assert.equal(planned.refine.request,'Soften the light');
+    assert.equal(planned.refine.plan.shots[0].caption,'Good morning');
     });
 });
 

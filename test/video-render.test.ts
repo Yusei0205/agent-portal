@@ -40,9 +40,11 @@ test('the GPU renderer encodes an H.264 video with a synthesized AAC soundtrack'
   assert.ok(!silent.includes('mp4a'), 'no audio track when music is off');
 });
 
-test('a moving organic subject renders a three-frame sheet and a soundtrack with only effects', {skip:skipUnlessReady},async()=>{
+test('a moving organic subject renders a six-frame sheet and a soundtrack with only effects', {skip:skipUnlessReady},async()=>{
   const program='def scene(g,t):\n    return [g.part(g.body([[-.5,.01,.01,0],[-.12,.35,.2,0],[.15,.36,.3,0],[.5,.03,.02,0]]),position=[t,0,0])]';
-  const input={...job(false),plan:{music:false,shots:[shot({camera:'crane',lighting:'cool',focus:0,objects:[],program,effect:'wind'})]}};
+  const input={...job(false),plan:{music:false,shots:[shot({camera:'crane',lighting:'cool',focus:0,objects:[],program,smoothMotion:true,
+    materialLayers:[{mask:'cloud',axis:[1,4,1],speed:-1,color:'#d2a293',mix:.4}],
+    cues:[{at:.1,duration:1.4,pitch:[550,860,710,950,460],gain:.19,echo:true}]})]}};
   const sheet=await reviewFrames(input);
   assert.equal(sheet.data.toString('hex',0,2),'ffd8');
   const clip=await renderVideo(input,undefined,undefined,180);
@@ -59,7 +61,7 @@ test('local director renders articulated Python motion with a moving lens and pr
     '    return [whale,rock]',
   ].join('\n');
   const input: Parameters<typeof reviewFrames>[0] = {...job(false),plan:{music:false,shots:[{
-    ...shot(),environment:'underwater',camera:'track',objects:[],program,
+    ...shot(),water:[1,.8,1.2],environment:'underwater',camera:'track',objects:[],program,
     lens:{start:[-2,0,9],end:[2,1,8],aim:[0,0,0],aimEnd:[.5,.2,0],fov:36},
   }]}};
   assert.equal(await checkPrograms(input.plan.shots),null);
@@ -67,6 +69,36 @@ test('local director renders articulated Python motion with a moving lens and pr
   assert.deepEqual(sheet.issues,[]);
   assert.ok(sheet.data.length>5000);
   assert.match(await checkPrograms([{program:program.replace('stroke=0.8','stroke=8')}])??'',/stroke/);
+});
+
+test('a custom waving surface and a separate solid share one camera and visibility check', {skip:skipUnlessReady},async()=>{
+  const program=[
+    'def scene(g,t):',
+    '    rows=[[[i/5-2,j/6-1,.24*math.sin(i*.35+t*5)] for i in range(21)] for j in range(13)]',
+    '    return [g.part(g.sheet(rows),color="#1177ff",texture="silk"),g.part(g.sphere(seg=16),position=[t,0,1])]',
+  ].join('\n');
+  const input:Parameters<typeof reviewFrames>[0]={...job(false),plan:{music:false,shots:[
+    {...shot(),objects:[],caption:"",program,camera:"orbit"},
+  ]}};
+  assert.equal(await checkPrograms(input.plan.shots),null);
+  assert.deepEqual((await reviewFrames(input)).issues,[]);
+  input.plan.shots[0].program='def scene(g,t):\n    return [g.part(g.box(),position=[20,0,0])]';
+  assert.match((await reviewFrames(input)).issues.join(' '),/nearly invisible/);
+  assert.match((await checkPrograms([{program:'def scene(g,t):\n    return [g.part(g.sheet([[0]]))]'}]))||'',/sheet needs/);
+});
+
+test('a single swimming orca renders with stereo calls and a moving camera', {skip:skipUnlessReady}, async()=>{
+  const input: Parameters<typeof renderVideo>[0] = {...job(false), plan:{music:false,shots:[{
+    ...shot(),caption:'',objects:[],environment:'underwater',camera:'track',lighting:'cool',focus:0,
+    program:'def scene(g,t):\n    return [g.orca(position=[t,0,0],rotation=[0,-0.6+t*0.4,0],length=6)]',
+    effect:'surf',cues:[{at:.05,duration:.6,pitch:[410,760,460],gain:.19,echo:true}],
+    smoothMotion:true,water:[.85,.7,1.3],
+  }]}};
+  const sheet=await reviewFrames(input);
+  assert.deepEqual(sheet.issues,[]);
+  const video=await renderVideo(input,undefined,undefined,144);
+  assert.ok(video.includes('avc1') && video.includes('mp4a'));
+  assert.ok(Math.abs(duration(video)-2)<.1);
 });
 
 test('cancelling stops a running render', { skip: skipUnlessReady }, async () => {

@@ -259,7 +259,7 @@ export async function callTextModel(
     }
     const imageUrls = images.map(img=>'data:'+img.mimeType+';base64,'+img.data.toString('base64'));
     const { callCodexText } = await import('../agent/codex-text.ts');
-    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null), undefined, effort, imageUrls);
+    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null), signal, effort, imageUrls, opts.directorVision ? 300_000 : undefined);
   }
 
   // A person who works with Kiro has a Kiro credential and no Claude one: the prompt goes to the Kiro runner.
