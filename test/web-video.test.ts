@@ -56,12 +56,13 @@ test('AI director sends the chosen provider, model and effort and shows server-r
   const tinyPng='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==';
   await withStudio(async page=>{
     const base='http://localhost/api/projects/test/video';
-    let planned:any, rendered:any;
+    let planned:any, rendered:any, releaseRender=()=>{};
+    const renders:any[]=[], gate=new Promise<void>(r=>{releaseRender=r;});
     const shot={image:1,caption:'Hello',sky:'#112233',horizon:'#554433',camera:'push',objects:[]};
     await page.route(base+'/direct',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{review:{reviewed:false,issues:[],revisions:0},plan:{music:false,shots:[shot]}}});});
     await page.route(base+'/preview',route=>route.fulfill({json:{frames:[{shot:1,data:tinyPng}]}}));
     await page.route(base+'/progress',route=>route.fulfill({json:{progress:.5,log:[{at:Date.now(),text:'The model replied (812 characters). Checking the shot list'}]}}));
-    await page.route(base+'/render',route=>{rendered=route.request().postDataJSON();return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
+    await page.route(base+'/render',async route=>{rendered=route.request().postDataJSON();renders.push(rendered);await gate;return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
     await page.getByLabel('Describe your video').fill('A quiet morning');
     await page.locator('input[type=file]').setInputFiles([
       {name:'sunrise.png',mimeType:'image/png',buffer:await page.screenshot()},
@@ -79,8 +80,8 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     assert.equal(await page.getByText('The Claude sign-in has expired.').count(),0,'the error clears when the provider changes');
     await page.getByLabel('Director model').selectOption('gpt-5.5');
     await page.getByLabel('Effort').selectOption('xhigh');
-    await page.getByRole('button',{name:'Generate scenes'}).click();
-    await page.getByLabel('Shot 1').waitFor();
+    await page.getByRole('button',{name:'Generate video'}).click();
+    await page.getByAltText('Shot 1 preview').waitFor();
     assert.equal(planned.references.length,1);
     assert.equal(planned.references[0].mime_type,'image/png');
     assert.deepEqual(planned,{references:planned.references,shareImages:false,revisions:1,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
@@ -88,9 +89,14 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
     await page.getByText(/The model replied \(812 characters\)/).waitFor();
+    releaseRender();
+    await page.getByRole('link',{name:'Download MP4'}).waitFor();
+    assert.equal(renders.length,1,'a review with no issues exports automatically');
+    assert.equal(renders[0].plan.shots[0].caption,'Hello');
     await page.getByLabel('Shot 1').fill('Good morning');
     await page.getByRole('button',{name:'Render video'}).click();
     await page.getByRole('link',{name:'Download MP4'}).waitFor();
+    assert.equal(renders.length,2);
     assert.equal(rendered.plan.shots[0].caption,'Good morning');
     assert.equal(rendered.images.length,1);
     assert.equal(rendered.seconds,10);
@@ -142,7 +148,8 @@ test('AI director explains how to install the renderer when the server has none'
     await page.reload();
     await page.getByText(/missing moderngl/).waitFor();
     await page.getByLabel('Describe your video').fill('A rocket');
-    assert.equal(await page.getByRole('button',{name:'Generate scenes'}).isDisabled(),true);
+    assert.equal(await page.getByRole('button',{name:'Generate video'}).isDisabled(),true);
+    assert.equal(await page.getByRole('button',{name:/Generate scenes|Regenerate scenes/}).count(),0,'only Generate video is offered');
   });
 });
 
@@ -150,15 +157,18 @@ test('AI director with a voice shows editable narration and the scene code, and 
   await withStudio(async page=>{
     const base='http://localhost/api/projects/test/video';
     let planned:any, rendered:any;
+    const renders:any[]=[];
     await page.route(base+'/direct',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{review:{reviewed:true,issues:[],revisions:0},plan:{music:true,shots:[
       {image:0,caption:'',sky:'#112233',horizon:'#554433',camera:'orbit',objects:[],narration:'Meet Orca Cloud.',program:'def scene(g, t):\n    return []'}]}}});});
     await page.route(base+'/preview',route=>route.fulfill({json:{frames:[]}}));
     await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[]}}));
-    await page.route(base+'/render',route=>{rendered=route.request().postDataJSON();return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
+    await page.route(base+'/render',route=>{rendered=route.request().postDataJSON();renders.push(rendered);return route.fulfill({json:{data:Buffer.from('\0\0\0\x18ftypisom').toString('base64')}});});
     await page.getByLabel('Describe your video').fill('An advert for Orca Cloud with narration');
     assert.equal(await page.getByLabel('Voice-over').count(),0);
-    await page.getByRole('button',{name:'Generate scenes'}).click();
+    await page.getByRole('button',{name:'Generate video'}).click();
+    await page.getByRole('link',{name:'Download MP4'}).waitFor();
     assert.equal(planned.voice,'en_US-lessac-medium');
+    assert.equal(renders[0].plan.shots[0].narration,'Meet Orca Cloud.');
     const narration=page.getByLabel('Narration 1');
     assert.equal(await narration.inputValue(),'Meet Orca Cloud.');
     await page.getByText('Scene code 1').click();
@@ -167,6 +177,7 @@ test('AI director with a voice shows editable narration and the scene code, and 
     await page.getByRole('button',{name:'Render video'}).click();
     await page.getByRole('link',{name:'Download MP4'}).waitFor();
     assert.equal(rendered.voice,'en_US-lessac-medium');
+    assert.equal(renders.length,2);
     assert.equal(rendered.plan.shots[0].narration,'Meet Orca Cloud, now faster.');
   });
 });
