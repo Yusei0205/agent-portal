@@ -22,6 +22,7 @@ export interface BedrockConverseInput {
   system?: Array<{ text: string }>;
   messages: Array<{ role: string; content: Array<BedrockContentBlock> }>;
   inferenceConfig?: { maxTokens?: number };
+  additionalModelRequestFields?: Record<string, unknown>;
 }
 
 /** A single content block in a Bedrock Converse message. */
@@ -93,11 +94,25 @@ export interface CallTextModelOptions {
   credentialId?: string | null;
   /** The model to use instead of the portal's default (a Bedrock model id or an Anthropic model id, to match the credential). */
   model?: string | null;
+  /** Reasoning effort for the call. Used by Codex and by Claude on the Anthropic API or Bedrock; other providers ignore it. */
+  effort?: Effort | null;
   /**
    * Optional image attachments for multi-modal generation.
    * Each entry is a raw image buffer, its MIME type, and a filename (for diagnostics).
    */
   images?: Array<{ data: Buffer; mimeType: string; filename: string }>;
+  /** Only the director opts into sending reference images and rendered frames to local Codex. */
+  directorVision?: boolean;
+}
+
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/** The effort to send for a Claude model, or null when the model does not take one (the API refuses the field then). */
+export function claudeEffort(model: string, effort: Effort | null | undefined): Effort | null {
+  const id = model.replace(/\./g, '-');
+  if (!effort || !/claude-(opus-(4-[5-9]|[5-9])|sonnet-(4-6|[5-9])|haiku-[5-9]|fable|mythos)/.test(id)) return null;
+  // xhigh exists only on the newer models; the older ones that take effort stop at high.
+  return effort === 'xhigh' && /opus-4-[5-6]|sonnet-4-6/.test(id) ? 'high' : effort;
 }
 
 // ── Which engine's credential a call uses ────────────────────────────────────
@@ -220,7 +235,7 @@ export async function callTextModel(
   opts: CallTextModelOptions = {},
 ): Promise<string> {
   if (_callTextModelOverride) return _callTextModelOverride(systemPrompt, userMessage, opts);
-  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null } = opts;
+  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null } = opts;
 
   const { getSettings } = await import('../settings.ts');
   const { resolveCredentialEnv } = await import('../credentials.ts');
@@ -237,9 +252,12 @@ export async function callTextModel(
   }
   if (personalEngine === 'codex' || (!personalEngine && settings.provider.mode === 'codex')) {
     if (!createdBy) throw new Error('Codex AI generation requires a signed-in portal user with a ChatGPT connection.');
-    if (images.length) throw new Error('Codex portal AI generation currently accepts text only. Remove image attachments or select an image-capable provider.');
+    if (images.length && !opts.directorVision) {
+      throw new Error('Codex portal AI generation accepts text only outside AI Director.');
+    }
+    const imageUrls = images.map(img=>'data:'+img.mimeType+';base64,'+img.data.toString('base64'));
     const { callCodexText } = await import('../agent/codex-text.ts');
-    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null));
+    return callCodexText(systemPrompt + '\n\n' + userMessage + '\n\nReturn only the requested output. Do not use tools or ask questions.', createdBy, modelOverride || (settings.provider.mode === 'codex' ? settings.defaultModel : null), undefined, effort, imageUrls);
   }
 
   // A person who works with Kiro has a Kiro credential and no Claude one: the prompt goes to the Kiro runner.
@@ -258,6 +276,21 @@ Reply with the requested output only: no explanation, no markdown fences, no que
         credentialId,
         modelOverride,
       );
+    }
+  }
+
+  // A Kiro sign-in on a portal with no Kiro runner (a local install): run kiro-cli here with the person's own API key.
+  if (personalEngine === 'kiro' && createdBy) {
+    const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);
+    if (kiroEnv.KIRO_API_KEY) {
+      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY);
+    }
+    // Identity Center sign-in: give kiro-cli a private copy of the token (temp home + auth DB), then clean up.
+    const idc = await materialiseKiroIdc(kiroEnv);
+    try {
+      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env);
+    } finally {
+      await idc.cleanup(credentialId);
     }
   }
 
@@ -392,6 +425,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       system: [{ text: systemPrompt }],
       messages: [{ role: 'user', content: userContentBlocks }],
       inferenceConfig: { maxTokens },
+      ...(claudeEffort(modelId, effort) ? { additionalModelRequestFields: { output_config: { effort: claudeEffort(modelId, effort) } } } : {}),
     });
     return result.output?.message?.content?.[0]?.text ?? '';
   }
@@ -437,6 +471,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       max_tokens: maxTokens,
       system: systemPrompt,
       messages: [{ role: 'user', content: images.length > 0 ? anthropicContent : userMessage }],
+      ...(claudeEffort(modelId, effort) ? { output_config: { effort: claudeEffort(modelId, effort) } } : {}),
     }),
     signal: AbortSignal.timeout(120_000),
   });
@@ -451,6 +486,55 @@ Reply with the requested output only: no explanation, no markdown fences, no que
 // ── Kiro CLI helper ───────────────────────────────────────────────────────────
 
 const ANSI_RE = /\x1B\[[0-9;]*[mGKHFJ]/g;
+
+/** Temp home + auth DB holding one Kiro Identity Center token, so kiro-cli runs as that person and nobody else. */
+async function materialiseKiroIdc(env: Record<string, string>): Promise<{ env: NodeJS.ProcessEnv; cleanup: (credentialId?: string | null) => Promise<void> }> {
+  const c = await import('../credentials.ts');
+  const idc = await import('../kiro-idc.ts');
+  const { _buildKiroListChildEnv } = await import('../models.ts');
+  const fsp = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const token = env[c.IDC_TOKEN_KEY] ? String(env[c.IDC_TOKEN_KEY]) : '';
+  if (!token) throw new Error('This Kiro sign-in has no token. Sign in again in Connect › Agent sign-ins, or choose another provider.');
+  const region = String(env[c.IDC_REGION_KEY] ?? 'us-east-1');
+  const expiresAt = String(env[c.IDC_EXPIRY_KEY] ?? new Date(Date.now() + 28_800_000).toISOString());
+  const tmpHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'portal-kiro-text-'));
+  let authTmpDir: string | null = null;
+  try {
+    const cache = path.join(tmpHome, '.aws', 'sso', 'cache');
+    await fsp.mkdir(cache, { recursive: true });
+    await fsp.writeFile(path.join(cache, 'device-sso-lsp-token.json'), JSON.stringify({ accessToken: token, expiresAt, region }), 'utf8');
+    const db = await idc.materialiseKiroAuthDb({
+      accessToken: token, expiresAt, region,
+      startUrl: String(env[c.IDC_START_URL_KEY] ?? ''),
+      refreshToken: env[c.IDC_REFRESH_TOKEN_KEY] ? String(env[c.IDC_REFRESH_TOKEN_KEY]) : undefined,
+      clientId: env[c.IDC_CLIENT_ID_KEY] ? String(env[c.IDC_CLIENT_ID_KEY]) : undefined,
+      clientSecret: env[c.IDC_CLIENT_SECRET_KEY] ? String(env[c.IDC_CLIENT_SECRET_KEY]) : undefined,
+      clientSecretExpiresAt: env[c.IDC_CLIENT_SECRET_EXPIRES_AT_KEY] ? Number(env[c.IDC_CLIENT_SECRET_EXPIRES_AT_KEY]) : undefined,
+      profileArn: env[c.IDC_PROFILE_ARN_KEY] ? String(env[c.IDC_PROFILE_ARN_KEY]) : undefined,
+      profileName: env[c.IDC_PROFILE_NAME_KEY] ? String(env[c.IDC_PROFILE_NAME_KEY]) : undefined,
+    });
+    authTmpDir = db.tmpDir;
+    return {
+      env: _buildKiroListChildEnv(env, tmpHome, process.env, db.dbPath),
+      cleanup: async (credentialId) => {
+        if (authTmpDir && credentialId) {
+          try { // kiro-cli may have refreshed the token: keep the new one
+            const fresh = idc.readKiroAuthDbToken(path.join(authTmpDir, 'data.sqlite3'));
+            if (fresh && fresh.access_token !== token) await c.refreshIdcCredentialToken(credentialId, fresh.access_token, fresh.expires_at, fresh.refresh_token);
+          } catch { /* best effort */ }
+        }
+        await fsp.rm(tmpHome, { recursive: true, force: true }).catch(() => {});
+        if (authTmpDir) await idc.cleanupKiroAuthDb(authTmpDir);
+      },
+    };
+  } catch (e) {
+    await fsp.rm(tmpHome, { recursive: true, force: true }).catch(() => {});
+    if (authTmpDir) await idc.cleanupKiroAuthDb(authTmpDir);
+    throw new Error(`Could not prepare this Kiro sign-in: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
 
 /**
  * Call kiro-cli chat --no-interactive with the combined prompt on stdin.
@@ -472,6 +556,8 @@ async function callKiroCli(
   kiroApiKeyEnc: string,
   secretKey: string,
   defaultModel: string,
+  apiKey = '',
+  baseEnv?: NodeJS.ProcessEnv,
 ): Promise<string> {
   const { spawn } = await import('node:child_process');
 
@@ -488,14 +574,14 @@ async function callKiroCli(
     modelArgs.push('--model', dm);
   }
 
-  const fake = process.env.PORTAL_KIRO_FAKE;
-  const kiroCmd = fake ? process.execPath : 'kiro-cli';
-  const kiroArgs = fake
-    ? [fake, 'chat', '--no-interactive', '--trust-tools=', ...modelArgs]
-    : ['chat', '--no-interactive', '--trust-tools=', ...modelArgs];
+  const { resolveKiroCmd } = await import('../kiro-cmd.ts');
+  const { cmd: kiroCmd, fullArgs: kiroArgs } = resolveKiroCmd([
+    'chat', '--no-interactive', '--trust-tools=', ...modelArgs,
+  ]);
 
-  const childEnv: NodeJS.ProcessEnv = { ...process.env };
-  if (kiroApiKeyEnc) {
+  const childEnv: NodeJS.ProcessEnv = { ...(baseEnv ?? process.env) };
+  if (apiKey) childEnv.KIRO_API_KEY = apiKey;
+  else if (kiroApiKeyEnc) {
     try {
       const { decrypt: dec } = await import('../secrets.ts');
       const kiroKey = dec(kiroApiKeyEnc, secretKey);

@@ -48,6 +48,10 @@ describe('Codex Portal AI provider and Agent setup', () => {
     await assert.rejects(callTextModel('Test', 'Test', { createdBy: otherId }), /Connect your ChatGPT account/);
     await assert.rejects(callTextModel('Test', 'Test'), /signed-in portal user/);
     await assert.rejects(callTextModel('Test', 'Test', { createdBy: userId, images: [{ data: Buffer.from('image'), mimeType: 'image/png', filename: 'image.png' }] }), /text only/);
+    const frame = { data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'), mimeType: 'image/png', filename: 'frame.png' };
+    assert.equal(await callTextModel('Review the frame', 'Check framing', {
+      createdBy: userId, directorVision: true, images: [frame],
+    }), 'Hello from Codex');
   });
   it('installs the Codex agent pack, lists roles, and publishes and restores team defaults', async () => {
     parseCodexFiles(pack);

@@ -69,6 +69,17 @@ jobs:
         # --with-deps only added extra font packs and could stall on the apt mirror.
         run: npx playwright install --only-shell chromium
 
+      - name: Video renderer (Python, ModernGL, Mesa software OpenGL)
+        # test/video-render.test.ts renders for real: ModernGL needs an OpenGL context, and this runner has no GPU,
+        # so Mesa's software EGL driver provides one. FFmpeg comes from imageio-ffmpeg.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1-mesa-dri libglx-mesa0
+          python3 -m venv "$RUNNER_TEMP/video-venv"
+          "$RUNNER_TEMP/video-venv/bin/pip" install --quiet -r server/video-render/requirements.txt
+          echo "PORTAL_VIDEO_PYTHON=$RUNNER_TEMP/video-venv/bin/python" >> "$GITHUB_ENV"
+          echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
+
       - name: Backend tests (affected modules)
         # --all so shared-core changes (db.ts, settings.ts, runner.ts …) run everything.
         # --backend-only skips the UI smoke suite that needs a live browser.

@@ -52,3 +52,11 @@ routine tutorial updates; verify changed labels and behavior in their source.
 The user prefers short, interactive, visual teaching over long pages of text.
 Help defaults to one lesson at a time with clickable practice controls; keep
 longer instructions behind the feature guide and optional detail links.
+
+## AI Director rendering
+
+Start with [video verification](docs/video-verification.md) for local rendering
+evidence, limitations and the proposed Blender Cycles experiment. Preserve the
+short-prompt workflow without requiring a separate video provider. Narration
+is opt-in through the prompt. Verify visual quality against reference footage
+separately from successful encoding and playback.

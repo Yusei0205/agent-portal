@@ -34,3 +34,4 @@ infra/.harness-src/
 
 # QA reports (npm run qa)
 qa/
+__pycache__/

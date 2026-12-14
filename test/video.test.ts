@@ -1,45 +1,185 @@
+import { setCallTextModelOverride } from '../server/testing/model-provider.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { generateFootage } from '../server/video.ts';
-import { renderSessionVideo } from '../server/video-motion.ts';
-import { snapshotWorkDir } from '../server/output-files.ts';
-import { createTestServer, fetchJson, cleanup } from './fixtures.ts';
+import { fileURLToPath } from 'node:url';
 
-test('video provider sends a portrait request and reads only completed model output', async () => {
-  const data = Buffer.from('0000ftypisom').toString('base64');
-  const video = await generateFootage('test-key','sunrise',true,async (url,opts) => {
-    assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/interactions');
-    assert.equal(new Headers(opts?.headers).get('x-goog-api-key'),'test-key');
-    assert.deepEqual(JSON.parse(String(opts?.body)),{
-      model:'gemini-omni-1.2-flash',input:'sunrise',response_format:{type:'video',aspect_ratio:'9:16',resolution:'1080p'},
+// The routes run the renderer through a stand-in, so this file needs no GPU, Python packages or FFmpeg.
+process.env.PORTAL_VIDEO_PYTHON = process.execPath;
+process.env.PORTAL_VIDEO_RENDERER = fileURLToPath(new URL('./fixtures/fake-video-renderer.mjs', import.meta.url));
+const { renderSessionVideo } = await import('../server/video-motion.ts');
+const { snapshotWorkDir } = await import('../server/output-files.ts');
+const { createTestServer, fetchJson, cleanup } = await import('./fixtures.ts');
+
+const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+const shot={image:0,caption:'Fly',sky:'#003344',horizon:'#FFFFFF',camera:'push',objects:[{shape:'box',color:'#ff8800',position:[0,0,0],size:[1,1,1]}]};
+
+async function signedIn() {
+  const { baseUrl } = await createTestServer();
+  const {cookie} = await fetchJson(baseUrl,'/api/auth/setup',{method:'POST',body:{
+    email:'video@example.com',password:'password1234',name:'Admin',provider:'demo',
+  }});
+  const r = await fetchJson(baseUrl,'/api/projects',{method:'POST',cookie,body:{name:'Video'}});
+  return { baseUrl, cookie, url:'/api/projects/' + (r.body as {project:{id:string}}).project.id + '/video' };
+}
+
+test('director checks the rendered sheet, revises the shot and preserves image consent',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  try {
+    const input={prompt:'A flight',images:['ref.png'],references:[{mime_type:'image/png',data:png}],seconds:6,portrait:false,shareImages:true,revisions:1};
+    let reviews=0;
+    const seen:string[][]=[];
+    setCallTextModelOverride(async(system,_,options)=>{
+      seen.push((options.images||[]).map(i=>i.filename));
+      if(system.includes('actual rendered storyboard')){
+        reviews++;
+        return JSON.stringify({approved:reviews>1,issues:reviews===1?['Shot 1 subject clipped']:[]});
+      }
+      return JSON.stringify({music:false,shots:[{...shot,caption:system.includes('subject clipped')?'Reframed':'Fly'}]});
     });
-    return Response.json({status:'completed',steps:[
-      {type:'user_input',content:[{type:'video',mime_type:'video/mp4',data:'wrong'}]},
-      {type:'model_output',content:[{type:'video',mime_type:'video/mp4',data}]},
-    ]});
-  });
-  assert.equal(video,data);
-  await assert.rejects(generateFootage('test','a',false,async()=>Response.json({status:'failed'})),/No completed MP4/);
-  await assert.rejects(generateFootage('test','a',false,async()=>new Response('',{status:429})),/HTTP 429/);
+    const direct=()=>fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body:input});
+    const r=await direct();
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    assert.equal((r.body as any).plan.shots[0].caption,'Reframed');
+    assert.deepEqual((r.body as any).review,{reviewed:true,revisions:1,issues:[]});
+    assert.deepEqual(seen,[['ref.png'],['ref.png','rendered-shots.jpg'],['ref.png'],['ref.png','rendered-shots.jpg']]);
+    input.shareImages=false;
+    const local=await direct();
+    assert.equal((local.body as any).review.reviewed,false);
+    assert.deepEqual(seen.slice(4),[[]]);
+    const job={plan:{music:true,shots:[{...shot,footage:'A plane in the sky'}]},seconds:6,portrait:false};
+    assert.equal((await fetchJson(baseUrl,url+'/footage',{method:'POST',cookie,body:job})).status,403);
+    assert.equal((await fetchJson(baseUrl,url+'/footage',{method:'POST',cookie,body:{...job,confirmClips:2}})).status,403);
+    assert.equal((await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body:{...job,resolution:5000}})).status,400);
+  } finally { setCallTextModelOverride(null);await cleanup(); }
 });
 
-test('a paid request needs project access and explicit confirmation', async () => {
-  const { baseUrl } = await createTestServer();
+test('the director plans shots with the chosen provider, model and effort and rejects bad scenes', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
   try {
-    const {cookie} = await fetchJson(baseUrl,'/api/auth/setup',{method:'POST',body:{
-      email:'video@example.com',password:'password1234',name:'Admin',provider:'demo',
-    }});
-    const r = await fetchJson(baseUrl,'/api/projects',{method:'POST',cookie,body:{name:'Video'}});
-    const url = '/api/projects/' + (r.body as {project:{id:string}}).project.id + '/video';
     assert.equal((await fetchJson(baseUrl,url)).status,401);
-    const status = await fetchJson(baseUrl,url,{cookie});
-    assert.deepEqual(Object.keys(status.body as object).sort(),['configured','model']);
-    assert.equal((await fetchJson(baseUrl,url,{method:'POST',cookie,body:{prompt:'abc',portrait:false}})).status,403);
-    assert.equal((await fetchJson(baseUrl,url,{method:'POST',cookie,body:{confirmCharge:true,prompt:'',portrait:false}})).status,400);
+    const brief={prompt:'A flight',notes:'blue sky',images:['plane.png'],seconds:10,portrait:false};
+    const plan=(extra:object={})=>fetchJson(baseUrl,url+'/plan',{method:'POST',cookie,body:{...brief,...extra}});
+    const seen:Record<string,unknown>[]=[];
+    setCallTextModelOverride(async (_,user,opts)=>{
+      assert.deepEqual(JSON.parse(user),brief);
+      seen.push({credentialId:opts.credentialId,model:opts.model,effort:opts.effort});
+      return JSON.stringify({music:true,shots:[{...shot,image:1}]});
+    });
+    assert.equal((await plan()).status,200);
+    assert.equal((await plan({credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh'})).status,200);
+    assert.deepEqual(seen,[
+      {credentialId:null,model:null,effort:null},
+      {credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh'},
+    ]);
+    assert.equal((await plan({effort:'extreme'})).status,400);
+    assert.equal((await plan({model:''})).status,400);
+    const bottle={shape:'lathe',surface:'metal',profile:[[0,-.5],[.4,-.5],[.2,.5]],color:'#f9bb41',size:[1,2,1],position:[0,0,0]};
+    setCallTextModelOverride(async ()=>JSON.stringify({music:false,shots:[{...shot,caption:'',objects:[bottle]}]}));
+    assert.equal((await plan()).status,200);
+    bottle.profile=[];
+    assert.equal((await plan()).status,502);
+    setCallTextModelOverride(async ()=>JSON.stringify({music:true,shots:[{...shot,image:2}]}));
+    assert.equal((await plan()).status,502);
+    setCallTextModelOverride(async ()=>'<script>bad()</script>');
+    assert.equal((await plan()).status,502);
+    setCallTextModelOverride(async ()=>{ throw new Error('kiro-cli is not installed'); });
+    const failed=await plan();
+    assert.match((failed.body as {error:string}).error,/kiro-cli is not installed/,'the real reason is shown');
+    const {log}=(await fetchJson(baseUrl,url+'/progress',{cookie})).body as {log:{text:string}[]};
+    assert.ok(log.some(l=>/Sending the brief .*effort: default/.test(l.text)) && log.some(l=>/Failed: kiro-cli is not installed/.test(l.text)),'the log says what was tried and why it failed');
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});
+
+test('the director writes a scene program, retries when it does not run, and writes narration only when a voice is chosen', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    const program = 'def scene(g, t):\n    return [g.part(g.sphere(), color="#112233", position=[t, 0, 0])]\n';
+    const brief = { prompt: 'An orca ad', notes: '', images: [], seconds: 6, portrait: false };
+    const asked: { system: string; user: string }[] = [];
+    let answers: object[] = [
+      { music: true, shots: [{ ...shot, camera: 'unknown' }] },
+      { music: true, shots: [{ ...shot, objects: [], program: 'import os BAD', narration: 'Meet the orca.' }] },
+      { music: true, shots: [{ ...shot, objects: [], program, narration: 'Meet the orca.' }] },
+    ];
+    setCallTextModelOverride(async (system, user) => { asked.push({ system, user }); return JSON.stringify(answers.shift()); });
+    const planned = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { ...brief, voice: 'en_GB-alan-medium' } });
+    assert.equal(planned.status, 200, JSON.stringify(planned.body));
+    assert.equal(asked.length, 3, 'both the shot list and program are corrected');
+    assert.match(JSON.parse(asked[1].user).problem, /shots.0.camera/);
+    assert.match(asked[0].system, /Alan · British English/);
+    assert.match(JSON.parse(asked[2].user).problem, /Shot 1: 'Import' is not allowed/);
+    assert.equal((planned.body as any).shots[0].program, program);
+    assert.equal((planned.body as any).shots[0].narration, 'Meet the orca.');
+    const log = ((await fetchJson(baseUrl, url + '/progress', { cookie })).body as { log: { text: string }[] }).log;
+    assert.ok(log.some(l => /scene program has a problem/.test(l.text)) && log.some(l => /1 custom scene program/.test(l.text) && /voice-over/.test(l.text)));
+
+    answers = [{ music: true, shots: [{ ...shot, objects: [], program, narration: 'Spoken anyway' }] }];
+    const silent = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: brief });
+    assert.equal((silent.body as any).shots[0].narration, '', 'no voice, no narration');
+    assert.match(asked.at(-1)!.system, /No voice-over/);
+
+    answers = Array.from({ length: 3 }, () => ({ music: true, shots: [{ ...shot, objects: [], program: 'BAD' }] }));
+    const broken = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: brief });
+    assert.equal(broken.status, 502);
+    assert.match((broken.body as { error: string }).error, /could not write a working scene program/);
+    assert.equal((await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { ...brief, voice: '../../etc/passwd' } })).status, 400);
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});
+
+test('the renderer receives the voice and the narration, and the page lists the voices', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    const voices = ((await fetchJson(baseUrl, url, { cookie })).body as { voices: { id: string; ready: boolean }[] }).voices;
+    assert.ok(voices.some(v => v.id === 'en_US-lessac-medium'));
+    const body = { plan: { music: false, shots: [{ ...shot, narration: 'Hello there' }] }, portrait: false, seconds: 6, voice: 'en_US-lessac-medium', images: [] };
+    const render = await fetchJson(baseUrl, url + '/render', { method: 'POST', cookie, body });
+    assert.equal(render.status, 200, JSON.stringify(render.body));
+    const echoed = JSON.parse(Buffer.from((render.body as { data: string }).data, 'base64').subarray(12).toString());
+    assert.deepEqual([echoed.voice, echoed.narrations], ['en_US-lessac-medium', ['Hello there']]);
+    const log = ((await fetchJson(baseUrl, url + '/progress', { cookie })).body as { log: { text: string }[] }).log;
+    assert.ok(log.some(l => /Voice-over with en_US-lessac-medium/.test(l.text)));
+    assert.equal((await fetchJson(baseUrl, url + '/render', { method: 'POST', cookie, body: { ...body, voice: 'nope' } })).status, 400);
   } finally { await cleanup(); }
+});
+
+test('preview and render run the renderer and report when it is not set up', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    const status=await fetchJson(baseUrl,url,{cookie});
+    assert.equal((status.body as {ok:boolean}).ok,true);
+    const body={plan:{music:true,shots:[shot,{...shot,image:1}]},portrait:true,seconds:6,images:[{mime_type:'image/png',data:png+'AAAAAAAA'}]};
+    const bad=await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body:{...body,images:[]}});
+    assert.equal(bad.status,400, 'a shot may only use an image that was sent');
+    assert.equal((await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body:{...body,images:[{mime_type:'image/png',data:'bogus'}]}})).status,400);
+
+    const preview=await fetchJson(baseUrl,url+'/preview',{method:'POST',cookie,body:{...body,images:[{mime_type:'image/png',data:body.images[0].data}]}});
+    assert.equal(preview.status,200);
+    assert.equal((preview.body as {frames:unknown[]}).frames.length,2);
+
+    const render=await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body});
+    assert.equal(render.status,200,JSON.stringify(render.body));
+    const mp4=Buffer.from((render.body as {data:string}).data,'base64');
+    assert.equal(mp4.toString('ascii',4,8),'ftyp');
+    const done=(await fetchJson(baseUrl,url+'/progress',{cookie})).body as {busy:boolean;log:{text:string}[]};
+    assert.equal(done.busy,false);
+    assert.ok(done.log.some(l=>/Encoded MP4/.test(l.text)));
+    assert.deepEqual(JSON.parse(mp4.subarray(12).toString()),{shots:2,seconds:6,portrait:true,music:true,images:1,voice:null,narrations:['','']});
+
+    process.env.FAKE_RENDERER_MODE='fail';
+    const failed=await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body});
+    assert.equal(failed.status,502);
+    assert.match((failed.body as {error:string}).error,/shader failed/);
+
+    process.env.FAKE_RENDERER_MODE='missing';
+    const missing=await fetchJson(baseUrl,url+'?refresh=1',{cookie});
+    assert.deepEqual([(missing.body as {ok:boolean}).ok,(missing.body as {missing:string[]}).missing],[false,['moderngl']]);
+    const blocked=await fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body});
+    assert.equal(blocked.status,503);
+    assert.match((blocked.body as {renderer:{install:string}}).renderer.install,/requirements\.txt/);
+  } finally { delete process.env.FAKE_RENDERER_MODE; await cleanup(); }
 });
 
 test('the renderer ignores unchanged files and rejects traversal and oversized storyboards', async () => {

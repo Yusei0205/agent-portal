@@ -1,55 +1,155 @@
+import { generateClip } from './video-footage.ts';
+import { produce, productionInput } from './video-production.ts';
 import { router, sendJson } from './http.ts';
 import { requireProjectOwnerOrAdmin } from './project-access-routes.ts';
+import { directVideo, directorInput, renderInput } from './video-director.ts';
+import { previewShots, renderVideo, rendererStatus, voiceStatus } from './video-render.ts';
 
-const model = 'gemini-omni-1.2-flash';
 const active = new Set<string>();
+const progress = new Map<string, number>();
+/** What the server is doing for each person, newest last; the Video page shows it as "Behind the scenes". */
+const logs = new Map<string, { at: number; text: string }[]>();
+function note(user: string, text: string) {
+  logs.set(user, [...(logs.get(user) ?? []), { at: Date.now(), text: text.slice(0, 400) }].slice(-80));
+}
+const fresh = (user: string, text: string) => { logs.set(user, []); note(user, text); };
+const why = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 300);
 
-export async function generateFootage(key: string, prompt: string, portrait: boolean, request = fetch): Promise<string> {
-  const response = await request('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(300000),
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      model, input: prompt,
-      response_format: { type: 'video', aspect_ratio: portrait ? '9:16' : '16:9', resolution: '1080p' },
-    }),
-  });
-  if (!response.ok) throw new Error('Video provider returned HTTP ' + response.status);
-  const body = await response.json() as {
-    status?: string; steps?: { type: string; content?: { type: string; mime_type?: string; data?: string }[] }[];
-  };
-  const video = body.steps?.filter(step => step.type === 'model_output')
-    .flatMap(step => step.content || []).find(item => item.type === 'video' && item.mime_type === 'video/mp4');
-  if (body.status !== 'completed' || !video?.data || Buffer.from(video.data.slice(0,24),'base64').toString('ascii',4,8) !== 'ftyp') {
-    throw new Error('No completed MP4 returned');
-  }
-  return video.data;
+function invalidPlan(error: unknown) {
+  return error instanceof SyntaxError || (error instanceof Error && (error.name === 'ZodError' || error.message === 'Invalid scene'));
 }
 
 export function registerVideoRoutes(): void {
   const route = '/api/projects/:id/video';
-  router.get(route, async (req,res) => {
-    if (!await requireProjectOwnerOrAdmin(req,res,req.params.id)) return;
-    sendJson(res,200,{ configured: Boolean(process.env.PORTAL_VIDEO_GEMINI_KEY), model });
+  const guard = async (req: any, res: any) => {
+    if (!await requireProjectOwnerOrAdmin(req, res, req.params.id)) return false;
+    if (req.authViaToken) { sendJson(res, 403, { error: 'Sign in through the portal to use AI director.' }); return false; }
+    return true;
+  };
+  /** Renderer readiness: Python, ModernGL, numpy, Pillow, FFmpeg and an OpenGL context. */
+  router.get(route, async (req, res) => {
+    if (!await requireProjectOwnerOrAdmin(req, res, req.params.id)) return;
+    sendJson(res, 200, { ...await rendererStatus(req.query?.get('refresh') === '1'), footage: Boolean(process.env.PORTAL_VIDEO_FAL_KEY), voices: await voiceStatus() });
   });
-  router.post(route, async (req,res) => {
-    if (!await requireProjectOwnerOrAdmin(req,res,req.params.id)) return;
-    const { prompt, portrait, confirmCharge } = (req.body ?? {}) as Record<string,unknown>;
-    if (req.authViaToken || confirmCharge !== true) return sendJson(res,403,{error:'Confirm paid generation from a signed-in browser.'});
-    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000 || typeof portrait !== 'boolean') {
-      return sendJson(res,400,{ error:'Enter a prompt up to 4,000 characters and choose an orientation.' });
-    }
-    const key = process.env.PORTAL_VIDEO_GEMINI_KEY;
-    if (!key) return sendJson(res,503,{error:'Set PORTAL_VIDEO_GEMINI_KEY on the server and restart the portal.'});
+  router.get(route + '/progress', async (req, res) => {
+    if (!await guard(req, res)) return;
     const user = req.user!.id;
-    if (active.has(user)) return sendJson(res,409,{error:'A video is already generating for your account.'});
+    sendJson(res, 200, { progress: progress.get(user) ?? 0, busy: active.has(user), log: logs.get(user) ?? [] });
+  });
+  router.post(route + '/direct', async (req,res) => {
+    if (!await guard(req,res)) return;
+    const parsed=productionInput.safeParse(req.body);
+    if(!parsed.success) return sendJson(res,400,{error:'Check your prompt, images and review settings.'});
+    const user=req.user!.id;
+    if(active.has(user)) return sendJson(res,409,{error:'A video is already generating for your account.'});
     active.add(user);
-    try {
-      const data = await generateFootage(key,prompt.trim(),portrait);
+    fresh(user,'Preparing the visual brief');
+    const stop=new AbortController();
+    res.on('close',()=>{if(!res.writableEnded)stop.abort();});
+    try{
+      const result=await produce(parsed.data,user,s=>note(user,s),stop.signal);
       res.setHeader('Cache-Control','no-store');
-      sendJson(res,200,{data});
+      if(!stop.signal.aborted)sendJson(res,200,result);
+    }catch(error){
+      if(!stop.signal.aborted)sendJson(res,502,{error:invalidPlan(error)?'Invalid shot list. Try a different model.':'Could not direct the video. '+why(error)});
+    }finally{active.delete(user);}
+  });
+  /** The director model turns a brief into shots. The person picks the sign-in (provider), model and effort. */
+  router.post(route + '/plan', async (req, res) => {
+    if (!await guard(req, res)) return;
+    const brief = directorInput.safeParse(req.body);
+    if (!brief.success) return sendJson(res, 400, { error: 'Check the prompt, duration, model and reference files.' });
+    const user = req.user!.id;
+    if (active.has(user)) return sendJson(res, 409, { error: 'A video is already generating for your account.' });
+    active.add(user);
+    fresh(user, 'Planning started');
+    try {
+      const plan = await directVideo(brief.data, user, text => note(user, text));
+      res.setHeader('Cache-Control', 'no-store');
+      sendJson(res, 200, plan);
     } catch (error) {
-      const detail = error instanceof Error && /^Video provider returned HTTP \d+$/.test(error.message) ? error.message + '. ' : '';
-      sendJson(res,502,{error:detail+'No confirmed MP4. Check provider activity and billing before retrying.'});
+      note(user, 'Failed: ' + why(error));
+      console.error('[video] director failed:', why(error));
+      sendJson(res, 502, { error: invalidPlan(error) ? 'The model returned an invalid scene. Try a shorter brief, fewer shots or another model.' : 'Could not create a shot list: ' + why(error) });
     } finally { active.delete(user); }
+  });
+  /** One rendered frame per shot (PNG), so a plan can be judged before the full render. */
+  router.post(route + '/preview', async (req, res) => {
+    if (!await guard(req, res)) return;
+    const input = renderInput.safeParse(req.body);
+    if (!input.success) return sendJson(res, 400, { error: 'Invalid shot list or reference images.' });
+    const status = await rendererStatus();
+    if (!status.ok) return sendJson(res, 503, { error: 'The video renderer is not set up on this server.', renderer: status });
+    const user = req.user!.id;
+    if (active.has(user)) return sendJson(res, 409, { error: 'A video is already generating for your account.' });
+    active.add(user);
+    fresh(user, `Rendering ${input.data.plan.shots.length} preview frame(s) with ModernGL on ${status.gpu ?? 'the GPU'}`);
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const frames = await previewShots(input.data);
+      note(user, 'Preview ready');
+      sendJson(res, 200, { frames });
+    } catch (error) {
+      note(user, 'Failed: ' + why(error));
+      sendJson(res, 502, { error: 'Could not render the preview. ' + (error as Error).message });
+    } finally { active.delete(user); }
+  });
+  // Paid generation is separate from preview, local export and automatic retries.
+  router.post(route + '/footage', async(req,res)=>{
+    if(!await guard(req,res))return;
+    const {confirmClips,...job}=(req.body??{}) as Record<string,unknown>;
+    const parsed=renderInput.safeParse(job);
+    if(!parsed.success||!parsed.data.plan.shots.every(s=>s.footage))return sendJson(res,400,{error:'Every shot needs a footage prompt.'});
+    const input=parsed.data;
+    if(confirmClips!==input.plan.shots.length)return sendJson(res,403,{error:'Confirm the exact number of paid clips.'});
+    const key=process.env.PORTAL_VIDEO_FAL_KEY;
+    if(!key)return sendJson(res,503,{error:'Configure PORTAL_VIDEO_FAL_KEY and restart.'});
+    const user=req.user!.id;
+    if(active.has(user))return sendJson(res,409,{error:'A video is already generating for your account.'});
+    active.add(user);
+    const stop=new AbortController();
+    res.on('close',()=>{if(!res.writableEnded)stop.abort();});
+    fresh(user,'Generating paid footage');
+    try{
+      const clips:Buffer[]=[];
+      for(const shot of input.plan.shots){
+        stop.signal.throwIfAborted();
+        note(user,'Generating clip '+(clips.length+1)+' of '+input.plan.shots.length);
+        clips.push(await generateClip(key,shot.footage!,input.portrait,stop.signal));
+      }
+      stop.signal.throwIfAborted();
+      note(user,'Composing video and audio');
+      const video=await renderVideo(input,stop.signal,n=>progress.set(user,n),input.resolution,clips);
+      res.setHeader('Cache-Control','no-store');
+      sendJson(res,200,{data:video.toString('base64')});
+    }catch{
+      if(!stop.signal.aborted)sendJson(res,502,{error:'No finished MP4. Check fal.ai activity and billing before retrying.'});
+    }finally{active.delete(user);progress.delete(user);}
+  });
+  /** The MP4: GPU-rendered frames and a synthesized soundtrack, encoded by FFmpeg. */
+  router.post(route + '/render', async (req, res) => {
+    if (!await guard(req, res)) return;
+    const input = renderInput.safeParse(req.body);
+    if (!input.success) return sendJson(res, 400, { error: 'Invalid shot list or reference images.' });
+    const status = await rendererStatus();
+    if (!status.ok) return sendJson(res, 503, { error: 'The video renderer is not set up on this server.', renderer: status });
+    const user = req.user!.id;
+    if (active.has(user)) return sendJson(res, 409, { error: 'A video is already generating for your account.' });
+    active.add(user);
+    progress.set(user, 0);
+    fresh(user, `Rendering ${input.data.seconds}s of video on ${status.gpu ?? 'the GPU'}, then encoding with FFmpeg`);
+    if (input.data.voice) note(user, `Voice-over with ${input.data.voice}: the voice file (about 60 MB) downloads the first time it is used`);
+    let last = 0;
+    const stop = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) stop.abort(); });
+    try {
+      const video = await renderVideo(input.data, stop.signal, fraction => { progress.set(user, fraction); if (fraction >= last + 0.1) { last = Math.floor(fraction * 10) / 10; note(user, `Frames rendered: ${Math.round(fraction * 100)}%`); } });
+      note(user, `Encoded MP4 (${Math.round(video.length / 1024)} KB)`);
+      res.setHeader('Cache-Control', 'no-store');
+      sendJson(res, 200, { data: video.toString('base64') });
+    } catch (error) {
+      note(user, stop.signal.aborted ? 'Cancelled' : 'Failed: ' + why(error));
+      if (!stop.signal.aborted) sendJson(res, 502, { error: 'Could not render the video. ' + (error as Error).message });
+    } finally { active.delete(user); progress.delete(user); }
   });
 }
