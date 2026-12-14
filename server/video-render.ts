@@ -83,8 +83,8 @@ function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; on
 let cached: { at: number; value: RendererStatus } | null = null;
 
 /** Run each shot's scene program at the review instants, midpoint and boundaries. Resolves to the first problem found, or null when all is well. */
-export async function checkPrograms(shots: { program?: string; canvas?: string; look?: string }[], signal?: AbortSignal): Promise<string | null> {
-  if (!shots.some(s => s.program || s.canvas)) return null;
+export async function checkPrograms(shots: { program?: string; canvas?: string; script?: string; look?: string }[], signal?: AbortSignal): Promise<string | null> {
+  if (!shots.some(s => s.program || s.canvas || s.script)) return null;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
   try {
     const file = path.join(dir, 'job.json');

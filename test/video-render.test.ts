@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import { reviewFrames, checkPrograms, previewShots, renderVideo, rendererStatus } from '../server/video-render.ts';
 
 // The real renderer: ModernGL on the machine's OpenGL driver, numpy audio, Pillow, FFmpeg. Runs where those are installed
@@ -150,6 +152,22 @@ test('a 2D canvas program draws pixel art and flat art, and bad programs are ref
   assert.equal(frames.length, 2);
   const png = (i: number) => Buffer.from(frames[i].data, 'base64');
   assert.ok(png(0).length > 100 && png(1).length > 100);
+});
+
+test('a free-form script renders to MP4, is checked first, leaves nothing behind and cannot import, read files or return a wrong frame', { skip: skipUnlessReady }, async () => {
+  const ok = 'import numpy as np\ndef setup(w, h):\n    global y\n    y = np.mgrid[0:h, 0:w][0]\ndef frame(t, w, h):\n    a = np.zeros((h, w, 3), np.uint8)\n    a[..., 1] = (y * 255 // h).astype(np.uint8)\n    return a\ndef audio(seconds, rate):\n    return 0.1 * np.sin(np.arange(int(seconds * rate)) * 0.05)';
+  const check = (script: string) => checkPrograms([{ script }]);
+  assert.equal(await check(ok), null);
+  assert.match((await check('import os\ndef frame(t, w, h):\n    pass'))!, /import os is not allowed/);
+  assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    return ().__class__'))!, /not allowed/);
+  assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    np.load("x.npy")\n    return np.zeros((h, w, 3), np.uint8)'))!, /may not read or write files/);
+  assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    return np.zeros((5, 5, 3), np.uint8)'))!, /must return an array of shape/);
+  assert.match((await check('def other():\n    pass'))!, /Define `def frame/);
+  const before = (await fs.readdir(os.tmpdir())).filter(n => n.startsWith('portal-video-')).length;
+  const shots = [{ caption: '', sky: '#000000', horizon: '#000000', camera: 'still' as const, image: 0, objects: [], script: ok }];
+  const mp4 = await renderVideo({ plan: { music: false, shots }, portrait: false, seconds: 1, images: [] } as never, undefined, undefined, 180);
+  assert.equal(mp4.toString('ascii', 4, 8), 'ftyp');
+  assert.equal((await fs.readdir(os.tmpdir())).filter(n => n.startsWith('portal-video-')).length, before, 'the script and its files are deleted');
 });
 
 function duration(mp4: Buffer) {

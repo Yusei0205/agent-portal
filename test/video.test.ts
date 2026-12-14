@@ -250,3 +250,45 @@ test('the renderer ignores unchanged files and rejects traversal and oversized s
     await assert.rejects(render(),/size limit/);
   } finally { await fs.unlink(file); await fs.rmdir(dir); }
 });
+
+test('a finished video is kept in the library, can be fetched and deleted, and is private to its owner', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    await fetchJson(baseUrl, url + '?refresh=1', { cookie });
+    const body = { title: 'A quiet morning', plan: { music: false, shots: [shot] }, portrait: false, seconds: 6, images: [] };
+    const render = await fetchJson(baseUrl, url + '/render', { method: 'POST', cookie, body });
+    assert.equal(render.status, 200, JSON.stringify(render.body));
+    const id = (render.body as { id: string }).id;
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    const list = (await fetchJson(baseUrl, url + '/library', { cookie })).body as { videos: { id: string; title: string; bytes: number }[]; bytes: number };
+    assert.deepEqual(list.videos.map(v => [v.id, v.title]), [[id, 'A quiet morning']]);
+    assert.equal(list.bytes, list.videos[0].bytes);
+    const file = await fetch(baseUrl + url + '/library/' + id, { headers: { cookie: cookie ?? '' } });
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get('content-type'), 'video/mp4');
+    assert.equal((await fetchJson(baseUrl, url + '/library/not-an-id', { cookie })).status, 404);
+    assert.equal((await fetchJson(baseUrl, url + '/library/' + id, { method: 'DELETE', cookie })).status, 200);
+    assert.deepEqual(((await fetchJson(baseUrl, url + '/library', { cookie })).body as { videos: unknown[] }).videos, []);
+    assert.equal((await fetchJson(baseUrl, url + '/library/' + id, { cookie })).status, 404, 'the file is gone');
+    assert.equal((await fetchJson(baseUrl, url + '/library')).status, 401);
+  } finally { await cleanup(); }
+});
+
+test('free-form mode asks for a whole Python script, retries a broken one and returns it as a one-shot plan', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    await fetchJson(baseUrl, url + '?refresh=1', { cookie });
+    const replies = ['```python\nimport os  # BAD\ndef frame(t, w, h):\n    pass\n```', 'Here you go:\n```python\nimport numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)\n```'];
+    const seen: { system: string; user: string }[] = [];
+    setCallTextModelOverride(async (system, user) => { seen.push({ system, user }); return replies[seen.length - 1]; });
+    const r = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { prompt: 'a cat chasing a rat', notes: '', images: [], seconds: 10, portrait: false, freeform: true } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const plan = r.body as { music: boolean; shots: { script: string; program?: string }[] };
+    assert.equal(plan.shots.length, 1);
+    assert.match(plan.shots[0].script, /^import numpy as np\ndef frame\(t, w, h\):/);
+    assert.equal(seen.length, 2, 'the first script was refused once');
+    assert.match(seen[0].system, /def frame\(t, w, h\)/);
+    assert.equal(JSON.parse(seen[0].user).freeform, undefined, 'the flag is not sent to the model');
+    assert.match(JSON.parse(seen[1].user).problem, /not allowed/);
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});

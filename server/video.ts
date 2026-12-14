@@ -3,6 +3,7 @@ import { produce, productionInput } from './video-production.ts';
 import { router, sendJson } from './http.ts';
 import { requireProjectOwnerOrAdmin } from './project-access-routes.ts';
 import { directVideo, directorInput, renderInput } from './video-director.ts';
+import { saveVideo, listVideos, readVideo, deleteVideo } from './video-library.ts';
 import { previewShots, renderVideo, rendererStatus, voiceStatus } from './video-render.ts';
 
 const active = new Set<string>();
@@ -30,6 +31,24 @@ export function registerVideoRoutes(): void {
   router.get(route, async (req, res) => {
     if (!await requireProjectOwnerOrAdmin(req, res, req.params.id)) return;
     sendJson(res, 200, { ...await rendererStatus(req.query?.get('refresh') === '1'), footage: Boolean(process.env.PORTAL_VIDEO_FAL_KEY), voices: await voiceStatus() });
+  });
+  /** Finished videos kept on the server: list, play or download, delete. */
+  router.get(route + '/library', async (req, res) => {
+    if (!await guard(req, res)) return;
+    const videos = await listVideos(req.user!.id, req.params.id);
+    sendJson(res, 200, { videos, bytes: videos.reduce((n, v) => n + v.bytes, 0) });
+  });
+  router.get(route + '/library/:vid', async (req, res) => {
+    if (!await guard(req, res)) return;
+    const data = await readVideo(req.user!.id, req.params.vid);
+    if (!data) return sendJson(res, 404, { error: 'Video not found.' });
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': data.length, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline; filename="kyuubit.mp4"' });
+    res.end(data);
+  });
+  router.delete(route + '/library/:vid', async (req, res) => {
+    if (!await guard(req, res)) return;
+    if (!await deleteVideo(req.user!.id, req.params.id, req.params.vid)) return sendJson(res, 404, { error: 'Video not found.' });
+    sendJson(res, 200, { ok: true });
   });
   router.get(route + '/progress', async (req, res) => {
     if (!await guard(req, res)) return;
@@ -121,7 +140,8 @@ export function registerVideoRoutes(): void {
       note(user,'Composing video and audio');
       const video=await renderVideo(input,stop.signal,n=>progress.set(user,n),input.resolution,clips);
       res.setHeader('Cache-Control','no-store');
-      sendJson(res,200,{data:video.toString('base64')});
+      const saved=await saveVideo(user,req.params.id,input.title??'',input.seconds,video).catch(()=>null);
+      sendJson(res,200,{data:video.toString('base64'),id:saved?.id});
     }catch{
       if(!stop.signal.aborted)sendJson(res,502,{error:'No finished MP4. Check fal.ai activity and billing before retrying.'});
     }finally{active.delete(user);progress.delete(user);}
@@ -146,7 +166,8 @@ export function registerVideoRoutes(): void {
       const video = await renderVideo(input.data, stop.signal, fraction => { progress.set(user, fraction); if (fraction >= last + 0.1) { last = Math.floor(fraction * 10) / 10; note(user, `Frames rendered: ${Math.round(fraction * 100)}%`); } });
       note(user, `Encoded MP4 (${Math.round(video.length / 1024)} KB)`);
       res.setHeader('Cache-Control', 'no-store');
-      sendJson(res, 200, { data: video.toString('base64') });
+      const saved = await saveVideo(user, req.params.id, input.data.title ?? '', input.data.seconds, video).catch((e) => { console.error("[video] library save failed:", why(e)); return null; });
+      sendJson(res, 200, { data: video.toString('base64'), id: saved?.id });
     } catch (error) {
       note(user, stop.signal.aborted ? 'Cancelled' : 'Failed: ' + why(error));
       if (!stop.signal.aborted) sendJson(res, 502, { error: 'Could not render the video. ' + (error as Error).message });

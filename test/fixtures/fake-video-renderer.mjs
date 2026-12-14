@@ -9,7 +9,7 @@ if (command === 'check') {
   else console.log(JSON.stringify({ ok: true, gpu: 'Fake GPU' }));
 } else if (command === 'validate') {
   const job = JSON.parse(readFileSync(jobFile, 'utf8'));
-  const bad = job.shots.findIndex(x => x.program && x.program.includes('BAD'));
+  const bad = job.shots.findIndex(x => (x.program || x.script) && (x.program || x.script).includes('BAD'));
   console.log(JSON.stringify(bad < 0 ? { ok: true } : { ok: false, error: `Shot ${bad + 1}: 'Import' is not allowed.` }));
 } else {
   const job = JSON.parse(readFileSync(jobFile, 'utf8'));

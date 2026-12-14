@@ -1348,6 +1348,9 @@ def main():
         return check()
     with open(sys.argv[2], encoding="utf8") as handle:
         job = json.load(handle)
+    if job.get("shots") and job["shots"][0].get("script"):
+        import freeform
+        return freeform.run(sys.argv[1], job, sys.argv[2])
     {"review": review_frames, "preview": render_preview, "render": render_video, "validate": validate}[sys.argv[1]](job)
 
 
