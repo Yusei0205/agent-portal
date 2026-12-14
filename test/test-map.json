@@ -84,6 +84,21 @@
       ],
       "smokeIds": []
     },
+    "proof-recording": {
+      "description": "Proof recordings: a captioned video of a finished change working in the real portal, with a step log and a regression walk",
+      "sources": [
+        "proof/**",
+        "scripts/proof.mjs",
+        "test/ui/portal-harness.ts"
+      ],
+      "tests": [
+        "test/portal-harness.test.ts",
+        "test/proof-lib.test.ts",
+        "test/proof-recording.test.ts",
+        "test/proof-command.test.ts"
+      ],
+      "smokeIds": []
+    },
     "deploy-gate": {
       "description": "Deploy workflows wait for CI to pass on the commit they deploy",
       "sources": [
