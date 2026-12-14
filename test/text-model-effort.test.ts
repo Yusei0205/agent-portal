@@ -68,9 +68,9 @@ describe('callTextModel with a personal Claude credential (no portal provider)',
     const credentialId = useCredential('subscription_token', 'oauth-fake');
     const previous = process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN;
     process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN = 'arn:aws:bedrock-agentcore:ap-southeast-1:123456789012:runtime/fixture';
-    const sent: any[] = [];
-    setAssistantClaudeInvokeForTest((async function* (_arn: any, _session: any, payload: any) {
-      sent.push(payload);
+    const sent: any[] = [], sessions: string[] = [];
+    setAssistantClaudeInvokeForTest((async function* (_arn: any, session: any, payload: any) {
+      sent.push(payload); sessions.push(session);
       yield { type: 'assistant-text', text: '{"ok":true}' };
       yield { type: 'result', subtype: 'success', metrics: {} };
     }) as any);
@@ -80,12 +80,42 @@ describe('callTextModel with a personal Claude credential (no portal provider)',
       assert.deepEqual(sent[0].auth, { kind: 'oauth_token', secret: 'oauth-fake' });
       assert.equal(sent[0].model, 'claude-opus-5-5');
       assert.equal(sent[0].effort, 'high');
+      assert.match(sessions[0], /^text-/, 'the AgentCore session is named for a text call, not Kyu');
       assert.equal(sent[0].trustTools, false);
       assert.equal(sent[0].maxTurns, 1);
       assert.match(sent[0].prompt, /^sys\n\nmsg/);
       await assert.rejects(callTextModel('sys', 'msg', { createdBy: user, credentialId, images: [{ data: Buffer.from('x'), mimeType: 'image/png', filename: 'a.png' }] }), /text only/);
+      await callTextModel('sys', 'msg', { createdBy: user, credentialId, model: 'claude-sonnet-4-5', effort: 'high' });
+      assert.equal(sent[1].effort, undefined, 'effort is dropped for a model that has none');
     } finally {
       if (previous === undefined) delete process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN; else process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN = previous;
+    }
+  });
+
+  it('stops a Claude plan call when its signal is aborted', async () => {
+    const credentialId = useCredential('subscription_token', 'oauth-fake');
+    const previous = process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN;
+    delete process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN;
+    try {
+      // Aborted before the local Agent SDK starts, so nothing is spawned.
+      await assert.rejects(callTextModel('sys', 'msg', { createdBy: user, credentialId, signal: AbortSignal.abort() }), { name: 'AbortError' });
+    } finally {
+      if (previous !== undefined) process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN = previous;
+    }
+  });
+
+  it('keeps the portal provider for an image request when the plan is only the default sign-in', async () => {
+    useCredential('subscription_token', 'oauth-fake');
+    setSetting(getDb(), 'provider.mode', 'kiro');
+    setSetting(getDb(), 'default.model', 'claude-haiku-4.5');
+    process.env.PORTAL_KIRO_FAKE = new URL('./fake-kiro.mjs', import.meta.url).pathname;
+    process.env.PORTAL_FAKE_KIRO_SCENARIO = 'kiro-model-ok';
+    try {
+      const out = await callTextModel('sys', 'msg', { createdBy: user, images: [{ data: Buffer.from('x'), mimeType: 'image/png', filename: 'a.png' }] });
+      assert.match(out, /model=claude-haiku-4\.5/);
+    } finally {
+      delete process.env.PORTAL_KIRO_FAKE; delete process.env.PORTAL_FAKE_KIRO_SCENARIO;
+      setSetting(getDb(), 'provider.mode', 'demo');
     }
   });
 

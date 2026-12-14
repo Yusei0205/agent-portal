@@ -52,13 +52,13 @@ export async function generateAssistantAnswer(system: string, user: string, user
 }
 
 /** One tool-free Claude Code turn on a Claude plan token (AgentCore runtime when configured, else the local Agent SDK). */
-export async function callClaudePlan(prompt: string, token: string, model: string | null, signal: AbortSignal = new AbortController().signal, effort: Effort | null = null): Promise<string> {
+export async function callClaudePlan(prompt: string, token: string, model: string | null, signal: AbortSignal = new AbortController().signal, effort: Effort | null = null, sessionPrefix = 'kyu-'): Promise<string> {
   const runtime = process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN;
   if (runtime) {
     const runId=randomUUID(); let text=''; let complete=false;
-    for await (const raw of (claudeInvokeOverride ?? invokeAgentCoreOneShot)(runtime,'kyu-'+runId,{
+    for await (const raw of (claudeInvokeOverride ?? invokeAgentCoreOneShot)(runtime,sessionPrefix+runId,{
       runId,prompt,...(model?{model}:{}),...(effort?{effort}:{}),auth:{kind:'oauth_token',secret:token},trustTools:false,maxTurns:1,
-      rules:[{pattern:'.*',category:null,action:'block',scope:'always',reason:'Kyu answers without tools.'}],
+      rules:[{pattern:'.*',category:null,action:'block',scope:'always',reason:'This answer runs without tools.'}],
     },signal)) {
       const event=raw as unknown as Record<string,any>;
       if (event.type==='assistant-text' && typeof event.text==='string') text += event.text;

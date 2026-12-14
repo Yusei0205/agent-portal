@@ -103,6 +103,8 @@ export interface CallTextModelOptions {
   images?: Array<{ data: Buffer; mimeType: string; filename: string }>;
   /** Only the director opts into sending reference images and rendered frames to local Codex. */
   directorVision?: boolean;
+  /** Cancels the call. Used by the Claude plan path, which also stops after PORTAL_RUN_TIMEOUT_MS (default 5 minutes). */
+  signal?: AbortSignal;
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -235,7 +237,7 @@ export async function callTextModel(
   opts: CallTextModelOptions = {},
 ): Promise<string> {
   if (_callTextModelOverride) return _callTextModelOverride(systemPrompt, userMessage, opts);
-  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null } = opts;
+  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null, signal } = opts;
 
   const { getSettings } = await import('../settings.ts');
   const { resolveCredentialEnv } = await import('../credentials.ts');
@@ -369,11 +371,14 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   const env = personalEnv ?? await resolveCredentialEnv('claude-code', createdBy, credentialId);
 
   // ── 2a. Claude plan sign-in: Claude Code, never the Messages API (no tools, one turn, text only) ──
-  if (env.CLAUDE_CODE_OAUTH_TOKEN) {
+  // A default (unchosen) plan with images keeps the earlier routing, so image requests are not refused.
+  if (env.CLAUDE_CODE_OAUTH_TOKEN && (credentialId || !images.length)) {
     if (images.length) throw new Error('A Claude plan sign-in accepts text only here. Remove image attachments or select an API key or Bedrock sign-in.');
     const { callClaudePlan } = await import('../assistant/provider.ts');
+    const timeout = AbortSignal.timeout(Number(process.env.PORTAL_RUN_TIMEOUT_MS) || 300_000);
     // The portal's default model may be a Bedrock or gateway ID, so only the chosen model is passed; else Claude Code picks.
-    return callClaudePlan(`${systemPrompt}\n\n${userMessage}\n\nReturn only the requested output. Do not call tools or ask questions.`, env.CLAUDE_CODE_OAUTH_TOKEN, modelOverride, undefined, effort);
+    return callClaudePlan(`${systemPrompt}\n\n${userMessage}\n\nReturn only the requested output. Do not call tools or ask questions.`, env.CLAUDE_CODE_OAUTH_TOKEN,
+      modelOverride, signal ? AbortSignal.any([signal, timeout]) : timeout, modelOverride ? claudeEffort(modelOverride, effort) : null, 'text-');
   }
 
   // ── 3. Kiro CLI mode ─────────────────────────────────────────────────────
