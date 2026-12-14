@@ -73,6 +73,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [summary,setSummary]=useState([]);
   const [provider,setProvider]=useState('auto');
   const [models,setModels]=useState([]);
+  const [modelError,setModelError]=useState('');
   const [model,setModel]=useState('');
   const [effort,setEffort]=useState('');
   const voice=requestedVoice(prompt);
@@ -103,12 +104,13 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     return ()=>clearInterval(timer);
   },[busy,endpoint]);
   useEffect(()=>{
-    setModel('');setModels([]);
+    setModel('');setModels([]);setModelError('');
     if(!choice?.engine) return;
     let stale=false;
     const q=choice.credentialId&&choice.engine!=='codex'?'?credentialId='+encodeURIComponent(choice.credentialId):'';
     api.get('/api/engines/'+encodeURIComponent(choice.engine)+'/models'+q)
-      .then(r=>{if(!stale)setModels(r.models||[]);}).catch(()=>{});
+      .then(r=>{if(!stale){setModels(r.models||[]);setModelError(r.error||'');}})
+      .catch(e=>{if(!stale)setModelError(e.message||'Could not load the models.');});
     return ()=>{stale=true;};
   },[choice?.value,choice?.engine,choice?.credentialId]);
 
@@ -215,7 +217,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         {choice?.engine && <label>Director model<select value={model} onChange={e=>{reset();setModel(e.target.value);}}>
           <option value="">Provider default</option>
           {models.map(m=><option key={m.id} value={m.id}>{m.label||m.id}</option>)}
-        </select></label>}
+        </select>{modelError&&<small role="alert">{modelError}</small>}</label>}
         <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{reset();setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
@@ -224,7 +226,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         </select></label>
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
-      {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API or Bedrock) or Codex; pick a provider to also choose the model.</small>}
+      {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API, Bedrock or a Claude plan) or Codex; pick a provider to also choose the model.</small>}
       {renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{reset();setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
       </details>
       <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>

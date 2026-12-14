@@ -25,7 +25,8 @@ async function withStudio(check: (page: import('playwright').Page) => Promise<vo
       if (route.request().url().endsWith('/api/credentials/summary')) return route.fulfill({json:{summary:[
         {engine:'claude-code',configured:true,credentials:[{id:'c1',name:'Work plan',mode:'api_key',isDefault:true}]},
         {engine:'kiro',configured:false,credentials:[]},{engine:'codex',configured:true,credentials:[]}]}});
-      if (/\/api\/engines\/(codex|claude-code)\/models/.test(route.request().url())) return route.fulfill({json:{models:[{id:'gpt-5.5',label:'GPT-5.5'}]}});
+      if (/\/api\/engines\/claude-code\/models/.test(route.request().url())) return route.fulfill({json:{models:[],error:'The Claude sign-in has expired.'}});
+      if (/\/api\/engines\/codex\/models/.test(route.request().url())) return route.fulfill({json:{models:[{id:'gpt-5.5',label:'GPT-5.5'}]}});
       return route.fulfill({contentType:'text/html',body:'<main></main><script src="/studio.js"></script>'});
     });
     await page.goto('http://localhost/');
@@ -71,8 +72,11 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     const provider=page.getByLabel('Director provider');
     assert.deepEqual(await provider.locator('option').allInnerTexts(),['Automatic (portal or personal default)','Claude · Work plan','Codex · my ChatGPT account']);
     assert.equal(await page.getByLabel('Effort').isEnabled(),true,'effort can be set with the automatic provider too');
+    await provider.selectOption({label:'Claude · Work plan'});
+    await page.getByText('The Claude sign-in has expired.').waitFor();
     await provider.selectOption({label:'Codex · my ChatGPT account'});
     await page.getByRole('option',{name:'GPT-5.5'}).waitFor({state:'attached'});
+    assert.equal(await page.getByText('The Claude sign-in has expired.').count(),0,'the error clears when the provider changes');
     await page.getByLabel('Director model').selectOption('gpt-5.5');
     await page.getByLabel('Effort').selectOption('xhigh');
     await page.getByRole('button',{name:'Generate scenes'}).click();
