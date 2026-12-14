@@ -103,7 +103,7 @@ export interface CallTextModelOptions {
   images?: Array<{ data: Buffer; mimeType: string; filename: string }>;
   /** Only the director opts into sending reference images and rendered frames to local Codex. */
   directorVision?: boolean;
-  /** Cancels the call. Used by the Claude plan path, which also stops after PORTAL_RUN_TIMEOUT_MS (default 5 minutes). */
+  /** Cancels the call. Used by the Claude plan path, which also stops after PORTAL_RUN_TIMEOUT_MS (default: the AgentCore turn limit). */
   signal?: AbortSignal;
 }
 
@@ -375,10 +375,15 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   if (env.CLAUDE_CODE_OAUTH_TOKEN && (credentialId || !images.length)) {
     if (images.length) throw new Error('A Claude plan sign-in accepts text only here. Remove image attachments or select an API key or Bedrock sign-in.');
     const { callClaudePlan } = await import('../assistant/provider.ts');
-    const timeout = AbortSignal.timeout(Number(process.env.PORTAL_RUN_TIMEOUT_MS) || 300_000);
+    const { PORTAL_TURN_LIMIT_MS } = await import('../agent/turn-limit.ts');
+    // Same limit as Claude runs on AgentCore.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(new Error('The Claude plan call timed out.')), Number(process.env.PORTAL_RUN_TIMEOUT_MS) || PORTAL_TURN_LIMIT_MS);
     // The portal's default model may be a Bedrock or gateway ID, so only the chosen model is passed; else Claude Code picks.
-    return callClaudePlan(`${systemPrompt}\n\n${userMessage}\n\nReturn only the requested output. Do not call tools or ask questions.`, env.CLAUDE_CODE_OAUTH_TOKEN,
-      modelOverride, signal ? AbortSignal.any([signal, timeout]) : timeout, modelOverride ? claudeEffort(modelOverride, effort) : null, 'text-');
+    try {
+      return await callClaudePlan(`${systemPrompt}\n\n${userMessage}\n\nReturn only the requested output. Do not call tools or ask questions.`, env.CLAUDE_CODE_OAUTH_TOKEN,
+        modelOverride, signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal, modelOverride ? claudeEffort(modelOverride, effort) : null, 'text-');
+    } finally { clearTimeout(timer); }
   }
 
   // ── 3. Kiro CLI mode ─────────────────────────────────────────────────────
