@@ -30,5 +30,5 @@ await runProof('example', async (p) => {
     assert.ok(await card.isVisible(), 'the project is visible');
   });
 
-  await p.regressionWalk(['/projects', '/knowledge', '/settings']);
+  await p.regressionWalk(['/projects', '/inbox', '/settings']);
 });

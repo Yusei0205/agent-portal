@@ -16,7 +16,7 @@ const stub = path.join(dir, 'stub-portal.mjs');
 fs.writeFileSync(stub, `
 import http from 'node:http';
 const page = '<!doctype html><title>stub</title><h1>Stub portal</h1><button id="go" onclick="document.getElementById(\\'out\\').textContent=\\'clicked\\'">Go</button><p id="out"></p>' +
-  '<script>const check = () => { if (location.hash === "#/broken") fetch("/api/boom"); }; check(); addEventListener("hashchange", check);</script>';
+  '<script>const check = () => { if (location.hash === "#/broken") fetch("/api/boom"); document.querySelectorAll(".nf").forEach((e) => e.remove()); if (location.hash === "#/nowhere") document.body.insertAdjacentHTML("beforeend", "<h1 class=nf>Page not found</h1>"); }; check(); addEventListener("hashchange", check);</script>';
 http.createServer((req, res) => {
   const json = (code, body, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
   if (req.url === '/api/health') return json(200, { ok: true });
@@ -85,5 +85,16 @@ describe('runProof', () => {
     assert.equal(r.walk[0].ok, true);
     assert.equal(r.walk[1].ok, false);
     assert.match(r.walk[1].problem ?? '', /500/);
+  });
+
+  it('the regression walk reports a route that shows "Page not found"', async () => {
+    const { outDir, code } = await run('notfound', async (p) => {
+      await p.step('Open the portal', async () => { await p.page.goto(p.base); });
+      await p.regressionWalk(['/fine', '/nowhere']);
+    });
+    assert.equal(code, 1);
+    const r = readResult(outDir, 'after');
+    assert.deepEqual(r.walk.map((w) => w.ok), [true, false]);
+    assert.match(r.walk[1].problem ?? '', /Page not found/);
   });
 });

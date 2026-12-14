@@ -138,7 +138,7 @@ export type Proof = {
   click(target: Locator): Promise<void>;
   /** Moves the visible cursor to the element, clicks it and types the text slowly. */
   type(target: Locator, text: string): Promise<void>;
-  /** Opens each route (for example '/projects') and reports a page error or a server 5xx. */
+  /** Opens each route (for example '/projects') and reports a page error, a server 5xx or a "Page not found" page. */
   regressionWalk(routes: string[]): Promise<void>;
 };
 
@@ -227,6 +227,7 @@ export async function runProof(name: string, script: (p: Proof) => Promise<void>
             await page.goto(`${portal.base}/#${route}`);
             await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
             await page.waitForTimeout(900);
+            if (await page.getByRole('heading', { name: /page not found/i }).count() > 0) problems.push('the page says "Page not found"');
           } finally {
             page.off('pageerror', onError);
             page.off('response', onResponse);
