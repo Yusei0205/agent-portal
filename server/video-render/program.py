@@ -140,8 +140,27 @@ class Geometry:
         result["rig"] = (float(phase), float(stroke), float(dorsal))
         return result
 
-    def sphere(self):
-        return self._b.sphere()
+    def sphere(self, seg=80):
+        seg = min(96, max(8, int(seg)))
+        n = seg // 2
+        return self.lathe([(.5*math.sin(math.pi*i/n), -.5*math.cos(math.pi*i/n))
+                           for i in range(n+1)], seg)
+
+    def sheet(self, rows, wrap=False):
+        """Triangulate an animated rectangular grid with shared smooth normals."""
+        p = np.asarray(rows, dtype="f4")
+        if (p.ndim != 3 or p.shape[2] != 3 or min(p.shape[:2]) < 2 or max(p.shape[:2]) > 128
+                or not np.isfinite(p).all() or np.max(np.abs(p)) > 100):
+            raise ProgramError("sheet needs 2-128 rows and columns of finite XYZ points within ±100")
+        du = np.roll(p, -1, axis=1) - np.roll(p, 1, axis=1) if wrap else np.gradient(p, axis=1)
+        n = np.cross(du, np.gradient(p, axis=0))
+        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9)
+        def triangles(a):
+            if wrap:
+                a = np.concatenate([a, a[:, :1]], axis=1)
+            return np.stack([a[:-1,:-1], a[:-1,1:], a[1:,:-1],
+                             a[1:,:-1], a[:-1,1:], a[1:,1:]], axis=2)
+        return self._b._mesh(triangles(p), triangles(n))
 
     def box(self):
         return self._b.box()
@@ -204,6 +223,6 @@ def load(source, builders):
                 raise ProgramError("Each part needs 3 finite coordinates and strictly positive sizes")
             total += len(p["mesh"])
         if total > MAX_VERTICES:
-            raise ProgramError("The scene has too many vertices.")
+            raise ProgramError(f"The scene has too many vertices ({total} of {MAX_VERTICES}). Reduce grid density, sphere seg or repeated parts.")
         return out
     return run

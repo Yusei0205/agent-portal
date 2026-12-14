@@ -82,7 +82,7 @@ function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; on
 
 let cached: { at: number; value: RendererStatus } | null = null;
 
-/** Run each shot's scene program at three moments. Resolves to the first problem found, or null when all is well. */
+/** Run each shot's scene program at the review instants, midpoint and boundaries. Resolves to the first problem found, or null when all is well. */
 export async function checkPrograms(shots: { program?: string }[], signal?: AbortSignal): Promise<string | null> {
   if (!shots.some(s => s.program)) return null;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));

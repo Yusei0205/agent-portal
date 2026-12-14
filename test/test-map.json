@@ -779,6 +779,7 @@
         "server/video-render.ts",
         "server/video-render/requirements.txt",
         "server/video-render/render.py",
+        "server/video-render/scene.cpp",
         "server/video-render/program.py",
         "server/video-render/voice.py",
         "server/video-motion.ts",
