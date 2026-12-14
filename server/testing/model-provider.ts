@@ -105,6 +105,8 @@ export interface CallTextModelOptions {
   directorVision?: boolean;
   /** Cancels the call. Used by the Claude plan path, which also stops after PORTAL_RUN_TIMEOUT_MS (default: the AgentCore turn limit). */
   signal?: AbortSignal;
+  /** Plain-language progress lines for the person (Kiro CLI: start, output received, a heartbeat while it works, its own messages). */
+  onProgress?: (text: string) => void;
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -237,7 +239,7 @@ export async function callTextModel(
   opts: CallTextModelOptions = {},
 ): Promise<string> {
   if (_callTextModelOverride) return _callTextModelOverride(systemPrompt, userMessage, opts);
-  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null, signal } = opts;
+  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null, signal, onProgress } = opts;
 
   const { getSettings } = await import('../settings.ts');
   const { resolveCredentialEnv } = await import('../credentials.ts');
@@ -285,12 +287,12 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   if (personalEngine === 'kiro' && createdBy) {
     const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);
     if (kiroEnv.KIRO_API_KEY) {
-      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY);
+      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress);
     }
     // Identity Center sign-in: give kiro-cli a private copy of the token (temp home + auth DB), then clean up.
     const idc = await materialiseKiroIdc(kiroEnv);
     try {
-      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env);
+      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress);
     } finally {
       await idc.cleanup(credentialId);
     }
@@ -399,6 +401,9 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       settings.kiroApiKeyEnc,
       _config.secretKey,
       settings.defaultModel,
+      '',
+      undefined,
+      onProgress,
     );
   }
 
@@ -576,6 +581,7 @@ async function callKiroCli(
   defaultModel: string,
   apiKey = '',
   baseEnv?: NodeJS.ProcessEnv,
+  onProgress?: (text: string) => void,
 ): Promise<string> {
   const { spawn } = await import('node:child_process');
 
@@ -614,15 +620,26 @@ async function callKiroCli(
       windowsHide: true,
     });
 
-    const timeoutMs = 300_000; // 5 minutes
+    // Kiro CLI answers only when it has finished writing, so long answers (a video shot list with scene code) take minutes.
+    const timeoutMs = Math.max(60_000, Number(process.env.PORTAL_KIRO_TEXT_TIMEOUT_MS) || 900_000);
+    const startedAt = Date.now();
+    let received = 0;
+    const say = (text: string) => { try { onProgress?.(text); } catch { /* progress is best effort */ } };
+    say(`Kiro CLI started${dm && dm !== 'auto' ? ` with ${dm}` : ''}. It gives no output until the answer is complete, and may take several minutes (limit ${Math.round(timeoutMs / 60_000)} min)`);
+    const beat = setInterval(() => {
+      say(`Kiro CLI is still working: ${Math.round((Date.now() - startedAt) / 1000)} s, ${received} characters received`);
+    }, 30_000);
+    beat.unref();
     const timer = setTimeout(() => {
+      clearInterval(beat);
       try { child.kill(); } catch { /* ok */ }
-      reject(new Error('Kiro CLI timed out after 5 minutes.'));
+      reject(new Error(`Kiro CLI timed out after ${Math.round(timeoutMs / 60_000)} minutes.`));
     }, timeoutMs);
     timer.unref();
 
     child.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
+      clearInterval(beat);
       if (e?.code === 'ENOENT') {
         reject(new Error(
           'kiro-cli is not installed or not on PATH. ' +
@@ -642,15 +659,25 @@ async function callKiroCli(
     let stderrTail = '';
 
     child.stdout!.setEncoding('utf8');
-    child.stdout!.on('data', (chunk: string) => { stdoutParts.push(chunk); });
+    child.stdout!.on('data', (chunk: string) => {
+      if (received === 0) say('Kiro CLI began returning its answer');
+      received += chunk.length;
+      stdoutParts.push(chunk);
+    });
 
     child.stderr?.setEncoding('utf8');
     child.stderr?.on('data', (chunk: string) => {
       stderrTail = (stderrTail + chunk).slice(-2_000);
+      for (const line of chunk.replace(ANSI_RE, '').split(/\r?\n/)) {
+        const t = line.trim();
+        if (t && !t.startsWith('[sandbox]')) say(`Kiro CLI: ${t.slice(0, 200)}`);
+      }
     });
 
     child.on('close', (code) => {
       clearTimeout(timer);
+      clearInterval(beat);
+      say(`Kiro CLI finished after ${Math.round((Date.now() - startedAt) / 1000)} s (exit ${code ?? 'signal'}, ${received} characters)`);
       if (code !== 0 && code !== null) {
         const tail = stderrTail.toLowerCase();
         let msg: string;

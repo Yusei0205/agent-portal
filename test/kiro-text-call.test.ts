@@ -30,6 +30,14 @@ describe('callTextModel with a personal Kiro API key and no runner', () => {
     assert.ok(seen.args.includes('--model') && seen.args.includes('claude-sonnet-4.5'));
   });
 
+  it('reports progress lines while kiro-cli works', async () => {
+    const lines: string[] = [];
+    await callTextModel('system', 'user', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', onProgress: t => lines.push(t) });
+    assert.match(lines[0], /^Kiro CLI started with claude-sonnet-4\.5/);
+    assert.ok(lines.some(l => l === 'Kiro CLI began returning its answer'));
+    assert.match(lines[lines.length - 1], /^Kiro CLI finished after \d+ s \(exit 0, \d+ characters\)$/);
+  });
+
   it('runs an Identity Center sign-in with a private token copy and cleans it up', async () => {
     const { encrypt } = await import('../server/secrets.ts');
     const { config } = await import('../server/config.ts');

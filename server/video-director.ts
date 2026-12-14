@@ -93,7 +93,7 @@ export async function directVideo(brief:z.infer<typeof directorInput>, userId:st
   let message=JSON.stringify(context), problem='';
   for(let attempt=0;attempt<3;attempt++){
     signal?.throwIfAborted();
-    const text=await callTextModel(system,message,{images,directorVision:true,createdBy:userId, maxTokens:12000, credentialId, model, effort, signal});
+    const text=await callTextModel(system,message,{images,directorVision:true,createdBy:userId, maxTokens:12000, credentialId, model, effort, signal, onProgress:note});
     note(`The model replied (${text.length} characters). Checking the shot list`);
     let plan: z.infer<typeof directorPlan>;
     try {
