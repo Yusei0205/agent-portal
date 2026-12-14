@@ -35,7 +35,9 @@ const shot = z.object({
   /** Python scene program for subjects the built-in shapes cannot make; see server/video-render/program.py. */
   program:z.string().max(40000).optional(),
   /** Render look: 'pixel' snaps the picture to big square pixels with a small palette; pixel is the size in screen pixels. */
-  look:z.enum(['pixel']).optional(), pixel:z.number().int().min(3).max(24).optional(),
+  look:z.enum(['pixel','flat']).optional(), pixel:z.number().int().min(3).max(24).optional(),
+  /** Python 2D drawing program (def frame(c, t)) for pixel art and flat 2D art such as anime; see server/video-render/canvas2d.py. */
+  canvas:z.string().max(40000).optional(),
   camera:z.enum(['still','push','orbit','pan','crane','track','pull']),
   image:z.number().int().min(0).max(6).default(0),
   objects:z.array(object).max(32).default([]),
@@ -56,6 +58,7 @@ export const directorInput = z.object({
   voice:z.enum(VOICE_IDS).nullable().default(null),
 }).strict();
 
+const FLAT_BRIEF=/\b(?:2[- ]?d|anime|manga|cel[- ]?shad\w*|flat (?:design|style|illustration|art)|hand[- ]?drawn|sprites?|side[- ]?scroll\w*|vector art)\b/i;
 const PIXEL_BRIEF=/\bpixel(?:ated|s)?\b|\b(?:8|16)[- ]?bit\b|\bvoxel\b/i;
 
 const instructions = `Design a cinematic animated short for the brief. Return one JSON object. Put any Python exclusively inside the escaped program string.
@@ -67,6 +70,7 @@ Write bespoke Python animation for organic subjects, complex objects and physica
 Meshes are centered and one unit across: g.sphere(seg=80) (use seg=16 for small repeated details), g.sheet(rows,wrap=False) for custom smooth surfaces (2-128 rows of equal length, 2-128 XYZ triples each, wrap joins last column to first, rebuild from t for deformation), g.body(profile) for smooth organic subjects (4 to 20 ordered [height, horizontal radius, depth radius, forward offset] sections along Y from -0.5 to 0.5), g.box(), g.tube(points, radii, seg=16) (one smooth continuous tube along a path of up to 128 [x,y,z] points with a radius per point or one radius: use it for tails, limbs, necks, whiskers, ropes, never a chain of spheres), g.mesh(vertices, triangles) (any custom shape: [x,y,z] vertices and [i,j,k] triangle indices, up to 60000 triangles), g.torus(major, minor), g.lathe(profile, seg) (revolves [[radius,y],...] from bottom to top, radius 0 to 0.5, y -0.5 to 0.5, around the Y axis, so its long axis is Y), g.extrusion([[x,y],...], depth) (flat outline in x,y pushed along z), g.star(), g.join(*meshes), g.moved(mesh, offset, scale), g.copy(mesh), g.positions(mesh) (a writable (n,3) numpy array of a copy, to bend or ripple it) then g.normals(mesh), and g.cache(key, lambda: mesh), which builds a mesh once: always cache meshes that never change.
 Allowed: def, return, assignments, if, for, while, lambda, comprehensions, calls on g, np (array, zeros, ones, arange, linspace, sin, cos, tan, sqrt, exp, clip, where, stack, concatenate, cross, dot, minimum, maximum, pi) and math (sin, cos, sqrt, atan2, pi). Forbidden: import, class, try, with, f-strings, .format, names or attributes starting with an underscore, file or network access.
 Model the subject from many shaped parts with believable proportions, colors and materials (use g.body for smooth animal forms). Animate with t: swimming undulation, moving limbs, a slow camera-friendly drift. Total budget 1000000 triangle vertices per frame: sphere costs 3*seg*seg, box 36, body 18144, sheet about 6 per grid point. Keep each program under 30000 characters and use g.cache for static meshes. Mix built-in objects and a program in one shot only through the program.
+2D looks. When the brief asks for pixel art, retro or 8-bit/16-bit graphics, or a 2D, anime, manga, cel, flat, hand-drawn or sprite style, do NOT build 3D. Use no objects and no "program"; give every shot a "canvas": Python defining frame(c, t) that draws one frame with the drawing object c, t running 0 to 1 across the shot (all motion comes from t). Set "look":"pixel" (hard pixel art on a 320x180 grid, 180x320 portrait: c.w and c.h give the size) or "look":"flat" (smooth flat vector art with outlines on a 960x540 grid, 540x960 portrait). Origin is top-left, y grows downward, colors are '#rrggbb'. Drawing calls: c.clear(color); c.sky(top, bottom, steps) (banded vertical gradient); c.rect(x,y,w,h,color,outline=None,width=1); c.ellipse(cx,cy,rx,ry,color,outline=None,width=1); c.circle(cx,cy,r,color,outline=None,width=1); c.polygon([[x,y],...],color,outline=None,width=1); c.line([[x,y],...],color,width=1) (polyline with round joints, good for tails, limbs, waves); c.sprite(rows,palette,x,y,scale=1,flip=False) where rows is a list of equal-length strings, palette maps each character to a color and '.' is transparent (the way to draw pixel art characters: design recognisable sprites of 16 to 64 cells, with 2-4 frames you pick by t for walking, flapping or swimming). Painter's order: background first, then far to near. Pixel art rules: a small palette of 12 to 24 colors, flat color with at most one shade and one highlight per area, a dark outline, no gradients except c.sky bands, whole-number positions, scale sprites by whole numbers. Flat 2D (anime) rules: bold dark outlines, flat fills with one shadow tone, large expressive eyes and simple shapes, layered parallax backgrounds moving at different speeds, gentle camera drift by shifting layers. Allowed: the same Python subset as scene programs, with np and math; at most 6000 drawing calls per frame and 40000 characters. Characters must be built from recognisable parts that stay attached. Every shot still needs caption, sky and horizon colors (use any), camera "still", and sound cues.
 Art direct each shot with an intentional hero, negative space, foreground and background depth. Carry consistent proportions, colors and direction of movement across cuts. Use 1-16 detailed objects per shot or none for photos. Optional surface: metal, matte, gloss or light. Use custom silhouettes instead of stacking basic shapes:
 - shape lathe for turned forms with profile of [radius,y] points bottom to top, radius 0..0.5, y -0.5..0.5. shape extrusion for solid custom outlines with profile of ordered [x,y] points in -0.5..0.5, 3-24 points. Both scale to size. Other shapes: sphere, box, cylinder, cone, ring, star, diamond.
 - For aquatic shots set environment to underwater for light shafts and surface ripples. For a single orca write a scene program returning exactly one g.orca. Water, light shafts and particles are already rendered, so omit all extra objects, lighting, focus and backgrounds unless specifically requested. The scene budget is 1000000 vertices total, each orca costs 110592. Favor one continuous take. You can use g.orca(position=[x,y,z],rotation=[rx,ry,rz],length=6,phase=0,stroke=1,dorsal=1) as an animated part directly in the returned list. Faces right (+X), turns toward camera with negative Y rotation, moving spine and flukes. phase is constant stroke offset in radians, stroke 0 to 1.6 controls amplitude, dorsal .55 to 1.4. Design its path with t including pitch, yaw and roll. Track follows the first part. Favor a close three-quarter angle with a slow banking glide toward camera, large in frame. Use length 5.8-7 landscape or 2.4-3 portrait. For other subjects build your own geometry.
@@ -102,7 +106,7 @@ export async function directVideo(brief:z.infer<typeof directorInput>, userId:st
     let plan: z.infer<typeof directorPlan>;
     try {
       plan=directorPlan.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')));
-      if(plan.shots.some(s=>s.image>brief.images.length || (!s.caption && !s.image && !s.objects.length && !s.program))) {
+      if(plan.shots.some(s=>s.image>brief.images.length || (!s.caption && !s.image && !s.objects.length && !s.program && !s.canvas))) {
         throw new Error('Invalid scene');
       }
     } catch (error) {
@@ -119,8 +123,19 @@ export async function directVideo(brief:z.infer<typeof directorInput>, userId:st
       continue;
     }
     if(!voice) for(const s of plan.shots) s.narration='';
-    // A pixel-art brief must look pixelated everywhere (background, water, bubbles), whatever the model remembered to set.
-    if(PIXEL_BRIEF.test(brief.prompt)) for(const s of plan.shots){s.look??='pixel';s.pixel??=6;}
+    // Pixel art and 2D briefs are drawn on a flat canvas: a 3D scene, even blocky or post-processed, never looks like the real thing.
+    const flatLook=PIXEL_BRIEF.test(brief.prompt)?'pixel':FLAT_BRIEF.test(brief.prompt)?'flat':null;
+    if(flatLook){
+      for(const s of plan.shots){s.look=flatLook;if(flatLook==='pixel')s.pixel??=6;}
+      const bad=plan.shots.findIndex(s=>!s.canvas);
+      if(bad>=0){
+        problem=`This brief asks for ${flatLook==='pixel'?'pixel art':'a flat 2D style'}, so every shot must be drawn with a "canvas" program (def frame(c, t)) and no "program" or "objects". Shot ${bad+1} has none.`;
+        note('Asking the model to draw this as 2D on a canvas');
+        message=JSON.stringify({...context,previousAnswer:text.slice(0,14000),problem});
+        if(attempt===2) throw new Error(problem);
+        continue;
+      }
+    }
     signal?.throwIfAborted();
     problem=await checkPrograms(plan.shots,signal)??'';
     if(!problem){

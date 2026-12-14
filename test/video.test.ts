@@ -117,11 +117,19 @@ test('the director plans shots with the chosen provider, model and effort and re
     const bottle={shape:'lathe',surface:'metal',profile:[[0,-.5],[.4,-.5],[.2,.5]],color:'#f9bb41',size:[1,2,1],position:[0,0,0]};
     setCallTextModelOverride(async ()=>JSON.stringify({music:false,shots:[{...shot,caption:'',objects:[bottle]}]}));
     assert.equal((await plan()).status,200);
-    // A pixel-art brief makes every shot pixelated even when the model forgets the look.
-    const pixelBrief={...brief,prompt:'pixel art of a blue whale'};
-    setCallTextModelOverride(async ()=>JSON.stringify({music:false,shots:[{...shot,caption:'',objects:[bottle]},{...shot,caption:'',objects:[bottle],look:'pixel',pixel:10}]}));
-    const pixelled=await fetchJson(baseUrl,url+'/plan',{method:'POST',cookie,body:pixelBrief});
-    assert.deepEqual((pixelled.body as {shots:{look:string;pixel:number}[]}).shots.map(s=>[s.look,s.pixel]),[['pixel',6],['pixel',10]]);
+    // Pixel-art and 2D briefs must be drawn on a canvas: a 3D answer is sent back once, then the look is set on every shot.
+    const canvas='def frame(c, t):\n    c.sky("#112244", "#336699")\n    c.sprite(["BB","BB"], {"B":"#ffffff"}, 10 + t * 50, 20, 4)';
+    for(const [prompt,look] of [['pixel art of a blue whale','pixel'],['an anime girl on a hill','flat']] as const){
+      let calls=0;
+      setCallTextModelOverride(async ()=>{calls++;return JSON.stringify({music:false,shots:[calls===1?{...shot,caption:'',objects:[bottle]}:{...shot,caption:'',objects:[],canvas}]});});
+      const drawn=await fetchJson(baseUrl,url+'/plan',{method:'POST',cookie,body:{...brief,prompt}});
+      assert.equal(drawn.status,200);
+      assert.equal(calls,2,'the 3D answer was refused once');
+      const got=(drawn.body as {shots:{look:string;pixel?:number;canvas:string}[]}).shots[0];
+      assert.deepEqual([got.look,got.pixel,got.canvas],[look,look==='pixel'?6:undefined,canvas]);
+    }
+    setCallTextModelOverride(async ()=>JSON.stringify({music:false,shots:[{...shot,caption:'',objects:[bottle]}]}));
+    assert.equal((await fetchJson(baseUrl,url+'/plan',{method:'POST',cookie,body:{...brief,prompt:'pixel art of a whale'}})).status,502,'a 3D answer to a pixel brief is refused for good');
     const plain=await plan();
     assert.equal((plain.body as {shots:{look?:string}[]}).shots[0].look,undefined);
     bottle.profile=[];

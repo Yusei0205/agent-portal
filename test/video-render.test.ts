@@ -138,6 +138,20 @@ test('a program can sweep a continuous tube and build a raw triangle mesh, and b
   assert.match((await check('def scene(g, t):\n    return [g.part(g.mesh([[0,0,0],[1,0,0],[0,1,0]], [[0,1,5]]))]'))!, /out of range/);
 });
 
+test('a 2D canvas program draws pixel art and flat art, and bad programs are refused with a reason', { skip: skipUnlessReady }, async () => {
+  const draw = 'def frame(c, t):\n    c.sky("#112244", "#336699")\n    c.sprite(["BB","BB"], {"B":"#ffffff"}, 10 + t * 50, 20, 4)\n    c.line([[0,0],[c.w,c.h]], "#ff0000", 3)';
+  const base = { caption: '', sky: '#000000', horizon: '#000000', camera: 'still' as const, image: 0, objects: [] };
+  assert.equal(await checkPrograms([{ canvas: draw, look: 'pixel' }, { canvas: draw, look: 'flat' }]), null);
+  assert.match((await checkPrograms([{ canvas: 'import os\ndef frame(c, t):\n    pass' }]))!, /'Import' is not allowed/);
+  assert.match((await checkPrograms([{ canvas: 'def scene(c, t):\n    pass' }]))!, /Define `def frame\(c, t\)/);
+  assert.match((await checkPrograms([{ canvas: 'def frame(c, t):\n    c.rect(0, 0, 1, 1, "red")' }]))!, /six-digit hex/);
+  const shots = [{ ...base, canvas: draw, look: 'pixel' }, { ...base, canvas: draw, look: 'flat' }];
+  const frames = await previewShots({ ...job(false), plan: { music: false, shots } } as never);
+  assert.equal(frames.length, 2);
+  const png = (i: number) => Buffer.from(frames[i].data, 'base64');
+  assert.ok(png(0).length > 100 && png(1).length > 100);
+});
+
 function duration(mp4: Buffer) {
   const py = process.env.PORTAL_VIDEO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   const exe = spawnSync(py, ['-c', 'import shutil,imageio_ffmpeg;print(shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe())'], { encoding: 'utf8' }).stdout.trim();

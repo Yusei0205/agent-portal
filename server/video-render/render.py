@@ -757,8 +757,27 @@ class Scene:
         put(mp, "u_kind", kind)
         vao.render(self.mgl.TRIANGLES)
 
+    def canvas_frame(self, shot, t, fade, mask=None):
+        """A 2D shot: pixel art (hard pixels, nearest-neighbour upscale) or flat vector art, drawn by the shot's canvas program."""
+        import canvas2d
+        pixel = shot.get("look") == "pixel"
+        lh = max(60, round(1080 / (shot.get("pixel") or 6))) if pixel else 540
+        lw = max(1, round(lh * self.w / self.h))
+        if shot["canvas"] not in self.programs:
+            self.programs[shot["canvas"]] = scene_program.load_canvas(shot["canvas"])
+        c = canvas2d.Canvas(lw, lh, pixel)
+        self.programs[shot["canvas"]](c, t)
+        frame = np.array(c.image((self.w, self.h)), dtype=np.uint8)
+        if fade < 1:
+            frame = (frame * fade).astype(np.uint8)
+        if mask is not None:
+            mask[:] = True
+        return frame
+
     def frame(self, shot, t, clock, fade, seconds, mask=None, jitter=(0., 0.)):
         """Render one frame at shot-progress t (0..1). clock is seconds since the video start."""
+        if shot.get("canvas"):
+            return self.canvas_frame(shot, t, fade, mask)
         ctx = self.ctx
         aspect = self.w / self.h
         sky, horizon = linear(shot["sky"]), linear(shot["horizon"])
@@ -1234,7 +1253,7 @@ def render_video(job):
                     frame[:] = frame * fade
             else:
                 shot = job["shots"][i]
-                if shot.get("smoothMotion", height >= 720):
+                if shot.get("smoothMotion", height >= 720 and not shot.get("canvas")):
                     # Sample a triangle within each pixel and a half-frame shutter.
                     acc = np.zeros((height,width,3), dtype=np.uint16)
                     for offset, dx, dy in ((-.25,-.33,.19), (0.,0.,-.38), (.25,.33,.19)):
@@ -1267,6 +1286,18 @@ def validate(job):
     """Check every shot's program and run it at review instants and boundaries, so the director can fix mistakes before any rendering."""
     for n, shot in enumerate(job["shots"], 1):
         source = shot.get("program")
+        if not source and shot.get("canvas"):
+            try:
+                import canvas2d
+                run2d = scene_program.load_canvas(shot["canvas"])
+                for t in (0., *REVIEW_TIMES, .5, 1.):
+                    run2d(canvas2d.Canvas(320, 180, shot.get("look") == "pixel"), t)
+            except scene_program.ProgramError as error:
+                print(json.dumps({"ok": False, "error": f"Shot {n}: {error}"}), flush=True)
+                return
+            except Exception as error:
+                print(json.dumps({"ok": False, "error": f"Shot {n}: {type(error).__name__}: {str(error)[:200]}"}), flush=True)
+                return
         if not source:
             continue
         try:

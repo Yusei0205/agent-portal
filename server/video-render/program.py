@@ -40,7 +40,7 @@ class ProgramError(Exception):
     pass
 
 
-def check(source):
+def check(source, entry="scene"):
     """Raise ProgramError with a reason the model can act on, or return the parsed tree."""
     if not isinstance(source, str) or not source.strip():
         raise ProgramError("The program is empty.")
@@ -62,7 +62,9 @@ def check(source):
             names.add(node.id)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) > 80:
             raise ProgramError("Strings may be at most 80 characters.")
-    if not any(isinstance(n, ast.FunctionDef) and n.name == "scene" for n in tree.body):
+    if not any(isinstance(n, ast.FunctionDef) and n.name == entry for n in tree.body):
+        if entry != "scene":
+            raise ProgramError(f"Define `def {entry}(c, t):` that draws with c.")
         raise ProgramError("Define `def scene(g, t):` that returns a list of g.part(...) results.")
     return tree
 
@@ -257,3 +259,13 @@ def load(source, builders):
             raise ProgramError(f"The scene has too many vertices ({total} of {MAX_VERTICES}). Reduce grid density, sphere seg or repeated parts.")
         return out
     return run
+
+
+def load_canvas(source):
+    """Compile a checked canvas program; returns run(canvas, t) that draws one frame."""
+    tree = check(source, "frame")
+    glob = {"__builtins__": dict(SAFE_BUILTINS), "np": _numpy(), "math": types.SimpleNamespace(
+        pi=math.pi, sin=math.sin, cos=math.cos, tan=math.tan, sqrt=math.sqrt, exp=math.exp, log=math.log, atan2=math.atan2,
+        floor=math.floor, ceil=math.ceil, radians=math.radians, tanh=math.tanh, fabs=math.fabs)}
+    exec(compile(tree, "<canvas>", "exec"), glob)
+    return lambda c, t: glob["frame"](c, float(t))
