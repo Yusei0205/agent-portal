@@ -1,8 +1,10 @@
 .video-studio { display:grid; grid-template-columns:minmax(300px, 2fr) minmax(0, 3fr); gap:24px; margin-block:20px; }
 .video-studio fieldset, .video-monitor { min-width:0; display:grid; gap:16px; align-content:start; border:0; padding:0; margin:0; }
 .video-studio label:not(.choice,.btn), .video-scene { display:grid; gap:8px; flex:1; min-width:0; }
-.video-studio :is(select,textarea,input[type=text],input:not([type])) { width:100%; min-width:0; padding-block:9px; background-color:var(--canvas); color:inherit; border:1px solid var(--line); border-radius:6px; }
+.video-studio :is(select,textarea,input[type=text],input[type=number],input:not([type])) { width:100%; min-width:0; padding-block:9px; background-color:var(--canvas); color:inherit; border:1px solid var(--line); border-radius:6px; }
 .video-studio .video-controls > label:not(.choice,.btn) { flex-basis:145px; }
+.video-studio .video-controls > label.video-duration { flex-basis:100%; }
+.video-duration input[type=range] { width:100%; }
 .video-scene { border-block-start:1px solid var(--line); padding-top:12px; }
 .video-scene img { object-fit:cover; }
 .video-file { position:relative; overflow:hidden; }

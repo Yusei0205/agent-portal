@@ -25,6 +25,20 @@ async function signedIn() {
   return { baseUrl, cookie, url:'/api/projects/' + (r.body as {project:{id:string}}).project.id + '/video' };
 }
 
+test('duration runs from 5 seconds to 5 minutes, revisions from 0 to 10, and long renders get a longer time limit',async()=>{
+  const { productionInput } = await import('../server/video-production.ts');
+  const { renderInput } = await import('../server/video-director.ts');
+  const { renderTimeoutMs } = await import('../server/video-render.ts');
+  const brief=(seconds:number,revisions:number)=>productionInput.safeParse({prompt:'A flight',images:[],references:[],seconds,portrait:false,shareImages:false,revisions});
+  const render=(seconds:number)=>renderInput.safeParse({plan:{music:false,shots:[shot]},portrait:false,seconds});
+  for(const s of [5,300]) assert.ok(brief(s,2).success && render(s).success,s+' seconds is accepted');
+  for(const s of [4,301,10.5]) assert.ok(!brief(s,2).success && !render(s).success,s+' seconds is refused');
+  for(const n of [0,10]) assert.ok(brief(10,n).success,n+' revisions is accepted');
+  for(const n of [-1,11,1.5]) assert.ok(!brief(10,n).success,n+' revisions is refused');
+  assert.equal(renderTimeoutMs(10),20*60_000,'short videos keep 20 minutes');
+  assert.equal(renderTimeoutMs(300),200*60_000,'5 minutes of video get 200 minutes');
+});
+
 test('director checks the rendered sheet, revises the shot and preserves image consent',async()=>{
   const {baseUrl,cookie,url}=await signedIn();
   try {

@@ -30,6 +30,15 @@ async function readMaterial(file) {
   return {name:file.name,url,type:file.type};
 }
 
+export const MIN_SECONDS=5, MAX_SECONDS=300, MAX_REVISIONS=10;
+/** 45 → "45 seconds", 95 → "1 min 35 s", 300 → "5 min". */
+export function durationLabel(s){
+  if(s<60) return s+' seconds';
+  const m=Math.floor(s/60), r=s%60;
+  return m+' min'+(r?' '+r+' s':'');
+}
+/** Whole number 0..MAX_REVISIONS from whatever the field holds; blank or invalid counts as 0. */
+export const revisionCount=text=>Math.min(MAX_REVISIONS,Math.max(0,Math.round(Number(text))||0));
 const notesFor=files=>files.filter(f=>f.text).map(f=>f.name+'\n'+f.text).join('\n\n');
 
 /** Sign-ins the director can use: the portal's own provider, each personal credential, and a connected Codex account. */
@@ -79,7 +88,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [effort,setEffort]=useState('');
   const voice=requestedVoice(prompt);
   const [resolution,setResolution]=useState(1080);
-  const [revisions,setRevisions]=useState(2);
+  const [revisionText,setRevisionText]=useState('2');
+  const revisions=revisionCount(revisionText);
   const [adjustment,setAdjustment]=useState('');
   const [shareImages,setShareImages]=useState(false);
   const [review,setReview]=useState(null);
@@ -206,9 +216,10 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <button type="button" className="btn btn-sm" aria-label={'Remove '+f.name} onClick={()=>{reset();setShareImages(false);setFiles(files.filter(item=>item!==f));}}>Remove</button>
       </div>)}
       <div className="video-controls">
-        <label>Duration<select value={seconds} onChange={e=>{reset();setSeconds(Number(e.target.value));}}>
-          {[6,10,15,18,20,30].map(n=><option key={n} value={n}>{n} seconds</option>)}
-        </select></label>
+        <label className="video-duration">Duration: {durationLabel(seconds)}
+          <input type="range" min={MIN_SECONDS} max={MAX_SECONDS} step={5} value={seconds} aria-valuetext={durationLabel(seconds)}
+            onChange={e=>{reset();setSeconds(Number(e.target.value));}}/>
+        </label>
         <label>Quality<select value={resolution} onChange={e=>{setVideo(null);setResolution(Number(e.target.value));}}>
           <option value={720}>720p</option><option value={1080}>1080p Full HD</option><option value={2160}>4K UHD</option>
         </select></label>
@@ -226,9 +237,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{reset();setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
-        <label>Automatic revisions<select value={revisions} onChange={e=>setRevisions(Number(e.target.value))}>
-          {[0,1,2].map(n=><option key={n} value={n}>{n}</option>)}
-        </select></label>
+        <label>Automatic revisions (0-{MAX_REVISIONS})<input type="number" min={0} max={MAX_REVISIONS} step={1} inputMode="numeric" value={revisionText}
+          onChange={e=>setRevisionText(e.target.value)} onBlur={()=>setRevisionText(String(revisions))}/></label>
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
       {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API, Bedrock or a Claude plan) or Codex; pick a provider to also choose the model.</small>}
