@@ -94,7 +94,7 @@ export interface CallTextModelOptions {
   credentialId?: string | null;
   /** The model to use instead of the portal's default (a Bedrock model id or an Anthropic model id, to match the credential). */
   model?: string | null;
-  /** Reasoning effort for the call. Used by Codex and by Claude on the Anthropic API or Bedrock; other providers ignore it. */
+  /** Reasoning effort for the call. Used by Codex and by Claude on the Anthropic API, Bedrock or a Claude plan; other providers ignore it. */
   effort?: Effort | null;
   /**
    * Optional image attachments for multi-modal generation.
@@ -103,6 +103,8 @@ export interface CallTextModelOptions {
   images?: Array<{ data: Buffer; mimeType: string; filename: string }>;
   /** Only the director opts into sending reference images and rendered frames to local Codex. */
   directorVision?: boolean;
+  /** Cancels the call. Used by the Claude plan path, which also stops after PORTAL_RUN_TIMEOUT_MS (default: the AgentCore turn limit). */
+  signal?: AbortSignal;
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -235,7 +237,7 @@ export async function callTextModel(
   opts: CallTextModelOptions = {},
 ): Promise<string> {
   if (_callTextModelOverride) return _callTextModelOverride(systemPrompt, userMessage, opts);
-  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null } = opts;
+  const { maxTokens = 4096, createdBy = null, images = [], credentialId = null, model: modelOverride = null, effort = null, signal } = opts;
 
   const { getSettings } = await import('../settings.ts');
   const { resolveCredentialEnv } = await import('../credentials.ts');
@@ -296,7 +298,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
 
   // The portal's own provider may be unset (demo) while the person has a credential of their own: that is enough.
   const personalEnv = settings.provider.mode === 'demo' ? await resolveCredentialEnv('claude-code', createdBy, credentialId) : null;
-  if (settings.provider.mode === 'demo' && !personalEnv?.CLAUDE_CODE_USE_BEDROCK && !personalEnv?.ANTHROPIC_API_KEY) {
+  if (settings.provider.mode === 'demo' && !personalEnv?.CLAUDE_CODE_USE_BEDROCK && !personalEnv?.ANTHROPIC_API_KEY && !personalEnv?.CLAUDE_CODE_OAUTH_TOKEN) {
     throw new Error(
       'No AI provider configured. Set up an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI ' +
       'in Settings to use this feature.',
@@ -367,6 +369,22 @@ Reply with the requested output only: no explanation, no markdown fences, no que
 
   // ── 2. Resolve credential env (user cred first, then portal fallback) ─────
   const env = personalEnv ?? await resolveCredentialEnv('claude-code', createdBy, credentialId);
+
+  // ── 2a. Claude plan sign-in: Claude Code, never the Messages API (no tools, one turn, text only) ──
+  // A default (unchosen) plan with images keeps the earlier routing, so image requests are not refused.
+  if (env.CLAUDE_CODE_OAUTH_TOKEN && (credentialId || !images.length)) {
+    if (images.length) throw new Error('A Claude plan sign-in accepts text only here. Remove image attachments or select an API key or Bedrock sign-in.');
+    const { callClaudePlan } = await import('../assistant/provider.ts');
+    const { PORTAL_TURN_LIMIT_MS } = await import('../agent/turn-limit.ts');
+    // Same limit as Claude runs on AgentCore.
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(new Error('The Claude plan call timed out.')), Number(process.env.PORTAL_RUN_TIMEOUT_MS) || PORTAL_TURN_LIMIT_MS);
+    // The portal's default model may be a Bedrock or gateway ID, so only the chosen model is passed; else Claude Code picks.
+    try {
+      return await callClaudePlan(`${systemPrompt}\n\n${userMessage}\n\nReturn only the requested output. Do not call tools or ask questions.`, env.CLAUDE_CODE_OAUTH_TOKEN,
+        modelOverride, signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal, modelOverride ? claudeEffort(modelOverride, effort) : null, 'text-');
+    } finally { clearTimeout(timer); }
+  }
 
   // ── 3. Kiro CLI mode ─────────────────────────────────────────────────────
   // Use kiro-cli when provider mode is kiro AND the user has no personal

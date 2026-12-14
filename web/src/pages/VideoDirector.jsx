@@ -73,6 +73,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [summary,setSummary]=useState([]);
   const [provider,setProvider]=useState('auto');
   const [models,setModels]=useState([]);
+  const [modelError,setModelError]=useState('');
   const [model,setModel]=useState('');
   const [effort,setEffort]=useState('');
   const voice=requestedVoice(prompt);
@@ -103,12 +104,13 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     return ()=>clearInterval(timer);
   },[busy,endpoint]);
   useEffect(()=>{
-    setModel('');setModels([]);
+    setModel('');setModels([]);setModelError('');
     if(!choice?.engine) return;
     let stale=false;
     const q=choice.credentialId&&choice.engine!=='codex'?'?credentialId='+encodeURIComponent(choice.credentialId):'';
     api.get('/api/engines/'+encodeURIComponent(choice.engine)+'/models'+q)
-      .then(r=>{if(!stale)setModels(r.models||[]);}).catch(()=>{});
+      .then(r=>{if(!stale){setModels(r.models||[]);setModelError(r.error||'');}})
+      .catch(e=>{if(!stale)setModelError(e.message||'Could not load the models.');});
     return ()=>{stale=true;};
   },[choice?.value,choice?.engine,choice?.credentialId]);
 
@@ -133,7 +135,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     if(!job.signal.aborted) setFrames(list);
   }
 
-  async function generate(auto=false) {
+  async function generate() {
     const job=controller.current=new AbortController();
     reset();setBusy(true);
     try {
@@ -147,7 +149,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       if(job.signal.aborted) return;
       setPlan(result);setReview(report);
       await preview(result,job);
-      if(auto&&!job.signal.aborted&&!report.issues.length) await encode(result,job);
+      if(!job.signal.aborted&&!report.issues.length) await encode(result,job);
     } catch(e){if(!job.signal.aborted)setError(e.message);}
     finally {setBusy(false);setStep('');}
   }
@@ -215,7 +217,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         {choice?.engine && <label>Director model<select value={model} onChange={e=>{reset();setModel(e.target.value);}}>
           <option value="">Provider default</option>
           {models.map(m=><option key={m.id} value={m.id}>{m.label||m.id}</option>)}
-        </select></label>}
+        </select>{modelError&&<small role="alert">{modelError}</small>}</label>}
         <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{reset();setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
@@ -224,15 +226,13 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         </select></label>
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
-      {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API or Bedrock) or Codex; pick a provider to also choose the model.</small>}
+      {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API, Bedrock or a Claude plan) or Codex; pick a provider to also choose the model.</small>}
       {renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{reset();setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
       </details>
       <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
       {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. Install: <code>{renderer.install}</code></p>}
-      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer} onClick={()=>generate(true)}>Generate video</button>
-      <button type="button" className="btn" disabled={!visiblePrompt||unavailable||!renderer}
-        onClick={()=>generate(false)}>{plan?'Regenerate scenes':'Generate scenes'}</button>
+      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer} onClick={generate}>Generate video</button>
     </fieldset>
     <div className="video-monitor">
       {!plan&&!video&&<div className="video-poster" style={{aspectRatio:portrait?'9/16':'16/9'}}>
@@ -265,7 +265,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         </div>
         {includeFootage&&renderer?.footage&&<details><summary>Realistic footage · optional</summary>
           {!renderer?.footage?<p>Set PORTAL_VIDEO_FAL_KEY and restart the server to enable Wan on fal.ai.</p>:
-            !plan.shots.every(s=>s.footage)?<p>Regenerate scenes to create footage prompts.</p>:<>
+            !plan.shots.every(s=>s.footage)?<p>Choose Generate video again to create footage prompts.</p>:<>
               <p>Review what will go to fal.ai. One 720p source clip per shot, retimed and scaled to your output. The preview and review above cover the local render only.</p>
               {plan.shots.map((s,i)=><label key={i}>Clip {i+1}<textarea rows={4} value={s.footage} maxLength={1200} onChange={e=>{setConfirmed(false);setPlan({...plan,shots:plan.shots.map((v,j)=>i===j?{...v,footage:e.target.value}:v)});}}/></label>)}
               <label className="choice"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Send these prompts and pay for {plan.shots.length} clip(s). Cancelling may still incur charges.</label>

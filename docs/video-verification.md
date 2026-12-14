@@ -1,6 +1,7 @@
 # Video generation evidence
 
-AI director: the director model plans shots (provider, model and effort are chosen per request). The portal server renders them:
+AI director: the director model plans shots (provider, model and effort are chosen per request). A Claude plan sign-in runs through
+Claude Code (one turn, no tools, text only, so preview frames get local checks), never the Messages API. The portal server renders them:
 ModernGL and GLSL on the GPU, numpy for geometry and the synthesized soundtrack, Pillow for captions and previews,
 FFmpeg for the MP4. The Gemini "AI footage" path and the browser Three.js renderer were removed.
 

@@ -49,6 +49,18 @@ test('director checks the rendered sheet, revises the shot and preserves image c
     const local=await direct();
     assert.equal((local.body as any).review.reviewed,false);
     assert.deepEqual(seen.slice(4),[[]]);
+    // A Claude plan runs through Claude Code with text only: no images, local frame checks.
+    const { getDb } = await import('../server/db.ts');
+    const { encrypt } = await import('../server/secrets.ts');
+    const { config } = await import('../server/config.ts');
+    const owner=(getDb().prepare('SELECT id FROM users').get() as {id:string}).id, ts=new Date().toISOString();
+    getDb().prepare(`INSERT INTO engine_credentials (id, user_id, engine, name, mode, secret_enc, extra_config, is_default, last4, created_at, updated_at, updated_by)
+      VALUES ('plan', ?, 'claude-code', 'Plan', 'subscription_token', ?, '{}', 1, 'fake', ?, ?, ?)`).run(owner, encrypt('oauth-fake', config.secretKey), ts, ts, owner);
+    input.shareImages=true;
+    const plan=await fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body:{...input,credentialId:'plan'}});
+    assert.equal(plan.status,200,JSON.stringify(plan.body));
+    assert.equal((plan.body as any).review.reviewed,false);
+    assert.deepEqual(seen.slice(5),[[]]);
     const job={plan:{music:true,shots:[{...shot,footage:'A plane in the sky'}]},seconds:6,portrait:false};
     assert.equal((await fetchJson(baseUrl,url+'/footage',{method:'POST',cookie,body:job})).status,403);
     assert.equal((await fetchJson(baseUrl,url+'/footage',{method:'POST',cookie,body:{...job,confirmClips:2}})).status,403);

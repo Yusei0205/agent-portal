@@ -698,7 +698,7 @@ export const HELP_TOPICS = [
         rows: [
           ['Diagrams', 'Architecture diagrams drawn by an agent from your repositories. View, edit, redraw and download.'],
           ['Documents', 'AI-generated Word documents from your repositories and knowledge.'],
-          ['Video', 'Enter a short idea in **AI director**. Choose **Generate video** for a local MP4 or **Generate scenes** to edit first. Ask for narration in your prompt. Check whether the preview received AI review or local checks only. Your model can write Python animation and camera paths. The portal renders locally with GLSL. No video service is needed. Download before leaving the tab.'],
+          ['Video', 'Enter a short idea in **AI director**. Choose **Generate video** for a local MP4. If the review flags issues, export pauses so you can edit the shots and render. Ask for narration in your prompt. Check whether the preview received AI review or local checks only. Your model can write Python animation and camera paths. The portal renders locally with GLSL. No video service is needed. Download before leaving the tab.'],
           ['Decks', 'AI-generated PowerPoint decks from your project content.'],
           ['Blueprints', 'Explain an existing system or design a change, with a component map, flows, before/after, decisions and tasks.'],
           ['Cost review', 'An agent prices a solution\'s AWS architecture as monthly ranges, lists its assumptions and finds savings and design improvements. Estimates, not a quote. Download as JSON, Markdown or Word.'],
