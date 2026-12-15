@@ -594,14 +594,15 @@ async function isOwner(req: PortalRequest, projectId: string): Promise<boolean> 
 
 // ── OAuth state map ───────────────────────────────────────────────────────────
 
-interface OAuthState { userId: string; projectId: string; returnTo: string; exp: number }
+interface OAuthState { userId: string; projectId: string; returnTo: string; exp: number; nonce?: string }
 
 // The OAuth `state` is a signed value (not an in-memory map) so the callback can be handled by any Lambda instance.
 function stateKey(): Buffer {
   return crypto.createHmac('sha256', config.secretKey).update('jira-oauth-state-v1').digest();
 }
 function makeState(payload: OAuthState): string {
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  // The nonce makes two states from the same millisecond differ: otherwise using one marked the other as used ("expired").
+  const body = Buffer.from(JSON.stringify({ ...payload, nonce: crypto.randomBytes(8).toString('hex') })).toString('base64url');
   const sig = crypto.createHmac('sha256', stateKey()).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
