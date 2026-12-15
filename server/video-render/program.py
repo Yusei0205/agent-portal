@@ -14,8 +14,8 @@ import types
 
 import numpy as np
 
-MAX_SOURCE = 16000
-MAX_VERTICES = 400_000
+MAX_SOURCE = 40000
+MAX_VERTICES = 1_000_000
 MAX_ARRAY = 2_000_000
 
 ALLOWED_NODES = (
@@ -40,7 +40,7 @@ class ProgramError(Exception):
     pass
 
 
-def check(source):
+def check(source, entry="scene"):
     """Raise ProgramError with a reason the model can act on, or return the parsed tree."""
     if not isinstance(source, str) or not source.strip():
         raise ProgramError("The program is empty.")
@@ -62,7 +62,9 @@ def check(source):
             names.add(node.id)
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) > 80:
             raise ProgramError("Strings may be at most 80 characters.")
-    if not any(isinstance(n, ast.FunctionDef) and n.name == "scene" for n in tree.body):
+    if not any(isinstance(n, ast.FunctionDef) and n.name == entry for n in tree.body):
+        if entry != "scene":
+            raise ProgramError(f"Define `def {entry}(c, t):` that draws with c.")
         raise ProgramError("Define `def scene(g, t):` that returns a list of g.part(...) results.")
     return tree
 
@@ -162,6 +164,37 @@ class Geometry:
                              a[1:,:-1], a[:-1,1:], a[1:,1:]], axis=2)
         return self._b._mesh(triangles(p), triangles(n))
 
+    def tube(self, points, radii, seg=16):
+        """One continuous smooth tube along a path (a tail, a limb, a rope): points [[x,y,z],...] and a radius per point (or one number)."""
+        p = np.asarray(points, dtype="f4")
+        if p.ndim != 2 or p.shape[1] != 3 or not 2 <= len(p) <= 128 or not np.isfinite(p).all() or np.max(np.abs(p)) > 100:
+            raise ProgramError("tube needs 2-128 finite [x,y,z] points within ±100")
+        r = np.broadcast_to(np.asarray(radii, dtype="f4"), (len(p),)).copy()
+        if not np.isfinite(r).all() or r.min() < 0 or r.max() > 50:
+            raise ProgramError("tube radii must be 0 to 50")
+        seg = int(min(max(seg, 3), 48))
+        tan = np.gradient(p, axis=0)
+        tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-9)
+        ref = np.where(np.abs(tan[:, 1:2]) < .9, np.array([[0, 1, 0]], dtype="f4"), np.array([[1, 0, 0]], dtype="f4"))
+        side = np.cross(tan, ref); side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-9)
+        up = np.cross(side, tan)
+        a = np.linspace(0, 2*np.pi, seg, endpoint=False)
+        ring = (np.cos(a)[None, :, None]*side[:, None, :] + np.sin(a)[None, :, None]*up[:, None, :])
+        grid = p[:, None, :] + ring*np.maximum(r, 1e-4)[:, None, None]
+        return self.sheet(grid, wrap=True)
+
+    def mesh(self, vertices, triangles):
+        """Any shape: vertices [[x,y,z],...] and triangles [[i,j,k],...] indexing them (flat shaded). At most 60000 triangles."""
+        v = np.asarray(vertices, dtype="f4"); f = np.asarray(triangles, dtype="i4")
+        if v.ndim != 2 or v.shape[1] != 3 or f.ndim != 2 or f.shape[1] != 3 or not 1 <= len(f) <= 60000 or not np.isfinite(v).all() or np.max(np.abs(v)) > 100:
+            raise ProgramError("mesh needs [x,y,z] vertices within ±100 and up to 60000 [i,j,k] triangles")
+        if f.min() < 0 or f.max() >= len(v):
+            raise ProgramError("mesh triangle index out of range")
+        tri = v[f]
+        n = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        return self._b._mesh(tri, np.repeat(n[:, None, :], 3, axis=1))
+
     def box(self):
         return self._b.box()
 
@@ -213,8 +246,8 @@ def load(source, builders):
 
     def run(t):
         out = glob["scene"](g, float(t))
-        if not isinstance(out, (list, tuple)) or not out or len(out) > 64:
-            raise ProgramError("scene(g, t) must return a list of 1 to 64 g.part(...) results.")
+        if not isinstance(out, (list, tuple)) or not out or len(out) > 200:
+            raise ProgramError("scene(g, t) must return a list of 1 to 200 g.part(...) results.")
         total = 0
         for p in out:
             if not isinstance(p, dict) or "mesh" not in p:
@@ -226,3 +259,13 @@ def load(source, builders):
             raise ProgramError(f"The scene has too many vertices ({total} of {MAX_VERTICES}). Reduce grid density, sphere seg or repeated parts.")
         return out
     return run
+
+
+def load_canvas(source):
+    """Compile a checked canvas program; returns run(canvas, t) that draws one frame."""
+    tree = check(source, "frame")
+    glob = {"__builtins__": dict(SAFE_BUILTINS), "np": _numpy(), "math": types.SimpleNamespace(
+        pi=math.pi, sin=math.sin, cos=math.cos, tan=math.tan, sqrt=math.sqrt, exp=math.exp, log=math.log, atan2=math.atan2,
+        floor=math.floor, ceil=math.ceil, radians=math.radians, tanh=math.tanh, fabs=math.fabs)}
+    exec(compile(tree, "<canvas>", "exec"), glob)
+    return lambda c, t: glob["frame"](c, float(t))

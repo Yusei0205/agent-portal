@@ -85,7 +85,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     assert.equal(planned.references.length,1);
     assert.equal(planned.references[0].mime_type,'image/png');
     assert.deepEqual({...planned},{references:planned.references,shareImages:false,revisions:2,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
-      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',voice:null});
+      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',freeform:false,timeoutMinutes:15,voice:null});
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
     await page.getByText(/The model replied \(812 characters\)/).waitFor();
@@ -93,6 +93,9 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByRole('link',{name:'Download MP4'}).waitFor();
     assert.equal(renders.length,1,'a review with no issues exports automatically');
     assert.equal(renders[0].plan.shots[0].caption,'Hello');
+    await page.getByLabel('Describe your video').fill('A quiet morning, edited');
+    assert.equal(await page.getByRole('link',{name:'Download MP4'}).count(),1,'typing a new description keeps the finished video until Generate video is clicked');
+    assert.equal(await page.getByLabel('Shot 1').inputValue(),'Hello');
     await page.getByLabel('Shot 1').fill('Good morning');
     await page.getByRole('button',{name:'Render video'}).click();
     await page.getByRole('link',{name:'Download MP4'}).waitFor();
@@ -177,6 +180,26 @@ test('unresolved review holds export, excludes narration and requires fresh cons
     await page.getByRole('link',{name:'Download MP4'}).waitFor();
     assert.equal(paid.confirmClips,1);
     assert.equal(paid.plan.shots[0].footage,'A whale dives into the ocean');
+  });
+});
+
+test('the video library lists saved videos and deletes one after a second click', async () => {
+  await withStudio(async page=>{
+    let videos=[{id:'11111111-1111-1111-1111-111111111111',projectId:'test',title:'Blue whale',seconds:10,bytes:2097152,createdAt:'2026-12-15T01:00:00.000Z'}];
+    const deleted:string[]=[];
+    await page.route('http://localhost/api/projects/test/video/library',route=>route.fulfill({json:{videos,bytes:videos.reduce((n,v)=>n+v.bytes,0)}}));
+    await page.route('http://localhost/api/projects/test/video/library/*',route=>{
+      if(route.request().method()==='DELETE'){deleted.push(route.request().url());videos=[];return route.fulfill({json:{ok:true}});}
+      return route.fulfill({status:200,contentType:'video/mp4',body:''});
+    });
+    await page.reload();
+    await page.getByText('Blue whale').waitFor();
+    await page.getByText(/1 saved on this server, 2.0 MB/).waitFor();
+    await page.getByRole('button',{name:'Delete Blue whale'}).click();
+    assert.equal(deleted.length,0,'one click only asks to confirm');
+    await page.getByRole('button',{name:'Confirm delete Blue whale'}).click();
+    await page.getByText('Blue whale').waitFor({state:'detached'});
+    assert.deepEqual(deleted,['http://localhost/api/projects/test/video/library/11111111-1111-1111-1111-111111111111']);
   });
 });
 

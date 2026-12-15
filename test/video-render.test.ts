@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import { reviewFrames, checkPrograms, previewShots, renderVideo, rendererStatus } from '../server/video-render.ts';
 
 // The real renderer: ModernGL on the machine's OpenGL driver, numpy audio, Pillow, FFmpeg. Runs where those are installed
@@ -128,6 +130,44 @@ test('a scene program that could do harm or does not run is refused with a reaso
   assert.match((await check('def scene(g, t):\n    return [g.part(g.sphere(), color="red")]'))!, /six-digit hex/);
   assert.match((await check('def scene(g, t):\n    return [g.part(g.sphere(), color="#112233", size=[1/0, 1, 1])]'))!, /ZeroDivisionError/);
   assert.match((await check('def helper(g):\n    return []'))!, /Define `def scene\(g, t\):`/);
+});
+
+test('a program can sweep a continuous tube and build a raw triangle mesh, and bad input is refused', { skip: skipUnlessReady }, async () => {
+  const check = (source: string) => checkPrograms([{ program: source }]);
+  const ok = 'def scene(g, t):\n    tail = [[i*.1, .1*math.sin(t*6+i), 0] for i in range(12)]\n    return [g.part(g.tube(tail, .05)), g.part(g.mesh([[0,0,0],[1,0,0],[0,1,0]], [[0,1,2]]))]';
+  assert.equal(await check(ok), null);
+  assert.match((await check('def scene(g, t):\n    return [g.part(g.tube([[0,0,0]], .1))]'))!, /tube needs/);
+  assert.match((await check('def scene(g, t):\n    return [g.part(g.mesh([[0,0,0],[1,0,0],[0,1,0]], [[0,1,5]]))]'))!, /out of range/);
+});
+
+test('a 2D canvas program draws pixel art and flat art, and bad programs are refused with a reason', { skip: skipUnlessReady }, async () => {
+  const draw = 'def frame(c, t):\n    c.sky("#112244", "#336699")\n    c.sprite(["BB","BB"], {"B":"#ffffff"}, 10 + t * 50, 20, 4)\n    c.line([[0,0],[c.w,c.h]], "#ff0000", 3)';
+  const base = { caption: '', sky: '#000000', horizon: '#000000', camera: 'still' as const, image: 0, objects: [] };
+  assert.equal(await checkPrograms([{ canvas: draw, look: 'pixel' }, { canvas: draw, look: 'flat' }]), null);
+  assert.match((await checkPrograms([{ canvas: 'import os\ndef frame(c, t):\n    pass' }]))!, /'Import' is not allowed/);
+  assert.match((await checkPrograms([{ canvas: 'def scene(c, t):\n    pass' }]))!, /Define `def frame\(c, t\)/);
+  assert.match((await checkPrograms([{ canvas: 'def frame(c, t):\n    c.rect(0, 0, 1, 1, "red")' }]))!, /six-digit hex/);
+  const shots = [{ ...base, canvas: draw, look: 'pixel' }, { ...base, canvas: draw, look: 'flat' }];
+  const frames = await previewShots({ ...job(false), plan: { music: false, shots } } as never);
+  assert.equal(frames.length, 2);
+  const png = (i: number) => Buffer.from(frames[i].data, 'base64');
+  assert.ok(png(0).length > 100 && png(1).length > 100);
+});
+
+test('a free-form script renders to MP4, is checked first, leaves nothing behind and cannot import, read files or return a wrong frame', { skip: skipUnlessReady }, async () => {
+  const ok = 'import numpy as np\ndef setup(w, h):\n    global y\n    y = np.mgrid[0:h, 0:w][0]\ndef frame(t, w, h):\n    a = np.zeros((h, w, 3), np.uint8)\n    a[..., 1] = (y * 255 // h).astype(np.uint8)\n    return a\ndef audio(seconds, rate):\n    return 0.1 * np.sin(np.arange(int(seconds * rate)) * 0.05)';
+  const check = (script: string) => checkPrograms([{ script }]);
+  assert.equal(await check(ok), null);
+  assert.match((await check('import os\ndef frame(t, w, h):\n    pass'))!, /import os is not allowed/);
+  assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    return ().__class__'))!, /not allowed/);
+  assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    np.load("x.npy")\n    return np.zeros((h, w, 3), np.uint8)'))!, /may not read or write files/);
+  assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    return np.zeros((5, 5, 3), np.uint8)'))!, /must return an array of shape/);
+  assert.match((await check('def other():\n    pass'))!, /Define `def frame/);
+  const before = (await fs.readdir(os.tmpdir())).filter(n => n.startsWith('portal-video-')).length;
+  const shots = [{ caption: '', sky: '#000000', horizon: '#000000', camera: 'still' as const, image: 0, objects: [], script: ok }];
+  const mp4 = await renderVideo({ plan: { music: false, shots }, portrait: false, seconds: 1, images: [] } as never, undefined, undefined, 180);
+  assert.equal(mp4.toString('ascii', 4, 8), 'ftyp');
+  assert.equal((await fs.readdir(os.tmpdir())).filter(n => n.startsWith('portal-video-')).length, before, 'the script and its files are deleted');
 });
 
 function duration(mp4: Buffer) {

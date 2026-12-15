@@ -545,28 +545,29 @@ void main(){
 """
 
 POST_FS = """#version 330
-uniform float u_focus; uniform sampler2D u_tex; uniform vec2 u_res; uniform float u_time; uniform float u_fade;
+uniform float u_focus; uniform sampler2D u_tex; uniform vec2 u_res; uniform float u_time; uniform float u_fade; uniform float u_pixel;
 in vec2 v_uv; out vec4 frag;
 """ + NOISE + """
 vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
 void main(){
-  vec2 px=1./u_res; vec3 c=texture(u_tex,v_uv).rgb;
+  vec2 uv=v_uv; if(u_pixel>0.){ vec2 cells=u_res/u_pixel; uv=(floor(v_uv*cells)+.5)/cells; }
+  vec2 px=1./u_res; vec3 c=texture(u_tex,uv).rgb;
   if(u_focus>0.){
-    float radius=smoothstep(.65,4.,abs(texture(u_tex,v_uv).a*40.-u_focus))*u_res.y*.006;
+    float radius=smoothstep(.65,4.,abs(texture(u_tex,uv).a*40.-u_focus))*u_res.y*.006;
     if(radius>.25){
       vec3 sum=c;
       for(int k=1;k<=16;k++){
         float a=float(k)*2.39996;
-        sum+=texture(u_tex,v_uv+px*radius*sqrt(float(k)/16.)*vec2(cos(a),sin(a))).rgb;
+        sum+=texture(u_tex,uv+px*radius*sqrt(float(k)/16.)*vec2(cos(a),sin(a))).rgb;
       }
       c=sum/17.;
     }
   }
   vec3 b=vec3(0.); float wsum=0.; // cheap bloom from the bright parts
-  for(int i=-3;i<=3;i++) for(int j=-3;j<=3;j++){ vec3 s=texture(u_tex,v_uv+vec2(i,j)*px*5.).rgb; float w=exp(-float(i*i+j*j)*.12); b+=max(s-1.,0.)*w; wsum+=w; }
+  for(int i=-3;i<=3;i++) for(int j=-3;j<=3;j++){ vec3 s=texture(u_tex,uv+vec2(i,j)*px*5.).rgb; float w=exp(-float(i*i+j*j)*.12); b+=max(s-1.,0.)*w; wsum+=w; }
   c+=b/wsum*.9;
   c=aces(c*1.05); vec2 q=v_uv-.5; c*=1.-dot(q,q)*.55;
-  c=pow(c,vec3(1./2.2)); c+=(hash31(vec3(gl_FragCoord.xy,u_time*60.))-.5)*.035;
+  c=pow(c,vec3(1./2.2)); if(u_pixel>0.){ c=floor(c*24.+.5)/24.; } else { c+=(hash31(vec3(gl_FragCoord.xy,u_time*60.))-.5)*.035; }
   frag=vec4(c*u_fade,1.); }
 """
 
@@ -756,8 +757,27 @@ class Scene:
         put(mp, "u_kind", kind)
         vao.render(self.mgl.TRIANGLES)
 
+    def canvas_frame(self, shot, t, fade, mask=None):
+        """A 2D shot: pixel art (hard pixels, nearest-neighbour upscale) or flat vector art, drawn by the shot's canvas program."""
+        import canvas2d
+        pixel = shot.get("look") == "pixel"
+        lh = max(60, round(1080 / (shot.get("pixel") or 6))) if pixel else 540
+        lw = max(1, round(lh * self.w / self.h))
+        if shot["canvas"] not in self.programs:
+            self.programs[shot["canvas"]] = scene_program.load_canvas(shot["canvas"])
+        c = canvas2d.Canvas(lw, lh, pixel)
+        self.programs[shot["canvas"]](c, t)
+        frame = np.array(c.image((self.w, self.h)), dtype=np.uint8)
+        if fade < 1:
+            frame = (frame * fade).astype(np.uint8)
+        if mask is not None:
+            mask[:] = True
+        return frame
+
     def frame(self, shot, t, clock, fade, seconds, mask=None, jitter=(0., 0.)):
         """Render one frame at shot-progress t (0..1). clock is seconds since the video start."""
+        if shot.get("canvas"):
+            return self.canvas_frame(shot, t, fade, mask)
         ctx = self.ctx
         aspect = self.w / self.h
         sky, horizon = linear(shot["sky"]), linear(shot["horizon"])
@@ -855,6 +875,7 @@ class Scene:
         ctx.disable(self.mgl.DEPTH_TEST)
         self.hdr_tex.use(0)
         pp = self.post_prog
+        put(pp, "u_pixel", float(shot.get("pixel") or 6) if shot.get("look") == "pixel" else 0.)
         put(pp, "u_focus", float(np.linalg.norm(eye - [0, 0, shot["focus"]])) if "focus" in shot else 0.)
         pp["u_tex"].value, pp["u_res"].value, pp["u_time"].value, pp["u_fade"].value = 0, (self.w, self.h), clock, fade
         self.post_vao.render(self.mgl.TRIANGLE_STRIP)
@@ -1232,7 +1253,7 @@ def render_video(job):
                     frame[:] = frame * fade
             else:
                 shot = job["shots"][i]
-                if shot.get("smoothMotion", height >= 720):
+                if shot.get("smoothMotion", height >= 720 and not shot.get("canvas")):
                     # Sample a triangle within each pixel and a half-frame shutter.
                     acc = np.zeros((height,width,3), dtype=np.uint16)
                     for offset, dx, dy in ((-.25,-.33,.19), (0.,0.,-.38), (.25,.33,.19)):
@@ -1265,6 +1286,18 @@ def validate(job):
     """Check every shot's program and run it at review instants and boundaries, so the director can fix mistakes before any rendering."""
     for n, shot in enumerate(job["shots"], 1):
         source = shot.get("program")
+        if not source and shot.get("canvas"):
+            try:
+                import canvas2d
+                run2d = scene_program.load_canvas(shot["canvas"])
+                for t in (0., *REVIEW_TIMES, .5, 1.):
+                    run2d(canvas2d.Canvas(320, 180, shot.get("look") == "pixel"), t)
+            except scene_program.ProgramError as error:
+                print(json.dumps({"ok": False, "error": f"Shot {n}: {error}"}), flush=True)
+                return
+            except Exception as error:
+                print(json.dumps({"ok": False, "error": f"Shot {n}: {type(error).__name__}: {str(error)[:200]}"}), flush=True)
+                return
         if not source:
             continue
         try:
@@ -1315,6 +1348,9 @@ def main():
         return check()
     with open(sys.argv[2], encoding="utf8") as handle:
         job = json.load(handle)
+    if job.get("shots") and job["shots"][0].get("script"):
+        import freeform
+        return freeform.run(sys.argv[1], job, sys.argv[2])
     {"review": review_frames, "preview": render_preview, "render": render_video, "validate": validate}[sys.argv[1]](job)
 
 

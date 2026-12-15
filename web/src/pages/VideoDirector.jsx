@@ -10,7 +10,7 @@ const examples=[
 const EFFORTS=[['','Model default'],['low','Low'],['medium','Medium'],['high','High'],['xhigh','Extra high'],['max','Max']];
 const ENGINE_LABEL={'claude-code':'Claude','kiro':'Kiro','cursor':'Cursor',codex:'Codex'};
 // Effort reaches the model for Codex and for Claude on the Anthropic API or Amazon Bedrock. Kiro and Cursor have no setting for it.
-const NO_EFFORT=new Set(['kiro','cursor']);
+const NO_EFFORT=new Set(['cursor']);
 
 async function readMaterial(file) {
   if(file.name.length>160) throw new Error('Use a shorter filename.');
@@ -86,6 +86,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [modelError,setModelError]=useState('');
   const [model,setModel]=useState('');
   const [effort,setEffort]=useState('');
+  const [freeform,setFreeform]=useState(false);
+  const [timeoutMin,setTimeoutMin]=useState(15);
   const voice=requestedVoice(prompt);
   const [resolution,setResolution]=useState(1080);
   const [revisionText,setRevisionText]=useState('2');
@@ -99,6 +101,16 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const choices=useMemo(()=>providerChoices(summary),[summary]);
   const choice=choices.find(c=>c.value===provider)||choices[0];
   const [log,setLog]=useState([]);
+  const [library,setLibrary]=useState({videos:[],bytes:0});
+  const [playing,setPlaying]=useState('');
+  const [deleting,setDeleting]=useState('');
+  const loadLibrary=()=>api.get(endpoint+'/library').then(r=>setLibrary(Array.isArray(r?.videos)?r:{videos:[],bytes:0})).catch(()=>{});
+  useEffect(()=>{loadLibrary();},[endpoint]);
+  async function removeVideo(id){
+    if(deleting!==id){setDeleting(id);return;}
+    try{await api.delete(endpoint+'/library/'+id);if(playing===id)setPlaying('');}catch(e){setError(e.message);}
+    setDeleting('');loadLibrary();
+  }
 
   function reset(){setAdjustment('');setConfirmed(false);setReview(null);setVideo(null);setPlan(null);setFrames([]);setError('');}
   useEffect(()=>{reset();},[portrait]);
@@ -135,11 +147,11 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       const next=[...files,...await Promise.all(batch.map(readMaterial))];
       if(notesFor(next).length>12000 || next.reduce((sum,f)=>sum+(f.url?.split(',')[1].length||0),0)>4194304)
         throw new Error('Use up to 3 MB of images combined and 12,000 characters of notes including filenames.');
-      reset();setShareImages(false);setFiles(next);
+      setShareImages(false);setFiles(next);
     } catch(e){setError(e.message);} finally {setReading(false);}
   }
 
-  const renderBody=(current)=>({plan:current,portrait,seconds,resolution,voice:voice||null,images:images.map(f=>({mime_type:f.type,data:f.url.split(',')[1]}))});
+  const renderBody=(current)=>({title:prompt.trim().slice(0,200)||undefined,plan:current,portrait,seconds,resolution,voice:voice||null,images:images.map(f=>({mime_type:f.type,data:f.url.split(',')[1]}))});
 
   async function preview(current,job){
     setStep('Rendering preview frames on the GPU…');
@@ -159,7 +171,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         ...(refine?{refine:{plan,request:adjustment.trim()}}:{}),
         revisions,shareImages,references:renderBody(null).images,
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
-        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,
+        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform,timeoutMinutes:timeoutMin,
       },job.signal);
       if(job.signal.aborted) return;
       setAdjustment('');setVideo(null);setFrames([]);setPlan(result);setReview(report);
@@ -184,7 +196,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     const {data}=await api.post(endpoint+(paid?'/footage':'/render'),body,job.signal);
     if(job.signal.aborted)return;
     const blob=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:'video/mp4'});
-    setVideo({url:URL.createObjectURL(blob),paid});
+    setVideo({url:URL.createObjectURL(blob),paid});loadLibrary();
   }
 
   async function render(paid=false) {
@@ -204,45 +216,49 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     <fieldset disabled={busy||reading}>
       <label>Describe your video<textarea rows={5} maxLength={4000} value={prompt}
         placeholder="Try a short idea like a rocket passing Earth. Add details if you like…"
-        onChange={e=>{reset();setPrompt(e.target.value);}}/></label>
+        onChange={e=>{setPrompt(e.target.value);}}/></label>
       <div className="video-controls">{examples.map(([label,text])=>
-        <button type="button" key={label} className="btn btn-sm" onClick={()=>{reset();setPrompt(text);}}>{label}</button>)}</div>
+        <button type="button" key={label} className="btn btn-sm" onClick={()=>{setPrompt(text);}}>{label}</button>)}</div>
       <label className="btn video-file">Add supporting materials<input type="file" multiple accept="image/jpeg,image/png,image/webp,.txt,.md,.csv" onChange={e=>addFiles(e.target)}/></label>
       <small>Up to 6 files · JPG, PNG, WebP (3 MB total) · TXT, Markdown, CSV (12,000 characters)</small>
       {reading && <small role="status">Reading files…</small>}
       {files.map((f,i)=><div key={i} className="video-controls video-reference">
         {f.url ? <img src={f.url} alt="" width="54" height="40"/> : <small>Text</small>}
         <span>{f.url?'Image '+(images.indexOf(f)+1)+' · ':''}{f.name}</span>
-        <button type="button" className="btn btn-sm" aria-label={'Remove '+f.name} onClick={()=>{reset();setShareImages(false);setFiles(files.filter(item=>item!==f));}}>Remove</button>
+        <button type="button" className="btn btn-sm" aria-label={'Remove '+f.name} onClick={()=>{setShareImages(false);setFiles(files.filter(item=>item!==f));}}>Remove</button>
       </div>)}
       <div className="video-controls">
         <label className="video-duration">Duration: {durationLabel(seconds)}
           <input type="range" min={MIN_SECONDS} max={MAX_SECONDS} step={5} value={seconds} aria-valuetext={durationLabel(seconds)}
-            onChange={e=>{reset();setSeconds(Number(e.target.value));}}/>
+            onChange={e=>{setSeconds(Number(e.target.value));}}/>
         </label>
         <label>Quality<select value={resolution} onChange={e=>{setVideo(null);setResolution(Number(e.target.value));}}>
           <option value={720}>720p</option><option value={1080}>1080p Full HD</option><option value={2160}>4K UHD</option>
         </select></label>
       </div>
-      {images.length>0&&<label className="choice"><input type="checkbox" checked={shareImages} onChange={e=>{reset();setShareImages(e.target.checked);}}/>Share images and preview frames with the selected model for visual analysis</label>}
+      {images.length>0&&<label className="choice"><input type="checkbox" checked={shareImages} onChange={e=>{setShareImages(e.target.checked);}}/>Share images and preview frames with the selected model for visual analysis</label>}
       <details><summary>Advanced settings</summary>
       <div className="video-controls">
-        <label>Director provider<select value={choice?.value||'auto'} onChange={e=>{reset();setProvider(e.target.value);}}>
+        <label>Director provider<select value={choice?.value||'auto'} onChange={e=>{setProvider(e.target.value);}}>
           {choices.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
         </select></label>
-        {choice?.engine && <label>Director model<select value={model} onChange={e=>{reset();setModel(e.target.value);}}>
+        {choice?.engine && <label>Director model<select value={model} onChange={e=>{setModel(e.target.value);}}>
           <option value="">Provider default</option>
           {models.map(m=><option key={m.id} value={m.id}>{m.label||m.id}</option>)}
         </select>{modelError&&<small role="alert">{modelError}</small>}</label>}
-        <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{reset();setEffort(e.target.value);}}>
+        <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
+        </select></label>
+        <label className="choice"><input type="checkbox" checked={freeform} onChange={e=>setFreeform(e.target.checked)}/>Free-form script mode (experimental): the AI writes and runs its own Python render script. It runs on this server with basic limits, and the script is deleted when the video is done.</label>
+        <label>Director time limit<select value={timeoutMin} onChange={e=>setTimeoutMin(Number(e.target.value))}>
+          {[5,10,15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} minutes</option>)}
         </select></label>
         <label>Automatic revisions (0-{MAX_REVISIONS})<input type="number" min={0} max={MAX_REVISIONS} step={1} inputMode="numeric" value={revisionText}
           onChange={e=>setRevisionText(e.target.value)} onBlur={()=>setRevisionText(String(revisions))}/></label>
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
       {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API, Bedrock or a Claude plan) or Codex; pick a provider to also choose the model.</small>}
-      {renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{reset();setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
+      {renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
       </details>
       <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
@@ -273,7 +289,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         {plan.shots.map((shot,i)=><div className="video-controls" key={i}>
           <label>Shot {i+1}<input value={shot.caption} maxLength={100} placeholder="Optional caption" onChange={e=>editShot(i,{caption:e.target.value})}/></label>
           {voice&&<label>Narration {i+1}<textarea rows={2} maxLength={600} value={shot.narration||''} placeholder="What the voice says in this shot" onChange={e=>editShot(i,{narration:e.target.value})}/></label>}
-          {shot.program&&<details><summary>Scene code {i+1}</summary><pre className="video-code">{shot.program}</pre></details>}
+          {(shot.program||shot.canvas||shot.script)&&<details><summary>{shot.script?'Render script':'Scene code '+(i+1)}</summary><pre className="video-code">{shot.script||shot.canvas||shot.program}</pre></details>}
           {images.length>0&&<label>Background<select value={shot.image} onChange={e=>editShot(i,{image:Number(e.target.value)})}>
             <option value={0}>Gradient</option>{images.map((f,j)=><option key={j} value={j+1}>{f.name}</option>)}</select></label>}
         </div>)}
@@ -293,6 +309,14 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         </details>}
       </>}
       {error&&<p className="error-note" role="alert">{error}</p>}
+      {library.videos.length>0&&<section className="video-library" aria-label="Your videos"><strong>Your videos</strong> <small>{library.videos.length} saved on this server, {(library.bytes/1048576).toFixed(1)} MB. Delete the ones you no longer need.</small>
+        <ul>{library.videos.map(v=><li key={v.id}>
+          <span>{v.title}</span> <small>{v.seconds}s · {(v.bytes/1048576).toFixed(1)} MB · {new Date(v.createdAt).toLocaleString()}</small>
+          <button type="button" className="btn btn-sm" onClick={()=>setPlaying(playing===v.id?'':v.id)}>{playing===v.id?'Hide':'Play'}</button>
+          <a className="btn btn-sm" download="kyuubit.mp4" href={endpoint+'/library/'+v.id}>Download</a>
+          <button type="button" className="btn btn-sm" aria-label={(deleting===v.id?'Confirm delete ':'Delete ')+v.title} onClick={()=>removeVideo(v.id)}>{deleting===v.id?'Confirm delete':'Delete'}</button>
+          {playing===v.id&&<video src={endpoint+'/library/'+v.id} controls playsInline aria-label={'Saved video: '+v.title}/>}
+        </li>)}</ul></section>}
       {log.length>0&&<details className="video-log" open><summary>Behind the scenes</summary>
         <ol aria-label="Progress log">{log.map((l,i)=><li key={i}><time>{new Date(l.at).toLocaleTimeString()}</time> {l.text}</li>)}</ol></details>}
     </div>

@@ -33,3 +33,7 @@
 .video-log ol { margin:8px 0 0; padding-left:0; list-style:none; display:grid; gap:4px; max-height:220px; overflow:auto; }
 .video-log time { opacity:.6; margin-right:6px; font-variant-numeric:tabular-nums; }
 .video-code{max-height:260px;overflow:auto;font-size:12px;padding:8px;border-radius:6px;background:rgba(0,0,0,.35);white-space:pre}
+.video-library { width:100%; font-size:13px; border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+.video-library ul { margin:8px 0 0; padding:0; list-style:none; display:grid; gap:8px; }
+.video-library li { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.video-library li video { flex-basis:100%; max-width:100%; }
