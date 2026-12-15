@@ -38,7 +38,8 @@
  *   TEST_FILE_TIMEOUT_MS  Per-file hard kill timeout in ms (default 180 000 = 3 min).
  *                         Override to tune for slower machines or speed up simulations:
  *                           TEST_FILE_TIMEOUT_MS=5000 npm run test:affected
- *   TEST_CONCURRENCY      Concurrent isolated backend files (default 1, CI uses 4).
+ *   TEST_CONCURRENCY      Concurrent isolated backend files (default 4, as CI, or fewer on a smaller machine;
+ *                         TEST_CONCURRENCY=1 runs them one by one).
  *
  * npm hook: npm run test:affected [-- <options>]
  */
@@ -69,7 +70,8 @@ const RECORD_PATH = process.env.TEST_RECORD_FILE
 // TEST_FILE_TIMEOUT_MS: per-file hard kill timeout.  Default 180 s (3 min).
 // Healthy test files run in 5–17 s; hanging files are killed after this limit.
 const FILE_TIMEOUT_MS = parseInt(process.env.TEST_FILE_TIMEOUT_MS ?? '', 10) || 180_000;
-const TEST_CONCURRENCY = Number(process.env.TEST_CONCURRENCY ?? 1);
+// One at a time took 18-20 minutes for 413 files on a 10-core Mac; CI has run 4 workers since #50.
+const TEST_CONCURRENCY = Number(process.env.TEST_CONCURRENCY ?? Math.min(4, os.availableParallelism()));
 
 // ── Args ─────────────────────────────────────────────────────────────────────
 
