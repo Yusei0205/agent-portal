@@ -9,6 +9,7 @@
  *   drawio   — Icon diagrams (draw.io MCP + viewer files)
  *   docs     — Document libraries (pdfjs-dist, docx, exceljs, pptxgenjs)
  *   headroom — Headroom proxy for Anthropic API
+ *   video    — Python packages for the AI video director renderer (numpy, Pillow, ModernGL, FFmpeg, Piper)
  */
 
 import { spawn } from 'node:child_process';
@@ -18,6 +19,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveKiroCmd } from './kiro-cmd.ts';
+import { rendererStatus, videoPython, VIDEO_REQUIREMENTS } from './video-render.ts';
+import type { RendererStatus } from './video-render.ts';
 import { usesDynamoDb } from './repositories/backend.ts';
 import { router, sendJson, requireAuth } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
@@ -91,6 +94,16 @@ let _spawnImpl: SpawnFn = spawn as SpawnFn;
  */
 export function _setSpawnForTest(fn: SpawnFn | null): void {
   _spawnImpl = fn ?? (spawn as SpawnFn);
+}
+
+// ── Video renderer status (replaceable in tests) ────────────────────────────
+
+type VideoStatusFn = (force: boolean) => Promise<RendererStatus>;
+let _videoStatusImpl: VideoStatusFn = rendererStatus;
+
+/** Replace the video renderer check (it starts Python and an OpenGL context). For use in tests only. */
+export function _setVideoStatusForTest(fn: VideoStatusFn | null): void {
+  _videoStatusImpl = fn ?? rendererStatus;
 }
 
 // ── Fetch indirection (replaceable in tests) ─────────────────────────────────
@@ -293,6 +306,7 @@ export async function getToolPacks(): Promise<ToolPack[]> {
       detectHeadroom(),
     ]);
 
+  const video = await _videoStatusImpl(false).catch((e: Error): RendererStatus => ({ ok: false, error: e.message, install: '' }));
   const docsStatus = detectDocs();
   const drawioStatus = detectDrawio();
 
@@ -347,6 +361,14 @@ export async function getToolPacks(): Promise<ToolPack[]> {
       detail: 'Run: npm install pdfjs-dist docx exceljs pptxgenjs',
     },
     {
+      id: 'video',
+      name: 'Video renderer',
+      description: 'AI director videos: numpy, Pillow, ModernGL, FFmpeg and the Piper voice, for scene, canvas and free-form shots',
+      status: jobStatus('video') ?? (video.ok && video.freeform !== false ? 'available' : 'not-available'),
+      installable: true,
+      detail: videoDetail(video),
+    },
+    {
       id: 'headroom',
       name: 'Headroom proxy',
       description: 'Anthropic API proxy for rate-limit management',
@@ -368,6 +390,10 @@ export async function getToolPacks(): Promise<ToolPack[]> {
         // The portal image carries the pack (installed when the image is built), so there is nothing to install here.
         p.installable = false;
         p.detail = p.status === 'available' ? 'Included in the portal image' : 'Expected in the portal image but not found';
+      } else if (p.id === 'video') {
+        // The cloud portal runs on Lambda (Dockerfile.lambda), which has no video renderer; pip there would not survive a cold start.
+        p.installable = false;
+        if (p.status !== 'available') p.detail = 'Not part of the cloud version. Use a self-hosted portal (Docker or npm) for AI director videos.';
       } else if (p.id === 'browser') {
         const on = process.env.PORTAL_AGENTCORE_BROWSER === '1';
         p.name = 'Cloud browser (AgentCore)';
@@ -382,9 +408,18 @@ export async function getToolPacks(): Promise<ToolPack[]> {
   return packs;
 }
 
+/** What the Video renderer pack shows: the GPU when ready, otherwise what is missing and whether Install can fix it. */
+function videoDetail(v: RendererStatus): string {
+  if (v.ok && v.freeform !== false) return `Ready${v.gpu ? ` on ${v.gpu}` : ''}. Python: ${videoPython()}`;
+  if (v.ok) return `Scenes render, but free-form scripts cannot load their packages in the sandbox (${v.freeformError ?? 'unknown'}). Install adds them where the sandbox can see them.`;
+  if (v.missing?.length) return `Missing: ${v.missing.join(', ')}. Install runs pip for ${videoPython()}.`;
+  // Packages are there but OpenGL or Python itself fails: pip cannot fix that.
+  return `${v.error ?? 'The renderer did not start'}. Needs Python 3.9+ and an OpenGL 3.3 driver (a GPU, or Mesa on a server). Set PORTAL_VIDEO_PYTHON to use another Python.`;
+}
+
 // ── Install logic ─────────────────────────────────────────────────────────────
 
-const INSTALLABLE_PACK_IDS = ['uv', 'kiro', 'drawio'];
+const INSTALLABLE_PACK_IDS = ['uv', 'kiro', 'drawio', 'video'];
 
 function addLogLine(job: InstallJob, line: string): void {
   job.log.push(line);
@@ -408,6 +443,8 @@ async function runInstall(job: InstallJob): Promise<void> {
       await installKiro(job);
     } else if (job.packId === 'drawio') {
       await installDrawio(job);
+    } else if (job.packId === 'video') {
+      await installVideo(job);
     } else {
       throw new Error(`Unknown pack: ${job.packId}`);
     }
@@ -471,6 +508,19 @@ export async function _runInstallJobForTest(packId: string): Promise<InstallJob>
   };
   await runInstall(job);
   return job;
+}
+
+// pip with the renderer's own Python. Outside a virtualenv it installs for this user (no admin rights, and where the
+// free-form sandbox looks); inside one, into the virtualenv.
+const PIP_INSTALL = 'import subprocess, sys; venv = sys.prefix != sys.base_prefix; ' +
+  "sys.exit(subprocess.call([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check'] + ([] if venv else ['--user']) + ['-r', sys.argv[1]]))";
+
+async function installVideo(job: InstallJob): Promise<void> {
+  addLogLine(job, `Installing ${VIDEO_REQUIREMENTS} with ${videoPython()}…`);
+  await spawnWithLog(job, videoPython(), ['-c', PIP_INSTALL, VIDEO_REQUIREMENTS]);
+  const after = await _videoStatusImpl(true);
+  if (!after.ok || after.freeform === false) throw new Error(`Packages installed, but the renderer is not ready: ${videoDetail(after)}`);
+  addLogLine(job, `Video renderer ready${after.gpu ? ` on ${after.gpu}` : ''}.`);
 }
 
 async function spawnWithLog(

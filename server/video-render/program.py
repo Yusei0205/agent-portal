@@ -93,9 +93,27 @@ def _numpy():
 
 
 def _color(c):
+    """Any common color spelling as '#rrggbb': '#101418', '#fff', '#rrggbbaa', 'white', 'rgb(1,2,3)', (r, g, b) as 0..1 or 0..255.
+    Models write all of these; refusing them cost a whole director attempt each time."""
     if isinstance(c, str) and len(c) == 7 and c[0] == "#" and all(ch in "0123456789abcdefABCDEF" for ch in c[1:]):
         return c
-    raise ProgramError("Colors must be six-digit hex strings such as '#101418'.")
+    rgb = None
+    if isinstance(c, str) and len(c) <= 40:
+        from PIL import ImageColor
+        try:
+            rgb = ImageColor.getrgb(c.strip())[:3]
+        except ValueError:
+            pass
+    elif isinstance(c, (list, tuple, np.ndarray)) and len(c) in (3, 4):
+        try:
+            v = [float(x) for x in list(c)[:3]]
+        except (TypeError, ValueError):
+            v = None
+        if v and all(math.isfinite(x) and x >= 0 for x in v):
+            rgb = [x * 255 if max(v) <= 1 else x for x in v]
+    if rgb is None or not all(0 <= x <= 255 for x in rgb):
+        raise ProgramError("Colors must be hex strings such as '#101418', color names, or (r, g, b) tuples.")
+    return "#" + "".join(f"{int(round(x)):02x}" for x in rgb)
 
 
 class Geometry:

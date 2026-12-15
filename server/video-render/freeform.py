@@ -14,6 +14,7 @@ import ast
 import builtins
 import json
 import os
+import site
 import subprocess
 import sys
 import time
@@ -60,6 +61,26 @@ def check_source(source):
 LIMITS = {"validate": 90, "review": 180, "preview": 120, "render": 20 * 60}
 
 
+def sandbox_env(work):
+    """The locked-down environment a free-form script runs in: no secrets, HOME and temp inside the job folder."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LD_LIBRARY_PATH",
+                                                                  "DISPLAY", "LIBGL_ALWAYS_SOFTWARE", "MESA_GL_VERSION_OVERRIDE", "EGL_PLATFORM")}
+    env.update({"TEMP": work, "TMP": work, "TMPDIR": work, "HOME": work, "USERPROFILE": work, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "0"})
+    # HOME moves to the work folder, so numpy/PIL installed with `pip install --user` would vanish: keep the parent's user packages.
+    if site.ENABLE_USER_SITE and os.path.isdir(site.getusersitepackages()):
+        env["PYTHONPATH"] = site.getusersitepackages()
+    return env
+
+
+def check_sandbox():
+    """None when a free-form script can import numpy and PIL inside the sandbox, else the reason."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as work:
+        r = subprocess.run([sys.executable, "-c", "import numpy, PIL"], env=sandbox_env(work), cwd=work,
+                           capture_output=True, text=True, timeout=60)
+    return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["failed"])[-1][:300]
+
+
 def run(mode, job, job_file):
     """Called by render.py for jobs whose first shot has a `script`."""
     source = job["shots"][0].get("script")
@@ -71,9 +92,7 @@ def run(mode, job, job_file):
         raise SystemExit(problem)
     work = os.path.join(os.path.dirname(os.path.abspath(job_file)), "free")
     os.makedirs(work, exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LD_LIBRARY_PATH",
-                                                                  "DISPLAY", "LIBGL_ALWAYS_SOFTWARE", "MESA_GL_VERSION_OVERRIDE", "EGL_PLATFORM")}
-    env.update({"TEMP": work, "TMP": work, "TMPDIR": work, "HOME": work, "USERPROFILE": work, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "0"})
+    env = sandbox_env(work)
     proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "host", mode, os.path.abspath(job_file), work],
                             env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     deadline = time.time() + LIMITS[mode]
@@ -206,13 +225,26 @@ def host(mode, job_file, work):
                 frame(t)
             if time.time() - t0 > 60:
                 raise ValueError("Three small frames took over a minute: the script is too slow.")
+            if callable(g.get("audio")):
+                # The render calls audio() once for the whole video: run it here so its mistakes come back to the model now.
+                import render
+                a = np.asarray(g["audio"](seconds, render.SR), dtype="f4")
+                if not (a.ndim == 1 or (a.ndim == 2 and a.shape[1] in (1, 2))):
+                    raise ValueError(f"audio(seconds, rate) must return a 1-D array or shape (n, 2); it returned shape {a.shape}.")
+                if not np.all(np.isfinite(a)):
+                    raise ValueError("audio(seconds, rate) returned NaN or infinite samples.")
             print(json.dumps({"ok": True}), flush=True)
         elif mode == "preview":
             from PIL import Image
             os.makedirs(job["outDir"], exist_ok=True)
-            path = os.path.join(job["outDir"], "shot-1.png")
-            Image.fromarray(frame(seconds * .45)).save(path)
-            print(json.dumps({"files": [path], "sheet": path}), flush=True)
+            # Six frames across the video, the same instants the review checks.
+            times = (.04, .2, .4, .6, .8, .96)
+            files = []
+            for j, p in enumerate(times):
+                path = os.path.join(job["outDir"], f"shot-1-{j + 1}.png")
+                Image.fromarray(frame(seconds * p)).save(path)
+                files.append(path)
+            print(json.dumps({"files": files, "shots": [1] * len(files), "at": list(times), "sheet": files[0]}), flush=True)
         elif mode == "review":
             from PIL import Image
             sheet = Image.new("RGB", (w * 3, h * 2))
@@ -257,6 +289,8 @@ def _encode(job, g, frame, w, h, seconds):
         if a.ndim == 1:
             a = np.stack([a, a], axis=1)
         a = np.clip(a[: int(seconds * rate)], -1, 1)
+        # Short sound is padded with silence: with -shortest it would otherwise cut the video.
+        a = np.pad(a, ((0, int(seconds * rate) - len(a)), (0, 0)))
         wav = out + ".wav"
         render.write_wav(wav, (a * 32767).astype("<i2"))
     cmd = [exe, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-"]

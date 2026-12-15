@@ -4,7 +4,7 @@
  * Tests:
  *   - GET /api/settings returns provider mode without exposing the API key
  *   - PUT /api/settings saves provider mode (admin only)
- *   - GET /api/settings/packs returns all 6 packs
+ *   - GET /api/settings/packs returns all 7 packs
  *   - POST /api/settings/packs/uv/install returns 200 (route responds correctly)
  *   - resolveModel('sonnet', db) returns default when no override
  *   - resolveModel('sonnet', db) returns override when custom value set
@@ -17,6 +17,7 @@ import { getSetting, setSetting, getSettings } from '../server/settings.ts';
 import { resolveModel, MODEL_DEFAULTS } from '../server/models.ts';
 import { setBedrockClientFactory, callTextModel, type BedrockClientLike, type BedrockConverseInput } from '../server/testing/model-provider.ts';
 import { config } from '../server/config.ts';
+import { _setVideoStatusForTest, clearPackCache } from '../server/tool-packs.ts';
 import { getDb } from '../server/db.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -144,15 +145,19 @@ describe('Tool packs routes', () => {
     await cleanup();
   });
 
-  it('GET /api/settings/packs returns all 6 packs', async () => {
+  it('GET /api/settings/packs returns all 7 packs', async () => {
+    // The video check starts Python and OpenGL: stub it so the route test does not depend on this machine.
+    _setVideoStatusForTest(async () => ({ ok: true, install: '', freeform: true }));
+    clearPackCache();
     const r = await fetchJson(baseUrl, '/api/settings/packs', { cookie: adminCookie });
+    _setVideoStatusForTest(null);
     assert.equal(r.status, 200, `Expected 200, got ${r.status}`);
     const body = r.body as { packs: Array<{ id: string }> };
     assert.ok(Array.isArray(body.packs), 'Expected packs array');
-    assert.equal(body.packs.length, 6, `Expected 6 packs, got ${body.packs.length}`);
+    assert.equal(body.packs.length, 7, `Expected 7 packs, got ${body.packs.length}`);
 
     const packIds = body.packs.map((p) => p.id);
-    for (const expected of ['uv', 'kiro', 'browser', 'drawio', 'docs', 'headroom']) {
+    for (const expected of ['uv', 'kiro', 'browser', 'drawio', 'docs', 'headroom', 'video']) {
       assert.ok(packIds.includes(expected), `Missing pack: ${expected}`);
     }
   });

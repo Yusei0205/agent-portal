@@ -14,6 +14,16 @@ function note(user: string, text: string) {
   logs.set(user, [...(logs.get(user) ?? []), { at: Date.now(), text: text.slice(0, 400) }].slice(-80));
 }
 const fresh = (user: string, text: string) => { logs.set(user, []); note(user, text); };
+/**
+ * Each person's latest director job, kept apart from the request that started it: a refresh or a closed tab does not stop it,
+ * and the page picks the result up again from /progress. Only Cancel (POST /direct/cancel) stops it.
+ * shortcut: in memory, so a server restart forgets it; store it if jobs must survive restarts.
+ */
+interface DirectorJob {
+  projectId: string; prompt: string; seconds: number; portrait: boolean; stop: AbortController;
+  busy: boolean; plan?: unknown; review?: unknown; error?: string;
+}
+const directorJobs = new Map<string, DirectorJob>();
 const why = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 300);
 
 function invalidPlan(error: unknown) {
@@ -42,7 +52,22 @@ export function registerVideoRoutes(): void {
     if (!await guard(req, res)) return;
     const data = await readVideo(req.user!.id, req.params.vid);
     if (!data) return sendJson(res, 404, { error: 'Video not found.' });
-    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': data.length, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline; filename="kyuubit.mp4"' });
+    const head = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline; filename="kyuubit.mp4"' };
+    // Byte ranges let the browser jump straight to a moment (the gallery thumbnail at 1 s, seeking in the player).
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    if (m && (m[1] || m[2])) {
+      const start = m[1] ? Number(m[1]) : Math.max(0, data.length - Number(m[2]));
+      const end = m[1] && m[2] ? Math.min(Number(m[2]), data.length - 1) : data.length - 1;
+      if (start >= data.length || start > end) {
+        res.writeHead(416, { ...head, 'Content-Range': `bytes */${data.length}` });
+        res.end();
+        return;
+      }
+      res.writeHead(206, { ...head, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${data.length}` });
+      res.end(data.subarray(start, end + 1));
+      return;
+    }
+    res.writeHead(200, { ...head, 'Content-Length': data.length });
     res.end(data);
   });
   router.delete(route + '/library/:vid', async (req, res) => {
@@ -53,7 +78,12 @@ export function registerVideoRoutes(): void {
   router.get(route + '/progress', async (req, res) => {
     if (!await guard(req, res)) return;
     const user = req.user!.id;
-    sendJson(res, 200, { progress: progress.get(user) ?? 0, busy: active.has(user), log: logs.get(user) ?? [] });
+    const job = directorJobs.get(user);
+    // The latest director job in this project, so a refreshed page can show its progress and result again.
+    const director = job && job.projectId === req.params.id
+      ? { busy: job.busy, prompt: job.prompt, seconds: job.seconds, portrait: job.portrait, plan: job.plan ?? null, review: job.review ?? null, error: job.error ?? null }
+      : null;
+    sendJson(res, 200, { progress: progress.get(user) ?? 0, busy: active.has(user), log: logs.get(user) ?? [], director });
   });
   router.post(route + '/direct', async (req,res) => {
     if (!await guard(req,res)) return;
@@ -64,14 +94,26 @@ export function registerVideoRoutes(): void {
     active.add(user);
     fresh(user,'Preparing the visual brief');
     const stop=new AbortController();
-    res.on('close',()=>{if(!res.writableEnded)stop.abort();});
+    const job:DirectorJob={projectId:req.params.id,prompt:parsed.data.prompt.replace(/\nRequested adjustment: [\s\S]*$/,''),seconds:parsed.data.seconds,portrait:parsed.data.portrait,stop,busy:true};
+    directorJobs.set(user,job);
+    // The job runs on when the page is refreshed or closed: it is not tied to this request.
     try{
       const result=await produce(parsed.data,user,s=>note(user,s),stop.signal);
+      Object.assign(job,result);
       res.setHeader('Cache-Control','no-store');
-      if(!stop.signal.aborted)sendJson(res,200,result);
+      sendJson(res,200,result);
     }catch(error){
-      if(!stop.signal.aborted)sendJson(res,502,{error:invalidPlan(error)?'Invalid shot list. Try a different model.':'Could not direct the video. '+why(error)});
-    }finally{active.delete(user);}
+      job.error=stop.signal.aborted?'Cancelled.':invalidPlan(error)?'Invalid shot list. Try a different model.':'Could not direct the video. '+why(error);
+      if(stop.signal.aborted) note(user,'Cancelled');
+      sendJson(res,stop.signal.aborted?499:502,{error:job.error});
+    }finally{job.busy=false;active.delete(user);}
+  });
+  /** Cancel stops the person's running director job (a refresh does not). */
+  router.post(route + '/direct/cancel', async (req,res) => {
+    if (!await guard(req,res)) return;
+    const job=directorJobs.get(req.user!.id);
+    if(job?.busy) job.stop.abort(new Error('Cancelled'));
+    sendJson(res,200,{ok:true,cancelled:!!job?.busy});
   });
   /** The director model turns a brief into shots. The person picks the sign-in (provider), model and effort. */
   router.post(route + '/plan', async (req, res) => {

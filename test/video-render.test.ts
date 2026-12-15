@@ -28,7 +28,9 @@ const job = (music: boolean) => ({ plan: { music, shots: [shot({ environment: 's
 
 test('the GPU renderer previews every shot as a PNG', { skip: skipUnlessReady }, async () => {
   const frames = await previewShots(job(false));
-  assert.equal(frames.length, 2);
+  assert.equal(frames.length, 12);
+  assert.deepEqual(frames.map(f => f.shot), [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+  assert.deepEqual(frames.slice(0, 6).map(f => f.at), [.04, .2, .4, .6, .8, .96]);
   for (const frame of frames) assert.equal(Buffer.from(frame.data, 'base64').subarray(1, 4).toString(), 'PNG');
 });
 
@@ -127,7 +129,8 @@ test('a scene program that could do harm or does not run is refused with a reaso
   assert.match((await check('def scene(g, t):\n    return [g.__class__]'))!, /'__class__' is not allowed/);
   assert.match((await check('def scene(g, t):\n    x = f"{t}"\n    return []'))!, /JoinedStr/);
   assert.match((await check('def scene(g, t):\n    np.zeros(10**9)\n    return []'))!, /too large/);
-  assert.match((await check('def scene(g, t):\n    return [g.part(g.sphere(), color="red")]'))!, /six-digit hex/);
+  assert.match((await check('def scene(g, t):\n    return [g.part(g.sphere(), color="blurple")]'))!, /hex strings such as '#101418', color names, or \(r, g, b\) tuples/);
+  assert.equal(await check('def scene(g, t):\n    return [g.part(g.sphere(), color="red"), g.part(g.sphere(), color="#fff"), g.part(g.sphere(), color=(1.0, .5, 0))]'), null, 'common color spellings are accepted');
   assert.match((await check('def scene(g, t):\n    return [g.part(g.sphere(), color="#112233", size=[1/0, 1, 1])]'))!, /ZeroDivisionError/);
   assert.match((await check('def helper(g):\n    return []'))!, /Define `def scene\(g, t\):`/);
 });
@@ -146,10 +149,11 @@ test('a 2D canvas program draws pixel art and flat art, and bad programs are ref
   assert.equal(await checkPrograms([{ canvas: draw, look: 'pixel' }, { canvas: draw, look: 'flat' }]), null);
   assert.match((await checkPrograms([{ canvas: 'import os\ndef frame(c, t):\n    pass' }]))!, /'Import' is not allowed/);
   assert.match((await checkPrograms([{ canvas: 'def scene(c, t):\n    pass' }]))!, /Define `def frame\(c, t\)/);
-  assert.match((await checkPrograms([{ canvas: 'def frame(c, t):\n    c.rect(0, 0, 1, 1, "red")' }]))!, /six-digit hex/);
+  assert.match((await checkPrograms([{ canvas: 'def frame(c, t):\n    c.rect(0, 0, 1, 1, (300, 0, 0))' }]))!, /hex strings such as/);
+  assert.equal(await checkPrograms([{ canvas: 'def frame(c, t):\n    c.rect(0, 0, 1, 1, "red")\n    c.rect(0, 0, 1, 1, "#ff000080")' }]), null);
   const shots = [{ ...base, canvas: draw, look: 'pixel' }, { ...base, canvas: draw, look: 'flat' }];
   const frames = await previewShots({ ...job(false), plan: { music: false, shots } } as never);
-  assert.equal(frames.length, 2);
+  assert.equal(frames.length, 12);
   const png = (i: number) => Buffer.from(frames[i].data, 'base64');
   assert.ok(png(0).length > 100 && png(1).length > 100);
 });
@@ -163,11 +167,20 @@ test('a free-form script renders to MP4, is checked first, leaves nothing behind
   assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    np.load("x.npy")\n    return np.zeros((h, w, 3), np.uint8)'))!, /may not read or write files/);
   assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    return np.zeros((5, 5, 3), np.uint8)'))!, /must return an array of shape/);
   assert.match((await check('def other():\n    pass'))!, /Define `def frame/);
+  // The bug a director model wrote: a 1.2 s sound added into a 1 s buffer. The check runs audio() and sends it back.
+  const frameOk = 'import numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)\n';
+  assert.match((await check(frameOk + 'def audio(seconds, rate):\n    out = np.zeros(rate)\n    out += np.zeros(int(rate * 1.2))\n    return out'))!, /operands could not be broadcast/);
+  assert.match((await check(frameOk + 'def audio(seconds, rate):\n    return np.zeros((10, 3))'))!, /must return a 1-D array or shape \(n, 2\)/);
   const before = (await fs.readdir(os.tmpdir())).filter(n => n.startsWith('portal-video-')).length;
   const shots = [{ caption: '', sky: '#000000', horizon: '#000000', camera: 'still' as const, image: 0, objects: [], script: ok }];
   const mp4 = await renderVideo({ plan: { music: false, shots }, portrait: false, seconds: 1, images: [] } as never, undefined, undefined, 180);
   assert.equal(mp4.toString('ascii', 4, 8), 'ftyp');
   assert.equal((await fs.readdir(os.tmpdir())).filter(n => n.startsWith('portal-video-')).length, before, 'the script and its files are deleted');
+  const quiet = frameOk + 'def audio(seconds, rate):\n    return np.zeros(rate // 2)';
+  const padded = await renderVideo({ plan: { music: false, shots: [{ ...shots[0], script: quiet }] }, portrait: false, seconds: 2, images: [] } as never, undefined, undefined, 180);
+  assert.ok(duration(padded) > 1.9, 'half a second of sound does not cut a 2 s video short');
+  const frames = await previewShots({ plan: { music: false, shots }, portrait: false, seconds: 2, images: [] } as never);
+  assert.deepEqual(frames.map(f => f.at), [.04, .2, .4, .6, .8, .96], 'free-form previews six frames too');
 });
 
 function duration(mp4: Buffer) {

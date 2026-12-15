@@ -35,6 +35,11 @@ const PACK_NOTES = {
     installNote: null,
     docsNote: 'npm install pdfjs-dist docx exceljs pptxgenjs',
   },
+  video: {
+    what: 'AI director videos (Create › Video): Python packages for scene, cartoon and free-form shots, and the voice-over',
+    installNote: 'Installs for the Python the portal renders with. Restart is not needed.',
+    docsNote: null,
+  },
   headroom: {
     what: 'Anthropic API proxy for rate-limit management',
     installNote: null,

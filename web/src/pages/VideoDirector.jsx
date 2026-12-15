@@ -30,15 +30,13 @@ async function readMaterial(file) {
   return {name:file.name,url,type:file.type};
 }
 
-export const MIN_SECONDS=5, MAX_SECONDS=300, MAX_REVISIONS=10;
+export const MIN_SECONDS=5, MAX_SECONDS=300;
 /** 45 → "45 seconds", 95 → "1 min 35 s", 300 → "5 min". */
 export function durationLabel(s){
   if(s<60) return s+' seconds';
   const m=Math.floor(s/60), r=s%60;
   return m+' min'+(r?' '+r+' s':'');
 }
-/** Whole number 0..MAX_REVISIONS from whatever the field holds; blank or invalid counts as 0. */
-export const revisionCount=text=>Math.min(MAX_REVISIONS,Math.max(0,Math.round(Number(text))||0));
 const notesFor=files=>files.filter(f=>f.text).map(f=>f.name+'\n'+f.text).join('\n\n');
 
 /** Sign-ins the director can use: the portal's own provider, each personal credential, and a connected Codex account. */
@@ -90,8 +88,6 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [timeoutMin,setTimeoutMin]=useState(15);
   const voice=requestedVoice(prompt);
   const [resolution,setResolution]=useState(1080);
-  const [revisionText,setRevisionText]=useState('2');
-  const revisions=revisionCount(revisionText);
   const [adjustment,setAdjustment]=useState('');
   const [shareImages,setShareImages]=useState(false);
   const [review,setReview]=useState(null);
@@ -104,6 +100,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [library,setLibrary]=useState({videos:[],bytes:0});
   const [playing,setPlaying]=useState('');
   const [deleting,setDeleting]=useState('');
+  /** The right-hand column: the current generation (Progress) or the saved videos (Gallery). */
+  const [view,setView]=useState('progress');
   const loadLibrary=()=>api.get(endpoint+'/library').then(r=>setLibrary(Array.isArray(r?.videos)?r:{videos:[],bytes:0})).catch(()=>{});
   useEffect(()=>{loadLibrary();},[endpoint]);
   async function removeVideo(id){
@@ -119,6 +117,35 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     api.get('/api/credentials/summary').then(r=>setSummary(r.summary||[])).catch(()=>{});
   },[endpoint]);
   useEffect(()=>()=>{if(video) URL.revokeObjectURL(video.url);},[video]);
+  // A director job runs on the server apart from this page: after a refresh, follow it if it is still running, then show its
+  // plan, review and preview frames again (the brief too).
+  useEffect(()=>{
+    let gone=false;
+    const job=new AbortController();
+    (async()=>{
+      let d=(await api.get(endpoint+'/progress').catch(()=>null))?.director;
+      if(gone||!d) return;
+      if(d.prompt) setPrompt(p=>p||d.prompt);
+      if(d.seconds) setSeconds(d.seconds);
+      if(d.busy){
+        controller.current=job;
+        setBusy(true);setStep('The director is planning your scenes…');
+        while(d?.busy&&!gone&&!job.signal.aborted){
+          await new Promise(r=>setTimeout(r,1500));
+          d=(await api.get(endpoint+'/progress').catch(()=>null))?.director;
+        }
+        if(!gone){setBusy(false);setStep('');}
+      }
+      if(gone||job.signal.aborted||!d) return;
+      if(d.plan&&d.portrait===portrait){
+        setPlan(d.plan);setReview(d.review);
+        setBusy(true);
+        try{await preview(d.plan,job);}catch(e){if(!gone)setError(e.message);}
+        finally{if(!gone){setBusy(false);setStep('');}}
+      } else if(d.error&&d.error!=='Cancelled.') setError(d.error);
+    })();
+    return ()=>{gone=true;job.abort();};
+  },[endpoint]);
   // The server keeps a log of what it is doing; show it while a step runs and once more when it ends.
   useEffect(()=>{
     const read=()=>api.get(endpoint+'/progress').then(r=>{setProgress(Math.round(r.progress*100));setLog(r.log||[]);}).catch(()=>{});
@@ -159,7 +186,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     if(!job.signal.aborted) setFrames(list);
   }
 
-  async function generate(refine=false) {
+  async function generate(refine=false,request=adjustment.trim()) {
     const job=controller.current=new AbortController();
     if(refine){setConfirmed(false);setError('');}
     else reset();
@@ -168,8 +195,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       setStep('The director is planning your scenes…');
       const {plan:result,review:report}=await api.post(endpoint+'/direct',{
         ...(renderer?.footage && includeFootage ? {includeFootage:true}:{}),
-        ...(refine?{refine:{plan,request:adjustment.trim()}}:{}),
-        revisions,shareImages,references:renderBody(null).images,
+        ...(refine?{refine:{plan,request}}:{}),
+        shareImages,references:renderBody(null).images,
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
         credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform,timeoutMinutes:timeoutMin,
       },job.signal);
@@ -253,8 +280,6 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <label>Director time limit<select value={timeoutMin} onChange={e=>setTimeoutMin(Number(e.target.value))}>
           {[5,10,15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} minutes</option>)}
         </select></label>
-        <label>Automatic revisions (0-{MAX_REVISIONS})<input type="number" min={0} max={MAX_REVISIONS} step={1} inputMode="numeric" value={revisionText}
-          onChange={e=>setRevisionText(e.target.value)} onBlur={()=>setRevisionText(String(revisions))}/></label>
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
       {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API, Bedrock or a Claude plan) or Codex; pick a provider to also choose the model.</small>}
@@ -262,25 +287,50 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       </details>
       <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
-      {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. Install: <code>{renderer.install}</code></p>}
-      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer} onClick={()=>generate()}>Generate video</button>
+      {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. <a href="#/settings?tab=tools">Install it in Settings › Tools › Video renderer</a>, or run <code>{renderer.install}</code></p>}
+      {renderer?.ok&&renderer.freeform===false&&freeform&&<p role="alert" className="error-note">Free-form scripts cannot load their Python packages on this server ({renderer.freeformError}). <a href="#/settings?tab=tools">Fix it in Settings › Tools › Video renderer</a>.</p>}
+      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(freeform&&renderer.freeform===false)} onClick={()=>generate()}>Generate video</button>
     </fieldset>
     <div className="video-monitor">
+      <div className="tab-bar" role="tablist" aria-label="Video views">
+        {[['progress','Progress'],['gallery','Gallery'+(library.videos.length?' ('+library.videos.length+')':'')]].map(([id,label])=>
+          <button key={id} type="button" role="tab" aria-selected={view===id} className={'tab-btn'+(view===id?' is-active':'')} onClick={()=>setView(id)}>{label}</button>)}
+      </div>
+      {view==='gallery'&&<>
+      <section className="video-library" aria-label="Your videos"><strong>Your videos</strong> <small>{library.videos.length} saved on this server, {(library.bytes/1048576).toFixed(1)} MB. Delete the ones you no longer need.</small>
+        <ul>{library.videos.map(v=><li key={v.id}>
+          {/* The video is its own thumbnail: the browser loads only its start and shows the frame at 1 s (#t=1). Play swaps in controls. */}
+          {playing===v.id
+            ?<video src={endpoint+'/library/'+v.id} controls autoPlay playsInline aria-label={'Saved video: '+v.title}/>
+            :<video src={endpoint+'/library/'+v.id+'#t=1'} preload="metadata" muted playsInline aria-label={'Thumbnail: '+v.title}/>}
+          <span className="video-card-title" title={v.title}>{v.title}</span>
+          <small>{v.seconds}s · {(v.bytes/1048576).toFixed(1)} MB · {new Date(v.createdAt).toLocaleString()}</small>
+          <div className="video-card-actions">
+            <button type="button" className="btn btn-sm" onClick={()=>setPlaying(playing===v.id?'':v.id)}>{playing===v.id?'Stop':'Play'}</button>
+            <a className="btn btn-sm" download="kyuubit.mp4" href={endpoint+'/library/'+v.id}>Download</a>
+            <button type="button" className="btn btn-sm" aria-label={(deleting===v.id?'Confirm delete ':'Delete ')+v.title} onClick={()=>removeVideo(v.id)}>{deleting===v.id?'Confirm delete':'Delete'}</button>
+          </div>
+        </li>)}</ul>
+        {library.videos.length===0&&<p>No saved videos yet. Rendered videos appear here.</p>}</section>
+      </>}
+      {view==='progress'&&<>
       {!plan&&!video&&<div className="video-poster" style={{aspectRatio:portrait?'9/16':'16/9'}}>
         <small>AI DIRECTOR · {seconds}s{renderer?.gpu?' · '+renderer.gpu:''}</small>
         <strong>Start with a brief</strong>
       </div>}
       {busy&&<p role="status">{step}{step.startsWith('Rendering video')?' '+progress+'%':''}</p>}
-      {busy&&<button type="button" className="btn" onClick={()=>controller.current.abort()}>Cancel</button>}
+      {busy&&<button type="button" className="btn" onClick={()=>{controller.current.abort();api.post(endpoint+'/direct/cancel',{}).catch(()=>{});}}>Cancel</button>}
       {video&&<><video src={video.url} poster={frames[0]&&!video.paid?'data:image/png;base64,'+frames[0].data:undefined} controls playsInline aria-label="Rendered video"/>
         <a className="btn btn-primary" download="kyuubit.mp4" href={video.url}>Download MP4</a>
         <small>Download before editing or leaving the tab.</small></>}
       {!video&&frames.length>0&&<div className="video-controls" aria-label="Preview frames">
-        {frames.map(f=><img key={f.shot} src={'data:image/png;base64,'+f.data} alt={'Shot '+f.shot+' preview'}
+        {frames.map(f=><img key={f.shot+':'+f.at} src={'data:image/png;base64,'+f.data} alt={'Shot '+f.shot+' preview'+(f.at!=null?' at '+Math.round(f.at*100)+'%':'')}
           style={{width:portrait?'18%':'31%',aspectRatio:portrait?'9/16':'16/9',objectFit:'cover',borderRadius:6}}/>)}
       </div>}
       {review&&<div role="status"><strong>{review.reviewed?'AI visual review':'Local frame checks only'}</strong> / {review.revisions} revisions
-        {review.issues.length>0?<p>{review.issues.join(' ')} Automatic export paused. Review the shots before rendering.</p>:<p>No issues flagged.</p>}</div>}
+        {review.issues.length>0?<p>{review.issues.join(' ')} Automatic export paused. Review the shots before rendering.</p>:<p>No issues flagged.</p>}
+        {review.timedOut&&!busy&&<><p>The director ran out of time before the checks passed. Continue from this plan with a fresh time limit.</p>
+          <button type="button" className="btn btn-primary" disabled={unavailable} onClick={()=>generate(true,('Fix the remaining issues: '+review.issues.join(' ')).slice(0,1200))}>Continue revising</button></>}</div>}
       {plan&&!busy&&<>
         <div className="video-controls">
           <label>Refine this scene<textarea rows={2} maxLength={1200} value={adjustment} placeholder="Soften the sunlight and keep the same movement" onChange={e=>setAdjustment(e.target.value)}/></label>
@@ -309,16 +359,9 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         </details>}
       </>}
       {error&&<p className="error-note" role="alert">{error}</p>}
-      {library.videos.length>0&&<section className="video-library" aria-label="Your videos"><strong>Your videos</strong> <small>{library.videos.length} saved on this server, {(library.bytes/1048576).toFixed(1)} MB. Delete the ones you no longer need.</small>
-        <ul>{library.videos.map(v=><li key={v.id}>
-          <span>{v.title}</span> <small>{v.seconds}s · {(v.bytes/1048576).toFixed(1)} MB · {new Date(v.createdAt).toLocaleString()}</small>
-          <button type="button" className="btn btn-sm" onClick={()=>setPlaying(playing===v.id?'':v.id)}>{playing===v.id?'Hide':'Play'}</button>
-          <a className="btn btn-sm" download="kyuubit.mp4" href={endpoint+'/library/'+v.id}>Download</a>
-          <button type="button" className="btn btn-sm" aria-label={(deleting===v.id?'Confirm delete ':'Delete ')+v.title} onClick={()=>removeVideo(v.id)}>{deleting===v.id?'Confirm delete':'Delete'}</button>
-          {playing===v.id&&<video src={endpoint+'/library/'+v.id} controls playsInline aria-label={'Saved video: '+v.title}/>}
-        </li>)}</ul></section>}
       {log.length>0&&<details className="video-log" open><summary>Behind the scenes</summary>
         <ol aria-label="Progress log">{log.map((l,i)=><li key={i}><time>{new Date(l.at).toLocaleTimeString()}</time> {l.text}</li>)}</ol></details>}
+      </>}
     </div>
   </>;
 }

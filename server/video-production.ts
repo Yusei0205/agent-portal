@@ -10,14 +10,15 @@ export const productionInput = directorInput.extend({
   refine:z.object({plan:directorPlan,request:z.string().trim().min(1).max(1200)}).strict().optional(),
   references:z.array(reference).max(6),
   shareImages:z.boolean(),
-  revisions:z.number().int().min(0).max(10),
 }).refine(v=>v.references.length===v.images.length && v.references.reduce((n,r)=>n+r.data.length,0)<=4194304);
 
 const critique=z.object({approved:z.boolean(),issues:z.array(z.string().max(400)).max(6)}).strict();
 
 export async function produce(input:z.infer<typeof productionInput>, user:string, note:(s:string)=>void, signal:AbortSignal) {
-  const {references,shareImages,revisions,refine,...brief}=input;
-  const {credentialId,model,effort,portrait,seconds}=brief;
+  const {references,shareImages,refine,...brief}=input;
+  const {credentialId,model,effort,portrait,seconds,timeoutMinutes}=brief;
+  // No revision cap: revise until the checks pass. The Director time limit (default 15 min) bounds one run; the person can continue.
+  const deadline=Date.now()+(timeoutMinutes??15)*60_000;
   const engine=await pickTextEngine(user,credentialId) || getSettings().provider.mode;
   // A Claude plan runs through Claude Code with a text prompt only.
   const claudePlan=engine==='claude-code' && !!(await resolveCredentialEnv('claude-code',user,credentialId)).CLAUDE_CODE_OAUTH_TOKEN;
@@ -31,9 +32,23 @@ export async function produce(input:z.infer<typeof productionInput>, user:string
   if(refine) brief.prompt+='\nRequested adjustment: '+refine.request;
   let revision=refine ? JSON.stringify(refine) : '';
   let revisionImages=photos;
+  let last:{plan:z.infer<typeof directorPlan>;review:{reviewed:boolean;issues:string[];revisions:number}}|null=null;
   for(let pass=0; ;pass++){
     signal.throwIfAborted();
-    const plan=await directVideo(brief,user,note,revisionImages,revision,signal);
+    let plan:z.infer<typeof directorPlan>;
+    try { plan=await directVideo(brief,user,note,revisionImages,revision,signal); }
+    catch(error){
+      signal.throwIfAborted();
+      // A revision ran out of time, came back empty or could not be fixed in 3 tries: keep the last checked plan to continue from.
+      const e=error as Error;
+      const unfinished=/timed out|no answer|could not write a working/i.test(String(e?.message))
+        || e instanceof SyntaxError || e?.name==='ZodError' || e?.message==='Invalid scene';
+      if(last && unfinished){
+        note('This revision did not finish ('+String((error as Error).message).slice(0,200)+'). The last checked plan is kept: choose Continue revising.');
+        return {plan:last.plan,review:{...last.review,timedOut:true}};
+      }
+      throw error;
+    }
     signal.throwIfAborted();
     note('Checking six frames per shot for composition and motion.');
     const sheet=await reviewFrames({plan,portrait,seconds,images:references},signal);
@@ -59,8 +74,13 @@ export async function produce(input:z.infer<typeof productionInput>, user:string
     }
     const review={reviewed,issues,revisions:pass};
     note((reviewed?'Visual review':'Local checks only')+' · '+(issues.join(' / ')||'no issues flagged'));
-    if(!issues.length || pass>=revisions) return {plan,review};
+    if(!issues.length) return {plan,review};
+    if(Date.now()>=deadline){
+      note('Director time limit reached with issues left. Choose Continue revising to carry on from this plan.');
+      return {plan,review:{...review,timedOut:true}};
+    }
+    last={plan,review};
     revision=JSON.stringify({issues,plan});
-    note('Revising the scene and checking again ('+(pass+1)+'/'+revisions+').');
+    note('Revising the scene and checking again (revision '+(pass+1)+').');
   }
 }

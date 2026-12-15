@@ -15,6 +15,9 @@
  * The Bedrock client is injectable via setBedrockClientFactory for tests.
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 // ── Bedrock client abstraction ────────────────────────────────────────────────
 
 export interface BedrockConverseInput {
@@ -109,6 +112,25 @@ export interface CallTextModelOptions {
   onProgress?: (text: string) => void;
   /** How long a Kiro CLI call may run, in milliseconds. Default 15 minutes (or PORTAL_KIRO_TEXT_TIMEOUT_MS). */
   timeoutMs?: number | null;
+  /**
+   * Kiro CLI: stop when the model has written this many characters of working notes and not one of its answer. A healthy
+   * director run plans in about 1,000; runaways (the whole program written in the reasoning, then an empty reply) went past 50,000.
+   */
+  runawayNotes?: number;
+  /**
+   * Kiro CLI: have the model write its answer to this file name instead of its reply, and return the file. Long code is what
+   * Kiro's agents put in files; told to reply with it instead, they wrote it in their reasoning and replied with nothing. The
+   * call runs in a fresh temp folder with an agent whose only tool is file writing, fenced to that folder; the folder is deleted.
+   */
+  kiroOutputFile?: string;
+}
+
+/** Thrown when a Kiro call is stopped by `runawayNotes`. */
+export class KiroRunawayError extends Error {
+  constructor(notes: number, secs: number) {
+    super(`Kiro CLI stopped after ${secs} s with no answer: ${notes} characters of working notes and none of the reply (the model was writing the answer in its reasoning).`);
+    this.name = 'KiroRunawayError';
+  }
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -292,12 +314,12 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   if (personalEngine === 'kiro' && createdBy) {
     const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);
     if (kiroEnv.KIRO_API_KEY) {
-      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress, kiroEffort, opts.timeoutMs);
+      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress, kiroEffort, opts.timeoutMs, signal, opts.runawayNotes, opts.kiroOutputFile);
     }
     // Identity Center sign-in: give kiro-cli a private copy of the token (temp home + auth DB), then clean up.
     const idc = await materialiseKiroIdc(kiroEnv);
     try {
-      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress, kiroEffort, opts.timeoutMs);
+      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress, kiroEffort, opts.timeoutMs, signal, opts.runawayNotes, opts.kiroOutputFile);
     } finally {
       await idc.cleanup(credentialId);
     }
@@ -411,6 +433,9 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       onProgress,
       kiroEffort,
       opts.timeoutMs,
+      signal,
+      opts.runawayNotes,
+      opts.kiroOutputFile,
     );
   }
 
@@ -591,6 +616,49 @@ async function callKiroCli(
   onProgress?: (text: string) => void,
   effort?: string | null,
   timeoutOverrideMs?: number | null,
+  signal?: AbortSignal,
+  runawayNotes?: number,
+  outputFile?: string,
+): Promise<string> {
+  signal?.throwIfAborted();
+  if (!outputFile) return runKiroCli(systemPrompt, userMessage, images, kiroApiKeyEnc, secretKey, defaultModel, apiKey, baseEnv, onProgress, effort, timeoutOverrideMs, signal, runawayNotes, null);
+  if (!/^[\w.-]{1,64}$/.test(outputFile)) throw new Error('kiroOutputFile must be a plain file name.');
+  const fsp = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  // realpath: on macOS the temp folder is a symlink, and the fence must name the real path Kiro sees.
+  const dir = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'portal-kiro-write-')));
+  try {
+    await fsp.mkdir(path.join(dir, '.kiro', 'agents'), { recursive: true });
+    await fsp.writeFile(path.join(dir, '.kiro', 'agents', 'portal-writer.json'), JSON.stringify({
+      name: 'portal-writer',
+      description: 'Writes the requested file into this folder only',
+      prompt: 'Write the requested file with your write tool, in the current folder only.',
+      tools: ['fs_write'],
+      allowedTools: ['fs_write'],
+      toolsSettings: { fs_write: { allowedPaths: [path.join(dir, '**')] } },
+    }));
+    return await runKiroCli(systemPrompt, userMessage, images, kiroApiKeyEnc, secretKey, defaultModel, apiKey, baseEnv, onProgress, effort, timeoutOverrideMs, signal, runawayNotes, { dir, file: outputFile });
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function runKiroCli(
+  systemPrompt: string,
+  userMessage: string,
+  images: Array<{ data: Buffer; mimeType: string; filename: string }>,
+  kiroApiKeyEnc: string,
+  secretKey: string,
+  defaultModel: string,
+  apiKey: string,
+  baseEnv: NodeJS.ProcessEnv | undefined,
+  onProgress: ((text: string) => void) | undefined,
+  effort: string | null | undefined,
+  timeoutOverrideMs: number | null | undefined,
+  signal: AbortSignal | undefined,
+  runawayNotes: number | undefined,
+  write: { dir: string; file: string } | null,
 ): Promise<string> {
   const { spawn } = await import('node:child_process');
 
@@ -599,7 +667,11 @@ async function callKiroCli(
       `forwarded to Kiro CLI in non-interactive mode. ` +
       `Please base your response on the text content only.]`
     : '';
-  const combinedPrompt = `${systemPrompt}\n\n${userMessage}${imageNote}`;
+  // No tool is trusted here, so a tool call is refused and Kiro ends with an empty answer (seen with long video scripts it
+  // tried to write to a file). Say so up front, as the Codex and Claude plan text calls do.
+  const combinedPrompt = `${systemPrompt}\n\n${userMessage}${imageNote}\n\n` + (write
+    ? `Instead of replying with it, write the complete output to ./${write.file} with your write tool (create the file, then append further parts if it is long). Use no other tool and no other file, and do not ask questions. When the file is complete, reply with the single word: done.`
+    : 'Return only the requested output, in your reply. Do not use tools, write files or ask questions.');
 
   const modelArgs: string[] = [];
   const dm = defaultModel?.trim();
@@ -609,7 +681,10 @@ async function callKiroCli(
 
   const { resolveKiroCmd } = await import('../kiro-cmd.ts');
   const { cmd: kiroCmd, fullArgs: kiroArgs } = resolveKiroCmd([
-    'chat', '--no-interactive', '--output-format', 'stream-json', '--trust-tools=', ...modelArgs, ...(effort ? ['--effort', effort] : []),
+    'chat', '--no-interactive', '--output-format', 'stream-json',
+    // No tool at all, or (writing a file) the folder's own agent: file writing only, fenced to the folder; any other path is refused.
+    ...(write ? ['--agent', 'portal-writer', '--trust-workspace'] : ['--trust-tools=']),
+    ...modelArgs, ...(effort ? ['--effort', effort] : []),
   ]);
 
   const childEnv: NodeJS.ProcessEnv = { ...(baseEnv ?? process.env) };
@@ -627,6 +702,7 @@ async function callKiroCli(
       env: childEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
+      ...(write ? { cwd: write.dir } : {}),
     });
 
     // Kiro CLI answers only when it has finished writing, so long answers (a video shot list with scene code) take minutes.
@@ -648,6 +724,16 @@ async function callKiroCli(
       reject(new Error(`Kiro CLI timed out after ${Math.round(timeoutMs / 60_000)} minutes. A higher effort makes the model think longer; raise the time limit or lower the effort.`));
     }, timeoutMs);
     timer.unref();
+    // Cancel (the person pressed Cancel or left the page): stop kiro-cli now, not when it finishes minutes later.
+    const onAbort = () => {
+      clearTimeout(timer);
+      clearInterval(beat);
+      try { child.kill(); } catch { /* already gone */ }
+      say('Cancelled: Kiro CLI stopped');
+      reject(signal!.reason ?? new Error('Cancelled'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('close', () => signal?.removeEventListener('abort', onAbort));
 
     child.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
@@ -675,6 +761,8 @@ async function callKiroCli(
     let thoughtText = '';
     let answerText = '';
     let finished: { status?: string; stopReason?: string; finalText?: string } | null = null;
+    let runaway = false;
+    let writing = false;
     const onAnswer = (n: number) => { if (received === 0) say('Kiro CLI began returning its answer'); received += n; };
     const onLine = (line: string) => {
       const t = line.trim();
@@ -687,9 +775,22 @@ async function callKiroCli(
       const text = u?.content?.text ?? '';
       if (u?.sessionUpdate === 'agent_thought_chunk') {
         thinking += text.length;
+        if (runawayNotes && received === 0 && !writing && thinking > runawayNotes && !runaway) {
+          runaway = true;
+          clearTimeout(timer);
+          clearInterval(beat);
+          try { child.kill(); } catch { /* already gone */ }
+          say(`Stopping Kiro CLI: ${thinking} characters of working notes and no answer yet`);
+          reject(new KiroRunawayError(thinking, Math.round((Date.now() - startedAt) / 1000)));
+          return;
+        }
         thoughtText = (thoughtText + text).slice(-600);
         const note = thoughtText.split(/\n+/).map((p) => p.trim()).filter(Boolean).pop() ?? '';
         lastNote = note.slice(0, 140);
+      } else if (write && (u?.sessionUpdate === 'tool_call' || u?.sessionUpdate === 'tool_call_update')) {
+        // Writing the file is the answer arriving: not a runaway.
+        if (!writing) say(`Kiro CLI is writing ${write.file}`);
+        writing = true;
       } else if (u?.sessionUpdate === 'agent_message_chunk') {
         answerText += text;
         onAnswer(text.length);
@@ -744,7 +845,20 @@ async function callKiroCli(
         reject(new Error(`Kiro CLI stopped without an answer (${done.status}${done.stopReason ? `, ${done.stopReason}` : ''}) after ${Math.round((Date.now() - startedAt) / 1000)} s.`));
         return;
       }
-      resolve((done?.finalText ?? (answerText || rawParts.join('\n'))).replace(ANSI_RE, '').trim());
+      // finalText may be '' while chunks carried the answer, so take the first non-empty one. In file mode the file is the answer.
+      let written = '';
+      if (write) { try { written = readFileSync(join(write.dir, write.file), 'utf8').trim(); } catch { /* not written: use the reply */ } }
+      const answer = written || (done?.finalText || answerText || rawParts.join('\n')).replace(ANSI_RE, '').trim();
+      if (!answer && done) {
+        // An empty "success" is not an answer: usually the reasoning used up the output budget (stopReason max_tokens) or a
+        // refused tool ended the turn. Fail now with the reason, rather than return '' and have the caller wait for a retry.
+        const why = done.stopReason === 'max_tokens'
+          ? 'the model used up its output budget while reasoning. Lower the effort, or shorten or split the brief.'
+          : `stop reason: ${done.stopReason ?? 'none given'}.`;
+        reject(new Error(`Kiro CLI finished after ${Math.round((Date.now() - startedAt) / 1000)} s with no answer (${thinking} characters of working notes): ${why}`));
+        return;
+      }
+      resolve(answer);
     });
   });
 }

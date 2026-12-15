@@ -1,4 +1,4 @@
-# AI director renderer. Python 3.10+, an OpenGL 3.3 driver (a GPU, or Mesa llvmpipe on a server).
+# AI director renderer. Python 3.9+, an OpenGL 3.3 driver (a GPU, or Mesa llvmpipe on a server).
 moderngl>=5.10
 numpy>=1.26
 pillow>=10

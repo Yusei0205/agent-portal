@@ -33,6 +33,7 @@ import {
   _setFetchForTest,
   _setDrawioHashesForTest,
   _runInstallJobForTest,
+  _setVideoStatusForTest,
   getToolPacks,
   clearPackCache,
 } from '../server/tool-packs.ts';
@@ -234,6 +235,7 @@ before(() => {
 
 afterEach(() => {
   _setSpawnForTest(null);
+  _setVideoStatusForTest(null);
   _setPlatformForTest(null);
   _setFetchForTest(null);
   _setDrawioHashesForTest(null, null);
@@ -1058,5 +1060,73 @@ describe('Windows spawn — resolveSpawnArgs regression fix', () => {
       'done',
       `Windows draw.io install must complete; error: ${job.error}`,
     );
+  });
+});
+
+// ── Video renderer pack ───────────────────────────────────────────────────────
+
+describe('Video renderer pack', () => {
+  const ready = { ok: true, gpu: 'Apple M4', install: '', freeform: true };
+  const video = async () => { clearPackCache(); return (await getToolPacks()).find(p => p.id === 'video')!; };
+
+  it('is ready only when scenes render and free-form scripts can load their packages', async () => {
+    _setVideoStatusForTest(async () => ready);
+    let pack = await video();
+    assert.equal(pack.status, 'available');
+    assert.equal(pack.installable, true);
+    assert.match(pack.detail!, /Ready on Apple M4/);
+
+    _setVideoStatusForTest(async () => ({ ...ready, freeform: false, freeformError: "ModuleNotFoundError: No module named 'numpy'" }));
+    pack = await video();
+    assert.equal(pack.status, 'not-available', 'free-form failing is not ready, though scenes render');
+    assert.match(pack.detail!, /free-form scripts cannot load .*numpy/);
+
+    _setVideoStatusForTest(async () => ({ ok: false, missing: ['moderngl', 'ffmpeg'], install: '' }));
+    assert.match((await video()).detail!, /Missing: moderngl, ffmpeg\. Install runs pip/);
+
+    _setVideoStatusForTest(async () => ({ ok: false, error: 'OpenGL context: no display', install: '' }));
+    assert.match((await video()).detail!, /OpenGL context: no display\. Needs Python 3\.9\+ and an OpenGL 3\.3 driver/, 'says pip cannot fix a missing driver');
+  });
+
+  it('installs the requirements with pip for the renderer\'s Python and checks again', async () => {
+    const calls: SpawnCall[] = [];
+    _setSpawnForTest(makeRecordingSpawn({ code: 0, stdout: 'Successfully installed moderngl' }, calls));
+    const forced: boolean[] = [];
+    _setVideoStatusForTest(async (force) => { forced.push(force); return ready; });
+    const job = await _runInstallJobForTest('video');
+    assert.equal(job.status, 'done', job.error ?? '');
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].args.join(' '), /pip.*install.*--user.*requirements\.txt$/s);
+    assert.ok(calls[0].args.at(-1)!.endsWith(path.join('video-render', 'requirements.txt')));
+    assert.deepEqual(forced, [true], 'the renderer is checked afresh, not from the cache');
+    assert.ok(job.log.some(l => l.includes('Video renderer ready on Apple M4')));
+  });
+
+  it('has no Install button in the cloud version, and says it is not part of it', async () => {
+    const saved = process.env.USE_DYNAMODB;
+    process.env.USE_DYNAMODB = 'true';
+    try {
+      _setVideoStatusForTest(async () => ({ ok: false, error: 'Python was not found (python3).', install: '' }));
+      const pack = await video();
+      assert.equal(pack.installable, false);
+      assert.match(pack.detail!, /Not part of the cloud version/);
+    } finally {
+      if (saved === undefined) delete process.env.USE_DYNAMODB; else process.env.USE_DYNAMODB = saved;
+      clearPackCache();
+    }
+  });
+
+  it('fails when pip fails, or when the renderer is still not ready after installing', async () => {
+    _setVideoStatusForTest(async () => ready);
+    _setSpawnForTest(makeQueuedSpawn([{ code: 1, stderr: 'ERROR: No matching distribution found for moderngl' }]));
+    let job = await _runInstallJobForTest('video');
+    assert.equal(job.status, 'failed');
+    assert.ok(job.log.some(l => l.includes('No matching distribution')), 'pip output is in the log');
+
+    _setSpawnForTest(makeQueuedSpawn([{ code: 0 }]));
+    _setVideoStatusForTest(async () => ({ ok: false, error: 'OpenGL context: no display', install: '' }));
+    job = await _runInstallJobForTest('video');
+    assert.equal(job.status, 'failed', 'a finished pip run is not success when the renderer still cannot start');
+    assert.match(job.error!, /not ready: OpenGL context: no display/);
   });
 });
