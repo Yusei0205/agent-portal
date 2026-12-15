@@ -24,6 +24,9 @@ ALLOWED = {"numpy", "math", "random", "PIL", "moderngl", "colorsys", "itertools"
            "struct", "heapq", "bisect", "typing", "enum", "fractions", "operator", "cmath", "statistics"}
 BLOCKED_NAMES = {"eval", "exec", "compile", "globals", "locals", "vars", "getattr", "setattr", "delattr", "open", "input",
                  "breakpoint", "memoryview", "__import__", "help", "exit", "quit"}
+# Stopgap: numpy.ctypeslib.ctypes reached C functions (system included). Not a boundary: the portal runs free-form only when an
+# admin turns it on (PORTAL_VIDEO_FREEFORM=1).
+BLOCKED_ATTRS = {"ctypes", "ctypeslib"}
 MAX_SOURCE = 60000
 FPS = 30
 
@@ -41,14 +44,16 @@ def check_source(source):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                if a.name.split(".")[0] not in ALLOWED:
+                if a.name.split(".")[0] not in ALLOWED or set(a.name.split(".")) & BLOCKED_ATTRS:
                     return f"import {a.name} is not allowed (line {node.lineno}). Allowed: {', '.join(sorted(ALLOWED))}."
         elif isinstance(node, ast.ImportFrom):
             if node.level or (node.module or "").split(".")[0] not in ALLOWED:
                 return f"from {node.module} import ... is not allowed (line {node.lineno}). Allowed: {', '.join(sorted(ALLOWED))}."
-        elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            if any(a.name in BLOCKED_ATTRS for a in node.names) or set((node.module or "").split(".")) & BLOCKED_ATTRS:
+                return f"from {node.module} import ... is not allowed (line {node.lineno})."
+        elif isinstance(node, ast.Attribute) and (node.attr.startswith("__") or node.attr in BLOCKED_ATTRS):
             return f"Attribute '{node.attr}' is not allowed (line {node.lineno})."
-        elif isinstance(node, ast.Name) and node.id in BLOCKED_NAMES:
+        elif isinstance(node, ast.Name) and node.id in BLOCKED_NAMES | BLOCKED_ATTRS:
             return f"'{node.id}' is not allowed (line {node.lineno})."
     names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
     if "frame" not in names:

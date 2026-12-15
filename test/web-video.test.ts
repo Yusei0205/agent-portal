@@ -279,7 +279,7 @@ test('AI director explains how to install the renderer when the server has none'
 
 test('free-form mode is blocked with a fix link when its sandbox cannot load the Python packages', async () => {
   await withStudio(async page=>{
-    await page.route('http://localhost/api/projects/test/video',route=>route.fulfill({json:{ok:true,gpu:'Test GPU',install:'pip install',freeform:false,freeformError:"ModuleNotFoundError: No module named 'numpy'",voices:[]}}));
+    await page.route('http://localhost/api/projects/test/video',route=>route.fulfill({json:{ok:true,gpu:'Test GPU',install:'pip install',freeformAllowed:true,freeform:false,freeformError:"ModuleNotFoundError: No module named 'numpy'",voices:[]}}));
     await page.reload();
     await page.getByLabel('Describe your video').fill('A cartoon chase');
     const generate=page.getByRole('button',{name:'Generate video'});

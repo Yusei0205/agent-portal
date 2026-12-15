@@ -167,6 +167,9 @@ test('a free-form script renders to MP4, is checked first, leaves nothing behind
   assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    np.load("x.npy")\n    return np.zeros((h, w, 3), np.uint8)'))!, /may not read or write files/);
   assert.match((await check('import numpy as np\ndef frame(t, w, h):\n    return np.zeros((5, 5, 3), np.uint8)'))!, /must return an array of shape/);
   assert.match((await check('def other():\n    pass'))!, /Define `def frame/);
+  // A script reached C functions (system included) through numpy; these spellings are refused.
+  for (const probe of ['PID = np.ctypeslib.ctypes.CDLL(None).getpid()', 'from numpy import ctypeslib', 'import numpy.ctypeslib', 'x = ctypes'])
+    assert.match((await check('import numpy as np\n' + probe + '\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)'))!, /not allowed/, probe);
   // The bug a director model wrote: a 1.2 s sound added into a 1 s buffer. The check runs audio() and sends it back.
   const frameOk = 'import numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)\n';
   assert.match((await check(frameOk + 'def audio(seconds, rate):\n    out = np.zeros(rate)\n    out += np.zeros(int(rate * 1.2))\n    return out'))!, /operands could not be broadcast/);

@@ -24,6 +24,13 @@ interface DirectorJob {
   busy: boolean; plan?: unknown; review?: unknown; error?: string;
 }
 const directorJobs = new Map<string, DirectorJob>();
+/**
+ * Free-form shots run Python written by the AI (or posted in a plan) on this server, and freeform.py's checks are not a security
+ * boundary: a script reached C functions through numpy. So they run only when the server opts in, and only for admins.
+ */
+const freeformAllowed = (req: { user?: { is_admin?: number } | null }) => process.env.PORTAL_VIDEO_FREEFORM === '1' && !!req.user?.is_admin;
+const FREEFORM_OFF = 'Free-form scripts are off on this server: they run AI-written Python here. An admin can turn them on with PORTAL_VIDEO_FREEFORM=1.';
+const hasScript = (plan: { shots: { script?: string }[] } | undefined) => !!plan?.shots.some(s => s.script);
 const why = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 300);
 
 function invalidPlan(error: unknown) {
@@ -40,7 +47,7 @@ export function registerVideoRoutes(): void {
   /** Renderer readiness: Python, ModernGL, numpy, Pillow, FFmpeg and an OpenGL context. */
   router.get(route, async (req, res) => {
     if (!await requireProjectOwnerOrAdmin(req, res, req.params.id)) return;
-    sendJson(res, 200, { ...await rendererStatus(req.query?.get('refresh') === '1'), footage: Boolean(process.env.PORTAL_VIDEO_FAL_KEY), voices: await voiceStatus() });
+    sendJson(res, 200, { ...await rendererStatus(req.query?.get('refresh') === '1'), freeformAllowed: freeformAllowed(req), footage: Boolean(process.env.PORTAL_VIDEO_FAL_KEY), voices: await voiceStatus() });
   });
   /** Finished videos kept on the server: list, play or download, delete. */
   router.get(route + '/library', async (req, res) => {
@@ -89,6 +96,7 @@ export function registerVideoRoutes(): void {
     if (!await guard(req,res)) return;
     const parsed=productionInput.safeParse(req.body);
     if(!parsed.success) return sendJson(res,400,{error:'Check your prompt, images and review settings.'});
+    if((parsed.data.freeform||hasScript(parsed.data.refine?.plan))&&!freeformAllowed(req)) return sendJson(res,403,{error:FREEFORM_OFF});
     const user=req.user!.id;
     if(active.has(user)) return sendJson(res,409,{error:'A video is already generating for your account.'});
     active.add(user);
@@ -120,6 +128,7 @@ export function registerVideoRoutes(): void {
     if (!await guard(req, res)) return;
     const brief = directorInput.safeParse(req.body);
     if (!brief.success) return sendJson(res, 400, { error: 'Check the prompt, duration, model and reference files.' });
+    if (brief.data.freeform && !freeformAllowed(req)) return sendJson(res, 403, { error: FREEFORM_OFF });
     const user = req.user!.id;
     if (active.has(user)) return sendJson(res, 409, { error: 'A video is already generating for your account.' });
     active.add(user);
@@ -139,6 +148,7 @@ export function registerVideoRoutes(): void {
     if (!await guard(req, res)) return;
     const input = renderInput.safeParse(req.body);
     if (!input.success) return sendJson(res, 400, { error: 'Invalid shot list or reference images.' });
+    if (hasScript(input.data.plan) && !freeformAllowed(req)) return sendJson(res, 403, { error: FREEFORM_OFF });
     const status = await rendererStatus();
     if (!status.ok) return sendJson(res, 503, { error: 'The video renderer is not set up on this server.', renderer: status });
     const user = req.user!.id;
@@ -161,6 +171,7 @@ export function registerVideoRoutes(): void {
     const {confirmClips,...job}=(req.body??{}) as Record<string,unknown>;
     const parsed=renderInput.safeParse(job);
     if(!parsed.success||!parsed.data.plan.shots.every(s=>s.footage))return sendJson(res,400,{error:'Every shot needs a footage prompt.'});
+    if(hasScript(parsed.data.plan)&&!freeformAllowed(req))return sendJson(res,403,{error:FREEFORM_OFF});
     const input=parsed.data;
     if(confirmClips!==input.plan.shots.length)return sendJson(res,403,{error:'Confirm the exact number of paid clips.'});
     const key=process.env.PORTAL_VIDEO_FAL_KEY;
@@ -193,6 +204,7 @@ export function registerVideoRoutes(): void {
     if (!await guard(req, res)) return;
     const input = renderInput.safeParse(req.body);
     if (!input.success) return sendJson(res, 400, { error: 'Invalid shot list or reference images.' });
+    if (hasScript(input.data.plan) && !freeformAllowed(req)) return sendJson(res, 403, { error: FREEFORM_OFF });
     const status = await rendererStatus();
     if (!status.ok) return sendJson(res, 503, { error: 'The video renderer is not set up on this server.', renderer: status });
     const user = req.user!.id;

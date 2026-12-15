@@ -198,7 +198,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         ...(refine?{refine:{plan,request}}:{}),
         shareImages,references:renderBody(null).images,
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
-        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform,timeoutMinutes:timeoutMin,
+        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform:freeform&&!!renderer?.freeformAllowed,timeoutMinutes:timeoutMin,
       },job.signal);
       if(job.signal.aborted) return;
       setAdjustment('');setVideo(null);setFrames([]);setPlan(result);setReview(report);
@@ -276,7 +276,9 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
-        <label className="choice"><input type="checkbox" checked={freeform} onChange={e=>setFreeform(e.target.checked)}/>Free-form script mode (experimental): the AI writes and runs its own Python render script. It runs on this server with basic limits, and the script is deleted when the video is done.</label>
+        {renderer?.freeformAllowed
+          ?<label className="choice"><input type="checkbox" checked={freeform} onChange={e=>setFreeform(e.target.checked)}/>Free-form script mode (experimental): the AI writes and runs its own Python render script. It runs on this server with basic limits, and the script is deleted when the video is done.</label>
+          :<small>Free-form script mode is off on this server: it runs AI-written Python here. An admin can turn it on with PORTAL_VIDEO_FREEFORM=1.</small>}
         <label>Director time limit<select value={timeoutMin} onChange={e=>setTimeoutMin(Number(e.target.value))}>
           {[5,10,15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} minutes</option>)}
         </select></label>
@@ -288,8 +290,8 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
       {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. <a href="#/settings?tab=tools">Install it in Settings › Tools › Video renderer</a>, or run <code>{renderer.install}</code></p>}
-      {renderer?.ok&&renderer.freeform===false&&freeform&&<p role="alert" className="error-note">Free-form scripts cannot load their Python packages on this server ({renderer.freeformError}). <a href="#/settings?tab=tools">Fix it in Settings › Tools › Video renderer</a>.</p>}
-      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(freeform&&renderer.freeform===false)} onClick={()=>generate()}>Generate video</button>
+      {renderer?.ok&&renderer.freeformAllowed&&renderer.freeform===false&&freeform&&<p role="alert" className="error-note">Free-form scripts cannot load their Python packages on this server ({renderer.freeformError}). <a href="#/settings?tab=tools">Fix it in Settings › Tools › Video renderer</a>.</p>}
+      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(freeform&&renderer.freeformAllowed&&renderer.freeform===false)} onClick={()=>generate()}>Generate video</button>
     </fieldset>
     <div className="video-monitor">
       <div className="tab-bar" role="tablist" aria-label="Video views">
