@@ -25,7 +25,7 @@ ALLOWED = {"numpy", "math", "random", "PIL", "moderngl", "colorsys", "itertools"
 BLOCKED_NAMES = {"eval", "exec", "compile", "globals", "locals", "vars", "getattr", "setattr", "delattr", "open", "input",
                  "breakpoint", "memoryview", "__import__", "help", "exit", "quit"}
 # Stopgap: numpy.ctypeslib.ctypes reached C functions (system included). Not a boundary: the portal runs free-form only when an
-# admin turns it on (PORTAL_VIDEO_FREEFORM=1).
+# admin turns it on (Settings › Tools › Video renderer), and then for admins only.
 BLOCKED_ATTRS = {"ctypes", "ctypeslib"}
 MAX_SOURCE = 60000
 FPS = 30

@@ -278,7 +278,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         </select></label>
         {renderer?.freeformAllowed
           ?<label className="choice"><input type="checkbox" checked={freeform} onChange={e=>setFreeform(e.target.checked)}/>Free-form script mode (experimental): the AI writes and runs its own Python render script. It runs on this server with basic limits, and the script is deleted when the video is done.</label>
-          :<small>Free-form script mode is off on this server: it runs AI-written Python here. An admin can turn it on with PORTAL_VIDEO_FREEFORM=1.</small>}
+          :<small>Free-form script mode is off: it runs AI-written Python on this server. An admin can allow it in <a href="#/settings?tab=tools">Settings › Tools › Video renderer</a>.</small>}
         <label>Director time limit<select value={timeoutMin} onChange={e=>setTimeoutMin(Number(e.target.value))}>
           {[5,10,15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} minutes</option>)}
         </select></label>

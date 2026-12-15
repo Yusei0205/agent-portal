@@ -4,7 +4,7 @@ import { router, sendJson } from './http.ts';
 import { requireProjectOwnerOrAdmin } from './project-access-routes.ts';
 import { directVideo, directorInput, renderInput } from './video-director.ts';
 import { saveVideo, listVideos, readVideo, deleteVideo } from './video-library.ts';
-import { previewShots, renderVideo, rendererStatus, voiceStatus } from './video-render.ts';
+import { freeformEnabled, previewShots, renderVideo, rendererStatus, voiceStatus } from './video-render.ts';
 
 const active = new Set<string>();
 const progress = new Map<string, number>();
@@ -24,12 +24,9 @@ interface DirectorJob {
   busy: boolean; plan?: unknown; review?: unknown; error?: string;
 }
 const directorJobs = new Map<string, DirectorJob>();
-/**
- * Free-form shots run Python written by the AI (or posted in a plan) on this server, and freeform.py's checks are not a security
- * boundary: a script reached C functions through numpy. So they run only when the server opts in, and only for admins.
- */
-const freeformAllowed = (req: { user?: { is_admin?: number } | null }) => process.env.PORTAL_VIDEO_FREEFORM === '1' && !!req.user?.is_admin;
-const FREEFORM_OFF = 'Free-form scripts are off on this server: they run AI-written Python here. An admin can turn them on with PORTAL_VIDEO_FREEFORM=1.';
+/** Free-form scripts: only when an admin has turned them on in the portal, and only for admins (see freeformEnabled). */
+const freeformAllowed = (req: { user?: { is_admin?: number } | null }) => freeformEnabled() && !!req.user?.is_admin;
+const FREEFORM_OFF = 'Free-form scripts are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer.';
 const hasScript = (plan: { shots: { script?: string }[] } | undefined) => !!plan?.shots.some(s => s.script);
 const why = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 300);
 

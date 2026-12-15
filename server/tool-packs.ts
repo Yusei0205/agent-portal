@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveKiroCmd } from './kiro-cmd.ts';
-import { rendererStatus, videoPython, VIDEO_REQUIREMENTS } from './video-render.ts';
+import { freeformEnabled, rendererStatus, setFreeformEnabled, videoPython, VIDEO_REQUIREMENTS } from './video-render.ts';
 import type { RendererStatus } from './video-render.ts';
 import { usesDynamoDb } from './repositories/backend.ts';
 import { router, sendJson, requireAuth } from './http.ts';
@@ -58,6 +58,8 @@ export interface ToolPack {
   installable: boolean;
   /** How to enable when not installable. */
   detail?: string;
+  /** Video renderer only: whether admins may use free-form scripts (an admin switches it in the Tools page). */
+  freeform?: boolean;
 }
 
 export type InstallStatus = 'pending' | 'running' | 'done' | 'failed';
@@ -367,6 +369,7 @@ export async function getToolPacks(): Promise<ToolPack[]> {
       status: jobStatus('video') ?? (video.ok && video.freeform !== false ? 'available' : 'not-available'),
       installable: true,
       detail: videoDetail(video),
+      freeform: freeformEnabled(),
     },
     {
       id: 'headroom',
@@ -911,6 +914,16 @@ export function registerToolPackRoutes(): void {
     if (new URL(req.url ?? '/', 'http://localhost').searchParams.get('refresh') === '1') clearPackCache();
     const packs = await getToolPacks();
     sendJson(res, 200, { packs });
+  }));
+
+  // PUT /api/settings/packs/video/freeform — an admin allows or stops free-form video scripts (they run AI-written Python here)
+  router.put('/api/settings/packs/video/freeform', requireAuth(async (req: PortalRequest, res: PortalResponse) => {
+    if (!requireAdmin(req, res)) return;
+    const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+    if (typeof enabled !== 'boolean') throw new HttpError(400, 'Send { "enabled": true } or { "enabled": false }.');
+    await setFreeformEnabled(enabled);
+    clearPackCache();
+    sendJson(res, 200, { freeform: enabled });
   }));
 
   // POST /api/settings/packs/:id/install — start an install job

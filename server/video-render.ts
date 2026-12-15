@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import { config } from './config.ts';
+import { getDb } from './db.ts';
+import { getSetting, setSetting } from './settings.ts';
 import type { renderInput } from './video-director.ts';
 
 /**
@@ -14,6 +16,15 @@ import type { renderInput } from './video-director.ts';
  */
 const SCRIPT = process.env.PORTAL_VIDEO_RENDERER || path.join(path.dirname(fileURLToPath(import.meta.url)), 'video-render', 'render.py');
 export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Free-form shots run Python written by the AI (or posted in a plan) on this server, and freeform.py's checks are not a security
+ * boundary: a script reached C functions through numpy. So they are off until an admin turns them on (Settings › Tools ›
+ * Video renderer), and then only admins may use them.
+ */
+const FREEFORM_SETTING = 'video.freeform';
+export const freeformEnabled = () => getSetting(getDb(), FREEFORM_SETTING) === 'true';
+export const setFreeformEnabled = (on: boolean) => setSetting(getDb(), FREEFORM_SETTING, String(on));
 export const INSTALL_HINT = 'pip install --user -r server/video-render/requirements.txt (Python 3.9+ with an OpenGL 3.3 driver)';
 
 type Job = z.input<typeof renderInput>;

@@ -38,6 +38,7 @@ import {
   clearPackCache,
 } from '../server/tool-packs.ts';
 import { setConfig } from '../server/config.ts';
+import { createTestDb } from './fixtures.ts';
 import type { Config } from '../server/config.ts';
 import { randomBytes } from 'node:crypto';
 import { DRAWIO_PIN, RENDERER_FILES } from '../server/drawio-pack.ts';
@@ -231,6 +232,7 @@ before(() => {
     awsRegion: 'us-east-1',
     deployTarget: null,
   } as Config);
+  createTestDb(); // the pack list reads the video free-form setting
 });
 
 afterEach(() => {

@@ -9,8 +9,6 @@ import { fileURLToPath } from 'node:url';
 // The routes run the renderer through a stand-in, so this file needs no GPU, Python packages or FFmpeg.
 process.env.PORTAL_VIDEO_PYTHON = process.execPath;
 process.env.PORTAL_VIDEO_RENDERER = fileURLToPath(new URL('./fixtures/fake-video-renderer.mjs', import.meta.url));
-// Free-form scripts are admin-only and off unless the server opts in; the free-form tests here run with it on.
-process.env.PORTAL_VIDEO_FREEFORM = '1';
 const { renderSessionVideo } = await import('../server/video-motion.ts');
 const { snapshotWorkDir } = await import('../server/output-files.ts');
 const { createTestServer, fetchJson, cleanup } = await import('./fixtures.ts');
@@ -24,10 +22,12 @@ async function signedIn() {
     email:'video@example.com',password:'password1234',name:'Admin',provider:'demo',
   }});
   const r = await fetchJson(baseUrl,'/api/projects',{method:'POST',cookie,body:{name:'Video'}});
+  // Free-form is off on a new portal; the admin allows it in Settings › Tools, as the free-form tests here need.
+  await fetchJson(baseUrl,'/api/settings/packs/video/freeform',{method:'PUT',cookie,body:{enabled:true}});
   return { baseUrl, cookie, url:'/api/projects/' + (r.body as {project:{id:string}}).project.id + '/video' };
 }
 
-test('free-form scripts run only when the server opts in, and only for admins: on every route that could run one',async()=>{
+test('free-form scripts run only after an admin allows them in the portal, and only for admins: on every route that could run one',async()=>{
   const {baseUrl,cookie,url}=await signedIn();
   const { getDb } = await import('../server/db.ts');
   const script={...shot,objects:[],script:'import numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)'};
@@ -37,17 +37,23 @@ test('free-form scripts run only when the server opts in, and only for admins: o
     fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body:{plan:{music:false,shots:[script]},portrait:false,seconds:6}}),
     fetchJson(baseUrl,url+'/preview',{method:'POST',cookie,body:{plan:{music:false,shots:[script]},portrait:false,seconds:6}}),
   ];
+  const toggle=(enabled:unknown)=>fetchJson(baseUrl,'/api/settings/packs/video/freeform',{method:'PUT',cookie,body:{enabled}});
+  const video=async()=>((await fetchJson(baseUrl,'/api/settings/packs',{cookie})).body as {packs:{id:string;freeform?:boolean}[]}).packs.find(p=>p.id==='video')!;
   try {
-    delete process.env.PORTAL_VIDEO_FREEFORM;
-    for(const r of await Promise.all(calls())){assert.equal(r.status,403,JSON.stringify(r.body));assert.match((r.body as {error:string}).error,/PORTAL_VIDEO_FREEFORM=1/);}
+    assert.equal((await toggle(false)).status,200);
+    assert.equal((await video()).freeform,false,'the Tools page shows the switch off');
+    for(const r of await Promise.all(calls())){assert.equal(r.status,403,JSON.stringify(r.body));assert.match((r.body as {error:string}).error,/Settings › Tools › Video renderer/);}
     assert.equal(((await fetchJson(baseUrl,url,{cookie})).body as {freeformAllowed:boolean}).freeformAllowed,false);
-    process.env.PORTAL_VIDEO_FREEFORM='1';
+    assert.equal((await toggle('yes')).status,400,'only true or false');
+    assert.equal((await toggle(true)).status,200);
+    assert.equal((await video()).freeform,true);
     getDb().prepare('UPDATE users SET is_admin = 0').run();
     for(const r of await Promise.all(calls())) assert.equal(r.status,403,'a project owner who is not an admin cannot run scripts');
+    assert.equal((await toggle(false)).status,403,'nor switch it');
     getDb().prepare('UPDATE users SET is_admin = 1').run();
     assert.equal(((await fetchJson(baseUrl,url,{cookie})).body as {freeformAllowed:boolean}).freeformAllowed,true);
-    assert.equal((await fetchJson(baseUrl,url+'/preview',{method:'POST',cookie,body:{plan:{music:false,shots:[script]},portrait:false,seconds:6}})).status,200,'an admin with the switch on can');
-  } finally {process.env.PORTAL_VIDEO_FREEFORM='1';await cleanup();}
+    assert.equal((await fetchJson(baseUrl,url+'/preview',{method:'POST',cookie,body:{plan:{music:false,shots:[script]},portrait:false,seconds:6}})).status,200,'an admin, once allowed, can');
+  } finally {await cleanup();}
 });
 
 test('duration runs from 5 seconds to 5 minutes, revisions are not capped, and long renders get a longer time limit',async()=>{
