@@ -82,7 +82,8 @@ test('selecting an agent node shows its task and result; the session node shows 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
-
+
+
 
 test('the session shows its agents above the conversation: an orbit with each agent\'s current action, tabs, and a transcript per agent', async () => {
   const bundle = await build({
@@ -177,10 +178,14 @@ createRoot(document.getElementById('root')).render(<SessionAgentsStrip workflowI
     // Zoom controls and the keyboard change the zoom.
     const zoom = page.locator('.orbit-zoom span');
     const before = await zoom.innerText();
+    // Wait for the label to re-render after each input: read at once, it can still show the old zoom on a busy machine.
+    const zoomText = (t: string, same: boolean) => page.waitForFunction(([want, eq]) => (document.querySelector('.orbit-zoom span')?.textContent === want) === eq, [t, same] as const, { timeout: 5000 });
     await page.getByRole('button', { name: 'Zoom in' }).click();
+    await zoomText(before, false);
     assert.notEqual(await zoom.innerText(), before);
     await page.locator('.orbit').focus();
     await page.keyboard.press('0');
+    await zoomText(before, true).catch(() => {});
     assert.equal(await zoom.innerText(), before, '0 fits the view again');
 
     // The links are nerve fibres with signals travelling along them: bright ones to the agent that is working, a faint one
