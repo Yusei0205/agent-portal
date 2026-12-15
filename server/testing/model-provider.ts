@@ -285,7 +285,8 @@ Reply with the requested output only: no explanation, no markdown fences, no que
 
   // kiro-cli thinks hard by default and drafts long answers twice (in its notes, then as the reply): the video director
   // measured 13+ minutes at the default and about 3 minutes at low, so the director defaults to low.
-  const kiroEffort = effort ?? (opts.directorVision ? 'low' : null);
+  // Director calls: any higher effort made Kiro draft the answer in hidden thinking for 15+ min (70K+ characters at xhigh), so the director always runs at low.
+  const kiroEffort = opts.directorVision ? 'low' : effort;
   // A Kiro sign-in on a portal with no Kiro runner (a local install): run kiro-cli here with the person's own API key.
   if (personalEngine === 'kiro' && createdBy) {
     const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);

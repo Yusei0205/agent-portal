@@ -76,7 +76,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [models,setModels]=useState([]);
   const [modelError,setModelError]=useState('');
   const [model,setModel]=useState('');
-  const [effort,setEffort]=useState('');
+  const [effort,setEffort]=useState('low');
   const [freeform,setFreeform]=useState(false);
   const voice=requestedVoice(prompt);
   const [resolution,setResolution]=useState(1080);
