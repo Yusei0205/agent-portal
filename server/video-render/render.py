@@ -9,7 +9,7 @@ Turns a shot list (JSON, made by the AI director) into an MP4:
 
 Commands (all print JSON lines on stdout):
   render.py check
-  render.py preview JOB.json   one PNG per shot into JOB["outDir"]
+  render.py preview JOB.json   six PNGs per shot into JOB["outDir"]
   render.py render  JOB.json   JOB["out"] = the MP4; {"progress": 0..1} lines while it runs
   render.py validate JOB.json  check and dry-run the shots' scene programs; {"ok": bool, "error": str}
 
@@ -1173,16 +1173,21 @@ def render_preview(job):
     scene = Scene(width, height, job.get("images", []))
     each, _ = timeline(job)
     os.makedirs(job["outDir"], exist_ok=True)
-    files, tiles = [], []
+    files, shots, times, tiles = [], [], [], []
     for i, shot in enumerate(job["shots"]):
-        frame = np.array(scene.frame(shot, 0.45, i * each + each * 0.45, 1.0, job["seconds"]))
         layer = caption_layer(shot.get("caption", ""), width, height)
-        overlay(frame, layer, 1.0)
-        path = os.path.join(job["outDir"], f"shot-{i + 1}.png")
-        image = Image.fromarray(frame)
-        image.save(path)
-        files.append(path)
-        tiles.append(image)
+        # The same instants as review_frames, so the person can check the whole shot, not one moment.
+        for j, t in enumerate(REVIEW_TIMES):
+            frame = np.array(scene.frame(shot, t, (i + t) * each, 1.0, job["seconds"]))
+            overlay(frame, layer, 1.0)
+            path = os.path.join(job["outDir"], f"shot-{i + 1}-{j + 1}.png")
+            image = Image.fromarray(frame)
+            image.save(path)
+            files.append(path)
+            shots.append(i + 1)
+            times.append(t)
+            if j == 0:
+                tiles.append(image)
     sheet = Image.new("RGB", (sum(tile.width for tile in tiles), height))
     x = 0
     for tile in tiles:
@@ -1190,7 +1195,7 @@ def render_preview(job):
         x += tile.width
     sheet_path = os.path.join(job["outDir"], "sheet.png")
     sheet.save(sheet_path)
-    print(json.dumps({"files": files, "sheet": sheet_path}), flush=True)
+    print(json.dumps({"files": files, "shots": shots, "at": times, "sheet": sheet_path}), flush=True)
 
 
 def render_video(job):
@@ -1338,6 +1343,14 @@ def check():
             ctx.release()
         except Exception as error:
             result["error"] = f"OpenGL context: {error}"
+        try:
+            import freeform
+            problem = freeform.check_sandbox()
+        except Exception as error:
+            problem = f"{type(error).__name__}: {error}"
+        result["freeform"] = problem is None
+        if problem:
+            result["freeformError"] = problem
     print(json.dumps(result), flush=True)
 
 

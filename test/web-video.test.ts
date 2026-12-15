@@ -84,7 +84,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     await page.getByAltText('Shot 1 preview').waitFor();
     assert.equal(planned.references.length,1);
     assert.equal(planned.references[0].mime_type,'image/png');
-    assert.deepEqual({...planned},{references:planned.references,shareImages:false,revisions:2,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
+    assert.deepEqual({...planned},{references:planned.references,shareImages:false,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
       credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',freeform:false,timeoutMinutes:15,voice:null});
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
@@ -112,7 +112,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     });
 });
 
-test('AI director duration is a 5 second to 5 minute slider and revisions is a typed number', async () => {
+test('AI director duration is a 5 second to 5 minute slider and revisions are not capped', async () => {
   await withStudio(async page=>{
     const base='http://localhost/api/projects/test/video';
     let planned:any;
@@ -131,17 +131,64 @@ test('AI director duration is a 5 second to 5 minute slider and revisions is a t
     await page.getByText('Duration: 1 min 35 s').waitFor();
     assert.equal(await slider.getAttribute('aria-valuetext'),'1 min 35 s');
     await page.getByText('Advanced settings').click();
-    const revisions=page.getByLabel(/Automatic revisions/);
-    assert.equal(await revisions.inputValue(),'2');
-    await revisions.fill('25');
-    await revisions.blur();
-    assert.equal(await revisions.inputValue(),'10','values above the limit become 10');
-    await revisions.fill('7');
+    assert.equal(await page.getByLabel(/Automatic revisions/).count(),0,'there is no revision cap to set');
     await page.getByLabel('Describe your video').fill('A long flight');
     await page.getByRole('button',{name:'Generate video'}).click();
     await page.getByText('Shot 1 clipped').waitFor();
     assert.equal(planned.seconds,95);
-    assert.equal(planned.revisions,7);
+    assert.equal('revisions' in planned,false);
+  });
+});
+
+test('when the director runs out of time, Continue revising carries on from the last plan and its issues', async()=>{
+  await withStudio(async page=>{
+    const base='http://localhost/api/projects/test/video';
+    const sent:any[]=[];
+    const plan={music:false,shots:[{image:0,caption:'Hi',sky:'#112233',horizon:'#554433',camera:'push',objects:[]}]};
+    await page.route(base+'/direct',route=>{
+      sent.push(route.request().postDataJSON());
+      const review=sent.length===1?{reviewed:false,issues:['Shot 1 appears blank'],revisions:3,timedOut:true}:{reviewed:false,issues:[],revisions:1};
+      return route.fulfill({json:{review,plan}});
+    });
+    await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[]}}));
+    await page.route(base+'/preview',route=>route.fulfill({json:{frames:[1,2].map(n=>({shot:1,at:n/10,data:''}))}}));
+    await page.route(base+'/render',route=>route.fulfill({json:{data:Buffer.from('mock').toString('base64')}}));
+    await page.getByLabel('Describe your video').fill('A cartoon chase');
+    await page.getByRole('button',{name:'Generate video'}).click();
+    const next=page.getByRole('button',{name:'Continue revising'});
+    await next.waitFor();
+    assert.equal(await page.getByAltText('Shot 1 preview at 10%').count(),1,'every preview frame is shown with its place in the shot');
+    assert.equal(await page.getByAltText('Shot 1 preview at 20%').count(),1);
+    assert.equal(sent[0].timeoutMinutes,15,'the Director time limit is still sent');
+    await next.click();
+    await page.getByRole('link',{name:'Download MP4'}).waitFor();
+    assert.deepEqual(sent[1].refine,{plan,request:'Fix the remaining issues: Shot 1 appears blank'});
+    assert.equal(await next.count(),0,'the button goes once the checks pass');
+  });
+});
+
+test('after a refresh the page follows the running director job, then shows its brief, plan and preview frames; Cancel stops it on the server', async()=>{
+  await withStudio(async page=>{
+    const base='http://localhost/api/projects/test/video';
+    const plan={music:false,shots:[{image:0,caption:'Kitchen chase',sky:'#112233',horizon:'#554433',camera:'push',objects:[]}]};
+    let polls=0, cancelled=0;
+    const job=(busy:boolean)=>({busy,prompt:'Tom chases Jerry',seconds:15,portrait:false,plan:busy?null:plan,review:busy?null:{reviewed:false,issues:[],revisions:1},error:null});
+    await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[{at:Date.now(),text:'Kiro CLI is still working'}],director:job(++polls<4)}}));
+    await page.route(base+'/preview',route=>route.fulfill({json:{frames:[{shot:1,at:.04,data:''}]}}));
+    await page.reload();
+    await page.getByText('The director is planning your scenes…').waitFor();
+    assert.equal(await page.getByLabel('Describe your video').inputValue(),'Tom chases Jerry','the brief comes back');
+    await page.getByAltText('Shot 1 preview at 4%').waitFor();
+    assert.equal(await page.getByLabel('Shot 1').inputValue(),'Kitchen chase','the plan comes back');
+    assert.equal(await page.getByText('Duration: 15 seconds').count(),1);
+
+    polls=0;
+    await page.route(base+'/direct/cancel',route=>{cancelled++;return route.fulfill({json:{ok:true,cancelled:true}});});
+    await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[],director:job(cancelled===0)}}));
+    await page.reload();
+    await page.getByRole('button',{name:'Cancel'}).click();
+    for(let i=0;i<50&&!cancelled;i++) await page.waitForTimeout(20);
+    assert.equal(cancelled,1,'Cancel tells the server to stop the job');
   });
 });
 
@@ -183,7 +230,7 @@ test('unresolved review holds export, excludes narration and requires fresh cons
   });
 });
 
-test('the video library lists saved videos and deletes one after a second click', async () => {
+test('the Gallery tab lists saved videos apart from the progress, and deletes one after a second click', async () => {
   await withStudio(async page=>{
     let videos=[{id:'11111111-1111-1111-1111-111111111111',projectId:'test',title:'Blue whale',seconds:10,bytes:2097152,createdAt:'2026-12-15T01:00:00.000Z'}];
     const deleted:string[]=[];
@@ -193,13 +240,28 @@ test('the video library lists saved videos and deletes one after a second click'
       return route.fulfill({status:200,contentType:'video/mp4',body:''});
     });
     await page.reload();
+    const gallery=page.getByRole('tab',{name:'Gallery (1)'});
+    await gallery.waitFor();
+    assert.equal(await page.getByRole('tab',{name:'Progress'}).getAttribute('aria-selected'),'true','the page opens on the current generation');
+    assert.equal(await page.getByText('Blue whale').count(),0,'saved videos stay out of the progress view');
+    await gallery.click();
     await page.getByText('Blue whale').waitFor();
     await page.getByText(/1 saved on this server, 2.0 MB/).waitFor();
+    assert.equal(await page.getByText('Start with a brief').count(),0,'the progress view is hidden in the gallery');
+    const thumb=page.getByLabel('Thumbnail: Blue whale');
+    assert.match(await thumb.getAttribute('src')??'',/\/library\/11111111-1111-1111-1111-111111111111#t=1$/,'each card shows the video itself as its thumbnail');
+    assert.equal(await thumb.getAttribute('preload'),'metadata','only the start of the file loads');
+    await page.getByRole('button',{name:'Play'}).click();
+    assert.equal(await page.getByLabel('Saved video: Blue whale').getAttribute('controls'),'','Play swaps the thumbnail for a player');
+    await page.getByRole('button',{name:'Stop'}).click();
+    await thumb.waitFor();
     await page.getByRole('button',{name:'Delete Blue whale'}).click();
     assert.equal(deleted.length,0,'one click only asks to confirm');
     await page.getByRole('button',{name:'Confirm delete Blue whale'}).click();
     await page.getByText('Blue whale').waitFor({state:'detached'});
     assert.deepEqual(deleted,['http://localhost/api/projects/test/video/library/11111111-1111-1111-1111-111111111111']);
+    await page.getByText('No saved videos yet.').waitFor();
+    assert.equal(await page.getByRole('tab',{name:'Gallery'}).count(),1,'the count goes when the gallery is empty');
   });
 });
 
@@ -211,6 +273,23 @@ test('AI director explains how to install the renderer when the server has none'
     await page.getByLabel('Describe your video').fill('A rocket');
     assert.equal(await page.getByRole('button',{name:'Generate video'}).isDisabled(),true);
     assert.equal(await page.getByRole('button',{name:/Generate scenes|Regenerate scenes/}).count(),0,'only Generate video is offered');
+    assert.equal(await page.getByRole('link',{name:/Install it in Settings › Tools › Video renderer/}).getAttribute('href'),'#/settings?tab=tools','one click to the Install button');
+  });
+});
+
+test('free-form mode is blocked with a fix link when its sandbox cannot load the Python packages', async () => {
+  await withStudio(async page=>{
+    await page.route('http://localhost/api/projects/test/video',route=>route.fulfill({json:{ok:true,gpu:'Test GPU',install:'pip install',freeformAllowed:true,freeform:false,freeformError:"ModuleNotFoundError: No module named 'numpy'",voices:[]}}));
+    await page.reload();
+    await page.getByLabel('Describe your video').fill('A cartoon chase');
+    const generate=page.getByRole('button',{name:'Generate video'});
+    await generate.waitFor();
+    assert.equal(await generate.isDisabled(),false,'scenes still render without free-form');
+    await page.getByText('Advanced settings').click();
+    await page.getByLabel(/Free-form script mode/).check();
+    await page.getByText(/No module named 'numpy'/).waitFor();
+    assert.equal(await generate.isDisabled(),true);
+    assert.equal(await page.getByRole('link',{name:/Fix it in Settings › Tools › Video renderer/}).getAttribute('href'),'#/settings?tab=tools');
   });
 });
 

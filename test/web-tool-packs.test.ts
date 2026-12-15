@@ -84,3 +84,37 @@ test('tool packs never label failed, disconnected or rejected installs as succes
     assert.ok(refreshes >= 5, 'status reloads bypass the detection cache after installs and manual refresh');
   } finally { await browser.close(); }
 });
+
+test('an admin allows or stops free-form video scripts from the Video renderer row', async () => {
+  const bundled = await build({ stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import Secrets from './web/src/pages/settings/Secrets.jsx';createRoot(document.getElementById('root')).render(<Secrets/>);`, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'a.js', jsx: 'automatic' });
+  const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
+  try {
+    const page = await browser.newPage();
+    const puts: unknown[] = [];
+    let refuse = false;
+    await page.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (url.endsWith('/api/settings/packs/video/freeform')) {
+        puts.push(route.request().postDataJSON());
+        return route.fulfill(refuse ? { status: 403, json: { error: 'Admin access required' } } : { json: { freeform: true } });
+      }
+      if (url.includes('/api/settings/packs')) return route.fulfill({ json: { packs: [
+        { id: 'video', name: 'Video renderer', status: 'available', installable: true, detail: 'Ready on Apple M4.', freeform: false },
+      ] } });
+      if (url.endsWith('/a.js')) return route.fulfill({ contentType: 'text/javascript', body: bundled.outputFiles[0].text });
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><div id="root"></div><script type="module" src="/a.js"></script>' });
+    });
+    await page.goto('http://portal.test/');
+    const box = page.getByLabel(/Allow free-form scripts \(admins only\)/);
+    await box.waitFor();
+    assert.equal(await box.isChecked(), false, 'off on a new portal');
+    // The box follows the server's answer, so it changes only after the save.
+    await box.click();
+    await page.waitForFunction(() => (document.querySelector('input[type=checkbox]') as HTMLInputElement).checked);
+    assert.deepEqual(puts, [{ enabled: true }]);
+    refuse = true;
+    await box.click();
+    await page.getByText('Admin access required').waitFor();
+    assert.equal(await box.isChecked(), true, 'a refused change leaves it as it was');
+  } finally { await browser.close(); }
+});

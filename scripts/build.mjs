@@ -193,7 +193,7 @@ if (!webOnly) {
   // The bundled server resolves Python workers relative to dist/server.mjs.
   const renderer = path.join(out, 'video-render');
   fs.mkdirSync(renderer, { recursive: true });
-  for (const file of ['render.py', 'voice.py', 'program.py', 'requirements.txt']) {
+  for (const file of ['render.py', 'voice.py', 'program.py', 'canvas2d.py', 'freeform.py', 'requirements.txt']) {
     fs.copyFileSync(path.join(root, 'server/video-render', file), path.join(renderer, file));
   }
   if (['darwin','linux'].includes(process.platform)) {

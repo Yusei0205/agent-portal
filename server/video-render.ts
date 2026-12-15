@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import { config } from './config.ts';
+import { getDb } from './db.ts';
+import { getSetting, setSetting } from './settings.ts';
 import type { renderInput } from './video-director.ts';
 
 /**
@@ -14,7 +16,16 @@ import type { renderInput } from './video-director.ts';
  */
 const SCRIPT = process.env.PORTAL_VIDEO_RENDERER || path.join(path.dirname(fileURLToPath(import.meta.url)), 'video-render', 'render.py');
 export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
-export const INSTALL_HINT = 'pip install -r server/video-render/requirements.txt (Python 3.10+ with an OpenGL 3.3 driver; FFmpeg on PATH or via imageio-ffmpeg)';
+
+/**
+ * Free-form shots run Python written by the AI (or posted in a plan) on this server, and freeform.py's checks are not a security
+ * boundary: a script reached C functions through numpy. So they are off until an admin turns them on (Settings › Tools ›
+ * Video renderer), and then only admins may use them.
+ */
+const FREEFORM_SETTING = 'video.freeform';
+export const freeformEnabled = () => getSetting(getDb(), FREEFORM_SETTING) === 'true';
+export const setFreeformEnabled = (on: boolean) => setSetting(getDb(), FREEFORM_SETTING, String(on));
+export const INSTALL_HINT = 'pip install --user -r server/video-render/requirements.txt (Python 3.9+ with an OpenGL 3.3 driver)';
 
 type Job = z.input<typeof renderInput>;
 
@@ -35,20 +46,22 @@ export const voiceDir = () => {
   if (process.env.PORTAL_VIDEO_VOICE_DIR) return process.env.PORTAL_VIDEO_VOICE_DIR;
   try { return path.join(config.dataDir, 'video-voices'); } catch { return path.resolve('data', 'video-voices'); } // before the server has loaded its config (standalone tests)
 };
-export interface RendererStatus { ok: boolean; missing?: string[]; gpu?: string; error?: string; install: string }
+export interface RendererStatus { ok: boolean; missing?: string[]; gpu?: string; error?: string; install: string; freeform?: boolean; freeformError?: string }
 
 /** Which voices are already on this server (the others download when first used). */
 export async function voiceStatus() {
   return Promise.all(VOICES.map(async v => ({ ...v, ready: await fs.access(path.join(voiceDir(), v.id + '.onnx')).then(() => true, () => false) })));
 }
 
-function python() { return process.env.PORTAL_VIDEO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'); }
+export function videoPython() { return process.env.PORTAL_VIDEO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'); }
+/** The renderer's Python packages, next to render.py (also in dist/video-render). */
+export const VIDEO_REQUIREMENTS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'video-render', 'requirements.txt');
 
 /** Run the script; every stdout line that is JSON goes to onLine, the last one is returned. */
 function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; onLine?: (line: any) => void }): Promise<any> {
   return new Promise((resolve, reject) => {
     opts.signal?.throwIfAborted();
-    const child = spawn(python(), [SCRIPT, ...args], { env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(videoPython(), [SCRIPT, ...args], { env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let buffer = '', last: any = null, stderr = '', done = false;
     const finish = (error?: Error) => {
       if (done) return;
@@ -71,7 +84,7 @@ function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; on
       }
     });
     child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
-    child.on('error', error => finish(new Error((error as NodeJS.ErrnoException).code === 'ENOENT' ? `Python was not found (${python()}).` : error.message)));
+    child.on('error', error => finish(new Error((error as NodeJS.ErrnoException).code === 'ENOENT' ? `Python was not found (${videoPython()}).` : error.message)));
     child.on('close', code => {
       if (code === 0) return finish();
       const detail = stderr.trim().split('\n').filter(Boolean).pop() || `exit code ${code}`;
@@ -83,12 +96,12 @@ function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; on
 let cached: { at: number; value: RendererStatus } | null = null;
 
 /** Run each shot's scene program at the review instants, midpoint and boundaries. Resolves to the first problem found, or null when all is well. */
-export async function checkPrograms(shots: { program?: string; canvas?: string; script?: string; look?: string }[], signal?: AbortSignal): Promise<string | null> {
+export async function checkPrograms(shots: { program?: string; canvas?: string; script?: string; look?: string }[], signal?: AbortSignal, seconds?: number): Promise<string | null> {
   if (!shots.some(s => s.program || s.canvas || s.script)) return null;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
   try {
     const file = path.join(dir, 'job.json');
-    await fs.writeFile(file, JSON.stringify({ shots }));
+    await fs.writeFile(file, JSON.stringify({ shots, ...(seconds ? { seconds } : {}) }));
     const r = await run(['validate', file], { signal, timeoutMs: 40_000 });
     return r?.ok ? null : String(r?.error || 'The scene program failed.');
   } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
@@ -99,7 +112,7 @@ export async function rendererStatus(force = false): Promise<RendererStatus> {
   let value: RendererStatus;
   try {
     const r = await run(['check'], { timeoutMs: 30_000 });
-    value = { ok: !!r?.ok, missing: r?.missing, gpu: r?.gpu, error: r?.ok ? undefined : r?.error, install: INSTALL_HINT };
+    value = { ok: !!r?.ok, missing: r?.missing, gpu: r?.gpu, error: r?.ok ? undefined : r?.error, install: INSTALL_HINT, freeform: r?.freeform, freeformError: r?.freeformError };
   } catch (error) {
     value = { ok: false, error: (error as Error).message, install: INSTALL_HINT };
   }
@@ -130,13 +143,14 @@ export async function reviewFrames(job: Job, signal?: AbortSignal) {
   } finally { await fs.rm(work.dir,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }
 }
 
-/** One PNG per shot (base64), drawn at the middle of the shot with its caption. */
-export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ shot: number; data: string }[]> {
+/** PNGs (base64) with captions: six per shot across the shot (`at` 0..1), or one per shot from an older renderer. */
+export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ shot: number; at?: number; data: string }[]> {
   const work = await stage(job, {});
   try {
     const r = await run(['preview', work.file], { signal, timeoutMs: 120_000 });
     const files: string[] = r?.files ?? [];
-    return await Promise.all(files.map(async (file, i) => ({ shot: i + 1, data: (await fs.readFile(file)).toString('base64') })));
+    const shots: number[] | undefined = r?.shots, at: number[] | undefined = r?.at;
+    return await Promise.all(files.map(async (file, i) => ({ shot: shots?.[i] ?? i + 1, ...(at ? { at: at[i] } : {}), data: (await fs.readFile(file)).toString('base64') })));
   } finally { await fs.rm(work.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 

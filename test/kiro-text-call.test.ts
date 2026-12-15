@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
@@ -45,6 +45,104 @@ describe('callTextModel with a personal Kiro API key and no runner', () => {
     const args = (JSON.parse(out.trim().split('\n').pop()!) as { args: string[] }).args;
     assert.equal(args[args.indexOf('--effort') + 1], 'xhigh');
     assert.match(lines[0], /limit 45 min/);
+  });
+
+  it('tells the model to answer in its reply without tools, since none is trusted', async () => {
+    const echo = path.join(dir, 'echo-kiro.mjs');
+    await fs.writeFile(echo, "let s = ''; process.stdin.on('data', d => { s += d; }).on('end', () => console.log(JSON.stringify({ prompt: s })));\n");
+    process.env.PORTAL_KIRO_FAKE = echo;
+    try {
+      const out = await callTextModel('Write the script', 'brief', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5' });
+      const { prompt } = JSON.parse(out.trim().split('\n').pop()!) as { prompt: string };
+      assert.match(prompt, /^Write the script\n\nbrief/);
+      assert.match(prompt, /Do not use tools, write files or ask questions\.\n$/);
+    } finally { process.env.PORTAL_KIRO_FAKE = path.join(dir, 'fake-kiro.mjs'); }
+  });
+
+  it('fails with the reason when Kiro finishes with no answer, and reads the answer from chunks when finalText is empty', async () => {
+    const fake = path.join(dir, 'events-kiro.mjs');
+    const run = async (events: object[]) => {
+      await fs.writeFile(fake, `process.stdin.resume().on('end', () => { for (const e of ${JSON.stringify(events)}) console.log(JSON.stringify(e)); });\n`);
+      process.env.PORTAL_KIRO_FAKE = fake;
+      return callTextModel('s', 'u', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5' });
+    };
+    const thought = { type: 'sessionUpdate', data: { update: { sessionUpdate: 'agent_thought_chunk', content: { text: 'drafting the whole script here…' } } } };
+    try {
+      await assert.rejects(run([thought, { type: 'runFinished', data: { status: 'success', stopReason: 'max_tokens', finalText: '' } }]),
+        /no answer \(31 characters of working notes\): the model used up its output budget while reasoning\. Lower the effort/);
+      await assert.rejects(run([{ type: 'runFinished', data: { status: 'success', stopReason: 'end_turn', finalText: '' } }]), /no answer .*stop reason: end_turn/);
+      const chunk = { type: 'sessionUpdate', data: { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'the script' } } } };
+      assert.equal(await run([chunk, { type: 'runFinished', data: { status: 'success', stopReason: 'end_turn', finalText: '' } }]), 'the script');
+    } finally { process.env.PORTAL_KIRO_FAKE = path.join(dir, 'fake-kiro.mjs'); }
+  });
+
+  it('Cancel stops kiro-cli at once instead of leaving it running until it finishes', async () => {
+    const slow = path.join(dir, 'slow-kiro.mjs'), pidFile = path.join(dir, 'slow.pid');
+    await fs.writeFile(slow, `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);\n`.replace("require('node:fs')", "(await import('node:fs'))"));
+    process.env.PORTAL_KIRO_FAKE = slow;
+    try {
+      const stop = new AbortController();
+      const lines: string[] = [];
+      const call = callTextModel('s', 'u', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', signal: stop.signal, onProgress: t => lines.push(t) });
+      for (let i = 0; i < 100 && !(await fs.stat(pidFile).catch(() => null)); i++) await new Promise(r => setTimeout(r, 50));
+      const pid = Number(await fs.readFile(pidFile, 'utf8'));
+      const started = Date.now();
+      stop.abort(new Error('Cancelled by the person'));
+      await assert.rejects(call, /Cancelled by the person/);
+      assert.ok(Date.now() - started < 2000, 'the call ends right away');
+      await new Promise(r => setTimeout(r, 200));
+      assert.throws(() => process.kill(pid, 0), 'the kiro-cli process is gone');
+      assert.ok(lines.includes('Cancelled: Kiro CLI stopped'));
+    } finally { process.env.PORTAL_KIRO_FAKE = path.join(dir, 'fake-kiro.mjs'); }
+  });
+
+  it('stops a runaway: many working notes and no reply end the call early, with the process stopped', async () => {
+    const fake = path.join(dir, 'runaway-kiro.mjs'), pidFile = path.join(dir, 'runaway.pid');
+    const thought = JSON.stringify({ type: 'sessionUpdate', data: { update: { sessionUpdate: 'agent_thought_chunk', content: { text: 'def frame(t, w, h): ...'.padEnd(40, '.') } } } });
+    await fs.writeFile(fake, `(await import('node:fs')).writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => console.log(${JSON.stringify(thought)}), 5);\n`);
+    process.env.PORTAL_KIRO_FAKE = fake;
+    try {
+      const started = Date.now();
+      await assert.rejects(callTextModel('s', 'u', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', runawayNotes: 200 }),
+        (e: Error) => e.name === 'KiroRunawayError' && /no answer: \d+ characters of working notes and none of the reply/.test(e.message));
+      assert.ok(Date.now() - started < 5000);
+      await new Promise(r => setTimeout(r, 200));
+      assert.throws(() => process.kill(Number(readFileSync(pidFile, 'utf8')), 0), 'the kiro-cli process is gone');
+    } finally { process.env.PORTAL_KIRO_FAKE = path.join(dir, 'fake-kiro.mjs'); }
+  });
+
+  it('file mode: Kiro writes the answer to a file in a fenced temp folder, the file is returned and the folder deleted', async () => {
+    const fake = path.join(dir, 'writer-kiro.mjs'), seenFile = path.join(dir, 'writer-seen.json');
+    // Records where it ran, its arguments and its agent; streams long notes and a tool call (not a runaway); writes the file.
+    await fs.writeFile(fake, `import fs from 'node:fs'; import path from 'node:path';
+let prompt = ''; process.stdin.on('data', d => { prompt += d; }).on('end', () => {
+  const cwd = process.cwd();
+  const agent = JSON.parse(fs.readFileSync(path.join(cwd, '.kiro/agents/portal-writer.json'), 'utf8'));
+  fs.writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({ cwd, args: process.argv.slice(2), agent, prompt }));
+  const ev = (u) => console.log(JSON.stringify({ type: 'sessionUpdate', data: { update: u } }));
+  for (let i = 0; i < 10; i++) ev({ sessionUpdate: 'agent_thought_chunk', content: { text: 'x'.repeat(100) } });
+  ev({ sessionUpdate: 'tool_call', title: 'Write File', rawInput: { path: './video.py' } });
+  for (let i = 0; i < 10; i++) ev({ sessionUpdate: 'agent_thought_chunk', content: { text: 'x'.repeat(100) } });
+  fs.writeFileSync(path.join(cwd, 'video.py'), 'def frame(t, w, h):\\n    pass\\n');
+  console.log(JSON.stringify({ type: 'runFinished', data: { status: 'success', stopReason: 'end_turn', finalText: 'done' } }));
+});
+`);
+    process.env.PORTAL_KIRO_FAKE = fake;
+    try {
+      const lines: string[] = [];
+      const out = await callTextModel('Write the script', 'brief', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', kiroOutputFile: 'video.py', runawayNotes: 1000, onProgress: t => lines.push(t) });
+      assert.equal(out, 'def frame(t, w, h):\n    pass', 'the file is the answer, not the reply "done"');
+      const seen = JSON.parse(await fs.readFile(seenFile, 'utf8')) as { cwd: string; args: string[]; agent: any; prompt: string };
+      assert.ok(seen.args.includes('--agent') && seen.args[seen.args.indexOf('--agent') + 1] === 'portal-writer' && seen.args.includes('--trust-workspace'));
+      assert.ok(!seen.args.some(a => a.startsWith('--trust-tools') || a === '--trust-all-tools' || a === '-a'), 'no tool is trusted beyond the agent');
+      assert.deepEqual(seen.agent.tools, ['fs_write'], 'file writing is the only tool');
+      assert.deepEqual(seen.agent.toolsSettings.fs_write.allowedPaths, [path.join(seen.cwd, '**')], 'fenced to its own folder');
+      assert.match(path.basename(seen.cwd), /^portal-kiro-write-/);
+      assert.match(seen.prompt, /write the complete output to \.\/video\.py with your write tool/);
+      assert.ok(lines.includes('Kiro CLI is writing video.py'), 'notes after the tool call are not a runaway');
+      assert.equal(await fs.stat(seen.cwd).catch(() => null), null, 'the folder is deleted');
+      await assert.rejects(callTextModel('s', 'u', { createdBy: userId, credentialId, kiroOutputFile: '../escape.py' }), /plain file name/);
+    } finally { process.env.PORTAL_KIRO_FAKE = path.join(dir, 'fake-kiro.mjs'); }
   });
 
   it('reports progress lines while kiro-cli works', async () => {

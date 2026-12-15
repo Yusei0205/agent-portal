@@ -39,7 +39,11 @@ function timeAgo(iso) {
 }
 
 export default function Settings({ user }) {
-  const [tab, setTab] = useState('provider');
+  // #/settings?tab=tools opens a tab directly (the Video page links to the Video renderer pack).
+  const [tab, setTab] = useState(() => {
+    const asked = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('tab');
+    return TABS.some((t) => t.id === asked) ? asked : 'provider';
+  });
   const uiLevel = useUiLevel();
   const visibleTabs = uiLevel === 'advanced' ? TABS : TABS.filter((t) => !t.advanced || t.id === tab);
   const [settings, setSettings] = useState(null);

@@ -414,7 +414,8 @@ async function expandRailSection(page: Page, label: string): Promise<void> {
   await page.waitForSelector(`.rail .rail-section-toggle[aria-expanded="true"]:text-is("${label}")`, { timeout: 3000 });
 }
 
-async function goto(page: Page, hash: string, wait = 800): Promise<void> {
+// A short settle after each navigation; the shared checks below retry until the page shows what they look for.
+async function goto(page: Page, hash: string, wait = 200): Promise<void> {
   await page.goto(`${BASE}/#${hash}`, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(wait);
 }
@@ -428,29 +429,33 @@ async function assertNoPlaceholder(page: Page): Promise<void> {
   }
 }
 
+/** Read texts until `ok` holds or the time is up, then return the last read: a page still rendering is not a failure yet. */
+async function settledTexts(read: () => Promise<string[]>, ok: (texts: string[]) => boolean, timeoutMs = 8_000): Promise<string[]> {
+  const until = Date.now() + timeoutMs;
+  let texts = await read();
+  while (!ok(texts) && Date.now() < until) {
+    await new Promise(r => setTimeout(r, 100));
+    texts = await read();
+  }
+  return texts;
+}
+
 async function assertHeading(page: Page, ...patterns: (string | RegExp)[]): Promise<void> {
   await page.waitForSelector('h1, h2', { timeout: 8_000 });
+  const matches = (texts: string[], p: string | RegExp) =>
+    texts.some(t => (typeof p === 'string' ? t.toLowerCase().includes(p.toLowerCase()) : p.test(t)));
+  const texts = await settledTexts(() => page.locator('h1, h2').allTextContents(), ts => patterns.every(p => matches(ts, p)));
   await assertNoPlaceholder(page);
-  if (patterns.length === 0) return;
-
-  const texts = await page.locator('h1, h2').allTextContents();
   for (const p of patterns) {
-    const found = texts.some(t =>
-      typeof p === 'string' ? t.toLowerCase().includes(p.toLowerCase()) : p.test(t),
-    );
-    if (!found) {
-      throw new Error(`No heading contains ${JSON.stringify(p)}. Found: ${JSON.stringify(texts)}`);
-    }
+    if (!matches(texts, p)) throw new Error(`No heading contains ${JSON.stringify(p)}. Found: ${JSON.stringify(texts)}`);
   }
 }
 
 async function assertTabsExist(page: Page, expected: string[]): Promise<void> {
-  const tabTexts = await page.locator('.tab-btn, [role="tab"]').allTextContents();
+  const has = (texts: string[], tab: string) => texts.some(t => t.trim().toLowerCase().includes(tab.toLowerCase()));
+  const tabTexts = await settledTexts(() => page.locator('.tab-btn, [role="tab"]').allTextContents(), ts => expected.every(tab => has(ts, tab)));
   for (const tab of expected) {
-    const found = tabTexts.some(t => t.trim().toLowerCase().includes(tab.toLowerCase()));
-    if (!found) {
-      throw new Error(`Tab "${tab}" not found. Tabs: ${JSON.stringify(tabTexts)}`);
-    }
+    if (!has(tabTexts, tab)) throw new Error(`Tab "${tab}" not found. Tabs: ${JSON.stringify(tabTexts)}`);
   }
 }
 

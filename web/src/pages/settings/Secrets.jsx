@@ -35,6 +35,11 @@ const PACK_NOTES = {
     installNote: null,
     docsNote: 'npm install pdfjs-dist docx exceljs pptxgenjs',
   },
+  video: {
+    what: 'AI director videos (Create › Video): Python packages for scene, cartoon and free-form shots, and the voice-over',
+    installNote: 'Installs for the Python the portal renders with. Restart is not needed.',
+    docsNote: null,
+  },
   headroom: {
     what: 'Anthropic API proxy for rate-limit management',
     installNote: null,
@@ -46,6 +51,7 @@ export default function Secrets() {
   const [packs, setPacks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [freeformError, setFreeformError] = useState('');
   const [installingId, setInstallingId] = useState(null);
   const [logLines, setLogLines] = useState([]);
   const [logStatus, setLogStatus] = useState('idle');
@@ -58,6 +64,17 @@ export default function Secrets() {
     load();
     return () => { attemptRef.current++; streamRef.current?.close(); };
   }, []);
+
+  // Its own error line: the page-wide error replaces the whole table.
+  async function setFreeform(enabled) {
+    setFreeformError('');
+    try {
+      await api.put('/api/settings/packs/video/freeform', { enabled });
+      setPacks((all) => all.map((p) => (p.id === 'video' ? { ...p, freeform: enabled } : p)));
+    } catch (e) {
+      setFreeformError(e.message);
+    }
+  }
 
   async function load(refresh = false) {
     setLoading(true);
@@ -179,7 +196,16 @@ export default function Secrets() {
                 <td>
                   <PackStatus status={pack.status} />
                 </td>
-                <td className="muted small">{note.what}</td>
+                <td className="muted small">{note.what}
+                  {pack.id === 'video' && pack.freeform !== undefined && (
+                    <label className="choice">
+                      <input type="checkbox" checked={pack.freeform} onChange={(e) => setFreeform(e.target.checked)} />
+                      Allow free-form scripts (admins only). The AI writes a whole Python program that runs on this server;
+                      its checks are not a security boundary, so allow it only if you trust everyone who is an admin here.
+                    </label>
+                  )}
+                  {pack.id === 'video' && freeformError && <p className="error-note" role="alert">{freeformError}</p>}
+                </td>
                 <td>
                   <PackAction
                     pack={pack}

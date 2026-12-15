@@ -22,19 +22,53 @@ async function signedIn() {
     email:'video@example.com',password:'password1234',name:'Admin',provider:'demo',
   }});
   const r = await fetchJson(baseUrl,'/api/projects',{method:'POST',cookie,body:{name:'Video'}});
+  // Free-form is off on a new portal; the admin allows it in Settings › Tools, as the free-form tests here need.
+  await fetchJson(baseUrl,'/api/settings/packs/video/freeform',{method:'PUT',cookie,body:{enabled:true}});
   return { baseUrl, cookie, url:'/api/projects/' + (r.body as {project:{id:string}}).project.id + '/video' };
 }
 
-test('duration runs from 5 seconds to 5 minutes, revisions from 0 to 10, and long renders get a longer time limit',async()=>{
+test('free-form scripts run only after an admin allows them in the portal, and only for admins: on every route that could run one',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  const { getDb } = await import('../server/db.ts');
+  const script={...shot,objects:[],script:'import numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)'};
+  const calls=()=>[
+    fetchJson(baseUrl,url+'/plan',{method:'POST',cookie,body:{prompt:'A cat',notes:'',images:[],seconds:10,portrait:false,freeform:true}}),
+    fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body:{prompt:'A cat',images:[],references:[],seconds:10,portrait:false,shareImages:false,freeform:true}}),
+    fetchJson(baseUrl,url+'/render',{method:'POST',cookie,body:{plan:{music:false,shots:[script]},portrait:false,seconds:6}}),
+    fetchJson(baseUrl,url+'/preview',{method:'POST',cookie,body:{plan:{music:false,shots:[script]},portrait:false,seconds:6}}),
+  ];
+  const toggle=(enabled:unknown)=>fetchJson(baseUrl,'/api/settings/packs/video/freeform',{method:'PUT',cookie,body:{enabled}});
+  const video=async()=>((await fetchJson(baseUrl,'/api/settings/packs',{cookie})).body as {packs:{id:string;freeform?:boolean}[]}).packs.find(p=>p.id==='video')!;
+  try {
+    assert.equal((await toggle(false)).status,200);
+    assert.equal((await video()).freeform,false,'the Tools page shows the switch off');
+    for(const r of await Promise.all(calls())){assert.equal(r.status,403,JSON.stringify(r.body));assert.match((r.body as {error:string}).error,/Settings › Tools › Video renderer/);}
+    assert.equal(((await fetchJson(baseUrl,url,{cookie})).body as {freeformAllowed:boolean}).freeformAllowed,false);
+    assert.equal((await toggle('yes')).status,400,'only true or false');
+    assert.equal((await toggle(true)).status,200);
+    assert.equal((await video()).freeform,true);
+    getDb().prepare('UPDATE users SET is_admin = 0').run();
+    for(const r of await Promise.all(calls())) assert.equal(r.status,403,'a project owner who is not an admin cannot run scripts');
+    assert.equal((await toggle(false)).status,403,'nor switch it');
+    getDb().prepare('UPDATE users SET is_admin = 1').run();
+    assert.equal(((await fetchJson(baseUrl,url,{cookie})).body as {freeformAllowed:boolean}).freeformAllowed,true);
+    assert.equal((await fetchJson(baseUrl,url+'/preview',{method:'POST',cookie,body:{plan:{music:false,shots:[script]},portrait:false,seconds:6}})).status,200,'an admin, once allowed, can');
+  } finally {await cleanup();}
+});
+
+test('duration runs from 5 seconds to 5 minutes, revisions are not capped, and long renders get a longer time limit',async()=>{
   const { productionInput } = await import('../server/video-production.ts');
   const { renderInput } = await import('../server/video-director.ts');
   const { renderTimeoutMs } = await import('../server/video-render.ts');
-  const brief=(seconds:number,revisions:number)=>productionInput.safeParse({prompt:'A flight',images:[],references:[],seconds,portrait:false,shareImages:false,revisions});
+  const brief=(seconds:number,extra:object={})=>productionInput.safeParse({prompt:'A flight',images:[],references:[],seconds,portrait:false,shareImages:false,...extra});
   const render=(seconds:number)=>renderInput.safeParse({plan:{music:false,shots:[shot]},portrait:false,seconds});
-  for(const s of [5,300]) assert.ok(brief(s,2).success && render(s).success,s+' seconds is accepted');
-  for(const s of [4,301,10.5]) assert.ok(!brief(s,2).success && !render(s).success,s+' seconds is refused');
-  for(const n of [0,10]) assert.ok(brief(10,n).success,n+' revisions is accepted');
-  for(const n of [-1,11,1.5]) assert.ok(!brief(10,n).success,n+' revisions is refused');
+  for(const s of [5,300]) assert.ok(brief(s).success && render(s).success,s+' seconds is accepted');
+  for(const s of [4,301,10.5]) assert.ok(!brief(s).success && !render(s).success,s+' seconds is refused');
+  assert.ok(!brief(10,{revisions:2}).success,'there is no revision count to set');
+  const colors=renderInput.safeParse({plan:{music:false,shots:[{...shot,sky:'#fff',horizon:'#11223344'}]},portrait:false,seconds:5});
+  assert.ok(colors.success,'short and alpha hex colors are accepted');
+  assert.deepEqual([colors.data!.plan.shots[0].sky,colors.data!.plan.shots[0].horizon],['#ffffff','#112233']);
+  assert.ok(!renderInput.safeParse({plan:{music:false,shots:[{...shot,sky:'#ggg'}]},portrait:false,seconds:5}).success);
   assert.equal(renderTimeoutMs(10),20*60_000,'short videos keep 20 minutes');
   assert.equal(renderTimeoutMs(300),200*60_000,'5 minutes of video get 200 minutes');
 });
@@ -42,7 +76,7 @@ test('duration runs from 5 seconds to 5 minutes, revisions from 0 to 10, and lon
 test('director checks the rendered sheet, revises the shot and preserves image consent',async()=>{
   const {baseUrl,cookie,url}=await signedIn();
   try {
-    const input={prompt:'A flight',images:['ref.png'],references:[{mime_type:'image/png',data:png}],seconds:6,portrait:false,shareImages:true,revisions:1};
+    const input={prompt:'A flight',images:['ref.png'],references:[{mime_type:'image/png',data:png}],seconds:6,portrait:false,shareImages:true};
     let reviews=0;
     const seen:string[][]=[];
     setCallTextModelOverride(async(system,message,options)=>{
@@ -82,6 +116,85 @@ test('director checks the rendered sheet, revises the shot and preserves image c
   } finally { setCallTextModelOverride(null);await cleanup(); }
 });
 
+test('the director revises until the review approves, and stops at the Director time limit so the person can continue',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  const realNow=Date.now;
+  try {
+    const input={prompt:'A flight',images:['ref.png'],references:[{mime_type:'image/png',data:png}],seconds:6,portrait:false,shareImages:true,timeoutMinutes:1};
+    let reviews=0, approveAt=13;
+    setCallTextModelOverride(async(system)=>{
+      if(system.includes('actual rendered storyboard')){
+        reviews++;
+        return JSON.stringify({approved:reviews>=approveAt,issues:reviews>=approveAt?[]:['Shot 1 subject clipped']});
+      }
+      return JSON.stringify({music:false,shots:[shot]});
+    });
+    const direct=()=>fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body:input});
+    const many=await direct();
+    assert.equal(many.status,200,JSON.stringify(many.body));
+    assert.deepEqual((many.body as any).review,{reviewed:true,revisions:12,issues:[]},'more than the old cap of 10 revisions');
+    reviews=0; approveAt=Infinity;
+    // Each review moves the clock 25 s: the 1-minute limit is passed after the third check.
+    setCallTextModelOverride(async(system)=>{
+      if(system.includes('actual rendered storyboard')){ reviews++; const t=realNow()+reviews*25_000; Date.now=()=>t; return JSON.stringify({approved:false,issues:['Shot 1 subject clipped']}); }
+      return JSON.stringify({music:false,shots:[shot]});
+    });
+    const capped=await direct();
+    assert.equal(capped.status,200,JSON.stringify(capped.body));
+    assert.deepEqual((capped.body as any).review,{reviewed:true,revisions:2,issues:['Shot 1 subject clipped'],timedOut:true},'the person is offered Continue revising');
+  } finally { Date.now=realNow; setCallTextModelOverride(null);await cleanup(); }
+});
+
+test('a refresh does not stop the director: the job runs on, /progress hands back its result, and only Cancel stops it',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  try {
+    let stopped=false, release:(v:string)=>void=()=>{};
+    // A director call that ends when released or cancelled, like a long Kiro run.
+    setCallTextModelOverride((_s,_u,options)=>new Promise((resolve,reject)=>{
+      release=resolve;
+      options.signal!.addEventListener('abort',()=>{stopped=true;reject(options.signal!.reason);});
+    }));
+    const input={prompt:'A flight',images:[],references:[],seconds:6,portrait:false,shareImages:false};
+    const start=()=>{
+      const page=new AbortController();
+      const done=fetch(baseUrl+url+'/direct',{method:'POST',headers:{cookie:cookie!,'content-type':'application/json','x-requested-with':'agent-portal'},body:JSON.stringify(input),signal:page.signal}).catch(()=>null);
+      return {page,done};
+    };
+    const director=async()=>((await fetchJson(baseUrl,url+'/progress',{cookie})).body as {director:any}).director;
+    const waitFor=async(ok:()=>Promise<boolean>|boolean)=>{for(let i=0;i<100&&!(await ok());i++) await new Promise(r=>setTimeout(r,20));};
+
+    // Refresh: the page drops its request, the job keeps going and its result is kept.
+    let run=start();
+    await waitFor(async()=>(await director())?.busy===true);
+    run.page.abort(); await run.done;
+    await new Promise(r=>setTimeout(r,100));
+    assert.equal(stopped,false,'closing the page does not cancel');
+    assert.deepEqual({...(await director()),plan:undefined,review:undefined},{busy:true,prompt:'A flight',seconds:6,portrait:false,plan:undefined,review:undefined,error:null});
+    // Any revision after this answers at once.
+    setCallTextModelOverride(async()=>JSON.stringify({music:false,shots:[shot]}));
+    release(JSON.stringify({music:false,shots:[shot]}));
+    await waitFor(async()=>(await director())?.busy===false);
+    const finished=await director();
+    assert.equal(finished.plan.shots[0].caption,'Fly','the refreshed page can pick up the plan');
+    assert.equal(finished.review.reviewed,false);
+
+    // Cancel: stops the job at once and frees the account.
+    setCallTextModelOverride((_s,_u,options)=>new Promise((_,reject)=>options.signal!.addEventListener('abort',()=>{stopped=true;reject(options.signal!.reason);})));
+    run=start();
+    await waitFor(async()=>(await director())?.busy===true);
+    const cancel=await fetchJson(baseUrl,url+'/direct/cancel',{method:'POST',cookie,body:{}});
+    assert.deepEqual(cancel.body,{ok:true,cancelled:true});
+    await waitFor(()=>stopped);
+    assert.ok(stopped,'the director call received the cancel');
+    await run.done;
+    await waitFor(async()=>(await director())?.busy===false);
+    assert.equal((await director()).error,'Cancelled.');
+    setCallTextModelOverride(async()=>JSON.stringify({music:false,shots:[shot]}));
+    const again=await fetchJson(baseUrl,url+'/direct',{method:'POST',cookie,body:input});
+    assert.equal(again.status,200,JSON.stringify(again.body));
+  } finally {setCallTextModelOverride(null);await cleanup();}
+});
+
 test('refinements carry forward editable scene, water, material and audio settings',async()=>{
   const {baseUrl,cookie,url}=await signedIn();
   try {
@@ -89,7 +202,7 @@ test('refinements carry forward editable scene, water, material and audio settin
     const scene={...shot,water:[1,.8,1],smoothMotion:true,cues:[cue],
       materialLayers:[{mask:'bands',axis:[0,4,1],mix:.3,color:'#aabbcc',speed:-1}]};
     const plan={music:false,shots:[scene]};
-    const body={prompt:'Swim',images:[],references:[],seconds:18,portrait:false,shareImages:false,revisions:0,
+    const body={prompt:'Swim',images:[],references:[],seconds:18,portrait:false,shareImages:false,
       refine:{plan,request:'Softer light'}};
     let request='';
     setCallTextModelOverride(async(system,message)=>{
@@ -280,12 +393,109 @@ test('a finished video is kept in the library, can be fetched and deleted, and i
     const file = await fetch(baseUrl + url + '/library/' + id, { headers: { cookie: cookie ?? '' } });
     assert.equal(file.status, 200);
     assert.equal(file.headers.get('content-type'), 'video/mp4');
+    const whole = Buffer.from(await file.arrayBuffer());
+    const range = (r: string) => fetch(baseUrl + url + '/library/' + id, { headers: { cookie: cookie ?? '', range: r } });
+    const part = await range('bytes=2-5');
+    assert.equal(part.status, 206, 'byte ranges let the gallery jump to a moment for its thumbnail');
+    assert.equal(part.headers.get('content-range'), `bytes 2-5/${whole.length}`);
+    assert.deepEqual(Buffer.from(await part.arrayBuffer()), whole.subarray(2, 6));
+    assert.deepEqual(Buffer.from(await (await range('bytes=-3')).arrayBuffer()), whole.subarray(whole.length - 3), 'the last bytes');
+    assert.equal((await range(`bytes=${whole.length}-`)).status, 416, 'a range past the end is refused');
     assert.equal((await fetchJson(baseUrl, url + '/library/not-an-id', { cookie })).status, 404);
     assert.equal((await fetchJson(baseUrl, url + '/library/' + id, { method: 'DELETE', cookie })).status, 200);
     assert.deepEqual(((await fetchJson(baseUrl, url + '/library', { cookie })).body as { videos: unknown[] }).videos, []);
     assert.equal((await fetchJson(baseUrl, url + '/library/' + id, { cookie })).status, 404, 'the file is gone');
     assert.equal((await fetchJson(baseUrl, url + '/library')).status, 401);
   } finally { await cleanup(); }
+});
+
+test('free-form mode refuses an empty reply instead of accepting it as a script', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    await fetchJson(baseUrl, url + '?refresh=1', { cookie });
+    const replies = ['', '```python\nimport numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)\n```'];
+    const seen: string[] = [];
+    setCallTextModelOverride(async (_system, user) => { seen.push(user); return replies[seen.length - 1]; });
+    const r = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { prompt: 'a cat chasing a rat', notes: '', images: [], seconds: 10, portrait: false, freeform: true } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.match((r.body as { shots: { script: string }[] }).shots[0].script, /def frame/);
+    assert.equal(seen.length, 2, 'the empty reply was sent back');
+    assert.match(JSON.parse(seen[1]).problem, /reply was empty/);
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});
+
+test('a revision that times out keeps the last checked plan and offers Continue revising', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  try {
+    let directs = 0;
+    setCallTextModelOverride(async (system) => {
+      if (system.includes('actual rendered storyboard')) return JSON.stringify({ approved: false, issues: ['Shot 1 subject clipped'] });
+      if (++directs === 2) throw new Error('Kiro CLI timed out after 15 minutes.');
+      return JSON.stringify({ music: false, shots: [{ ...shot, caption: 'First' }] });
+    });
+    const input = { prompt: 'A flight', images: ['ref.png'], references: [{ mime_type: 'image/png', data: png }], seconds: 6, portrait: false, shareImages: true };
+    const r = await fetchJson(baseUrl, url + '/direct', { method: 'POST', cookie, body: input });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((r.body as any).plan.shots[0].caption, 'First');
+    assert.deepEqual((r.body as any).review, { reviewed: true, revisions: 0, issues: ['Shot 1 subject clipped'], timedOut: true });
+    directs = 0;
+    setCallTextModelOverride(async (system) => {
+      if (system.includes('actual rendered storyboard')) return JSON.stringify({ approved: false, issues: ['Shot 1 subject clipped'] });
+      if (++directs === 2) throw new Error('Kiro CLI finished after 700 s with no answer (90000 characters of working notes): the model used up its output budget while reasoning.');
+      return JSON.stringify({ music: false, shots: [{ ...shot, caption: 'First' }] });
+    });
+    const empty = await fetchJson(baseUrl, url + '/direct', { method: 'POST', cookie, body: input });
+    assert.equal((empty.body as any).review.timedOut, true, 'an empty revision also keeps the last plan');
+    directs = 0;
+    setCallTextModelOverride(async (system) => {
+      if (system.includes('actual rendered storyboard')) return JSON.stringify({ approved: false, issues: ['Shot 1 subject clipped'] });
+      if (++directs > 1) return 'not json';
+      return JSON.stringify({ music: false, shots: [{ ...shot, caption: 'First' }] });
+    });
+    const unfixable = await fetchJson(baseUrl, url + '/direct', { method: 'POST', cookie, body: input });
+    assert.equal(unfixable.status, 200, JSON.stringify(unfixable.body));
+    assert.equal((unfixable.body as any).plan.shots[0].caption, 'First', 'a revision the model cannot fix in 3 tries keeps the last plan');
+    setCallTextModelOverride(async (system) => {
+      if (system.includes('actual rendered storyboard')) return JSON.stringify({ approved: false, issues: ['Shot 1 subject clipped'] });
+      throw new Error('Kiro CLI timed out after 15 minutes.');
+    });
+    const first = await fetchJson(baseUrl, url + '/direct', { method: 'POST', cookie, body: input });
+    assert.equal(first.status, 502, 'with no plan yet a timeout is an error');
+    assert.match((first.body as { error: string }).error, /timed out/);
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});
+
+test('a Kiro runaway is retried once with a firmer instruction, and a second one is reported plainly; free-form writes a file with no guard', async () => {
+  const { baseUrl, cookie, url } = await signedIn();
+  const { KiroRunawayError } = await import('../server/testing/model-provider.ts');
+  try {
+    await fetchJson(baseUrl, url + '?refresh=1', { cookie });
+    const seen: { user: string; runaway?: number; file?: string }[] = [];
+    let runaways = 1;
+    setCallTextModelOverride(async (_s, user, o) => {
+      seen.push({ user, runaway: o.runawayNotes, file: o.kiroOutputFile });
+      if (runaways-- > 0) throw new KiroRunawayError(20001, 300);
+      return o.kiroOutputFile ? 'import numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)' : JSON.stringify({ music: false, shots: [shot] });
+    });
+    const scene = { prompt: 'A flight', notes: '', images: [], seconds: 10, portrait: false };
+    const r = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: scene });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(seen.length, 2);
+    assert.equal(seen[0].runaway, 20000, 'a reply (scene mode) is guarded against runaways');
+    assert.match(seen[1].user, /ended without an answer\. Give the complete answer now/);
+    assert.doesNotMatch(seen[1].user, /reasoning/, 'Kiro refuses prompts about the model reasoning (REASONING_EXTRACTION)');
+    seen.length = 0; runaways = 2;
+    const twice = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: scene });
+    assert.notEqual(twice.status, 200);
+    assert.match(JSON.stringify(twice.body), /kept writing its answer in its working notes .*Try Effort: Low/);
+    assert.equal(seen.length, 2, 'it does not keep trying');
+
+    seen.length = 0; runaways = 0;
+    const free = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: { ...scene, freeform: true } });
+    assert.equal(free.status, 200, JSON.stringify(free.body));
+    assert.equal(seen[0].file, 'video.py', 'free-form asks Kiro to write the script to a file');
+    assert.equal(seen[0].runaway, undefined, 'writing a file, long planning is not stopped: the time limit bounds it');
+  } finally { setCallTextModelOverride(null); await cleanup(); }
 });
 
 test('free-form mode asks for a whole Python script, retries a broken one and returns it as a one-shot plan', async () => {
@@ -302,6 +512,7 @@ test('free-form mode asks for a whole Python script, retries a broken one and re
     assert.match(plan.shots[0].script, /^import numpy as np\ndef frame\(t, w, h\):/);
     assert.equal(seen.length, 2, 'the first script was refused once');
     assert.match(seen[0].system, /def frame\(t, w, h\)/);
+    assert.doesNotMatch(seen[0].system, /reasoning/i, 'no instructions about the model reasoning: Kiro refuses them as REASONING_EXTRACTION');
     assert.equal(JSON.parse(seen[0].user).freeform, undefined, 'the flag is not sent to the model');
     assert.match(JSON.parse(seen[1].user).problem, /not allowed/);
   } finally { setCallTextModelOverride(null); await cleanup(); }
