@@ -291,8 +291,9 @@ def _encode(job, g, frame, w, h, seconds):
     if callable(g.get("audio")):
         rate = render.SR
         a = np.asarray(g["audio"](seconds, rate), dtype="f4")
-        if a.ndim == 1:
-            a = np.stack([a, a], axis=1)
+        if a.ndim == 1 or a.shape[1] == 1:
+            # The WAV is always stereo: one column written as is would play twice as fast for half the time.
+            a = np.repeat(a.reshape(-1, 1), 2, axis=1)
         a = np.clip(a[: int(seconds * rate)], -1, 1)
         # Short sound is padded with silence: with -shortest it would otherwise cut the video.
         a = np.pad(a, ((0, int(seconds * rate) - len(a)), (0, 0)))

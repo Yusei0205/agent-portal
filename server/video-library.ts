@@ -24,6 +24,13 @@ export async function saveVideo(userId: string, projectId: string, title: string
 export async function listVideos(userId: string, projectId: string): Promise<LibraryVideo[]> {
   const dir = dirFor(userId);
   const names = await fs.readdir(dir).catch(() => [] as string[]);
+  // A crash between writing a video and its details leaves an .mp4 nothing lists or deletes: remove it once it is an hour old
+  // (younger ones may be a save in progress).
+  for (const name of names.filter(n => n.endsWith('.mp4') && !names.includes(n.slice(0, -4) + '.json'))) {
+    const file = path.join(dir, name);
+    const st = await fs.stat(file).catch(() => null);
+    if (st && Date.now() - st.mtimeMs > 3_600_000) await fs.rm(file, { force: true });
+  }
   const out: LibraryVideo[] = [];
   for (const name of names.filter(n => n.endsWith('.json'))) {
     try {
@@ -34,9 +41,11 @@ export async function listVideos(userId: string, projectId: string): Promise<Lib
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export async function readVideo(userId: string, id: string): Promise<Buffer | null> {
+/** The video's file and size, without reading it: the gallery asks for small byte ranges (thumbnails, seeking). */
+export async function videoFile(userId: string, id: string): Promise<{ file: string; size: number } | null> {
   if (!ID.test(id)) return null;
-  return fs.readFile(path.join(dirFor(userId), id + '.mp4')).catch(() => null);
+  const file = path.join(dirFor(userId), id + '.mp4');
+  return fs.stat(file).then(st => ({ file, size: st.size }), () => null);
 }
 
 /** True when something was deleted. */

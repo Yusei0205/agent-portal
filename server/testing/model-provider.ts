@@ -310,16 +310,17 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   // kiro-cli thinks hard by default and drafts long answers twice (in its notes, then as the reply): the video director
   // measured 13+ minutes at the default and about 3 minutes at low, so the director defaults to low.
   const kiroEffort = effort ?? (opts.directorVision ? 'low' : null);
+  const kiroCall: KiroCall = { systemPrompt, userMessage, images, model: modelOverride || settings.defaultModel, onProgress, effort: kiroEffort, timeoutMs: opts.timeoutMs, signal, runawayNotes: opts.runawayNotes, outputFile: opts.kiroOutputFile };
   // A Kiro sign-in on a portal with no Kiro runner (a local install): run kiro-cli here with the person's own API key.
   if (personalEngine === 'kiro' && createdBy) {
     const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);
     if (kiroEnv.KIRO_API_KEY) {
-      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress, kiroEffort, opts.timeoutMs, signal, opts.runawayNotes, opts.kiroOutputFile);
+      return callKiroCli({ ...kiroCall, apiKey: kiroEnv.KIRO_API_KEY });
     }
     // Identity Center sign-in: give kiro-cli a private copy of the token (temp home + auth DB), then clean up.
     const idc = await materialiseKiroIdc(kiroEnv);
     try {
-      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress, kiroEffort, opts.timeoutMs, signal, opts.runawayNotes, opts.kiroOutputFile);
+      return await callKiroCli({ ...kiroCall, baseEnv: idc.env });
     } finally {
       await idc.cleanup(credentialId);
     }
@@ -421,22 +422,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   // Personal credentials (CLAUDE_CODE_USE_BEDROCK or ANTHROPIC_API_KEY) always
   // take precedence — they fall through to the Bedrock/Anthropic branches below.
   if (settings.provider.mode === 'kiro' && !env.CLAUDE_CODE_USE_BEDROCK && !env.ANTHROPIC_API_KEY) {
-    return callKiroCli(
-      systemPrompt,
-      userMessage,
-      images,
-      settings.kiroApiKeyEnc,
-      _config.secretKey,
-      settings.defaultModel,
-      '',
-      undefined,
-      onProgress,
-      kiroEffort,
-      opts.timeoutMs,
-      signal,
-      opts.runawayNotes,
-      opts.kiroOutputFile,
-    );
+    return callKiroCli({ ...kiroCall, model: settings.defaultModel, kiroApiKeyEnc: settings.kiroApiKeyEnc });
   }
 
   const modelId = modelOverride || (settings.defaultModel ? settings.defaultModel : null);
@@ -604,24 +590,30 @@ async function materialiseKiroIdc(env: Record<string, string>): Promise<{ env: N
  * Tool trust is intentionally empty (--trust-tools=): kiro-cli cannot read or
  * write files during this call, which limits accidental side-effects.
  */
-async function callKiroCli(
-  systemPrompt: string,
-  userMessage: string,
-  images: Array<{ data: Buffer; mimeType: string; filename: string }>,
-  kiroApiKeyEnc: string,
-  secretKey: string,
-  defaultModel: string,
-  apiKey = '',
-  baseEnv?: NodeJS.ProcessEnv,
-  onProgress?: (text: string) => void,
-  effort?: string | null,
-  timeoutOverrideMs?: number | null,
-  signal?: AbortSignal,
-  runawayNotes?: number,
-  outputFile?: string,
-): Promise<string> {
+/** One kiro-cli text call. Named fields: several are numbers or optional, and a positional list let them be swapped silently. */
+interface KiroCall {
+  systemPrompt: string;
+  userMessage: string;
+  images: Array<{ data: Buffer; mimeType: string; filename: string }>;
+  model: string;
+  /** The portal's own Kiro key, encrypted (settings), or a person's key in plain text (apiKey). */
+  kiroApiKeyEnc?: string;
+  apiKey?: string;
+  /** The child's environment (an Identity Center sign-in's private home); default this process's. */
+  baseEnv?: NodeJS.ProcessEnv;
+  onProgress?: (text: string) => void;
+  effort?: string | null;
+  timeoutMs?: number | null;
+  signal?: AbortSignal;
+  runawayNotes?: number;
+  /** Write the answer to this file in a fenced temp folder (see CallTextModelOptions.kiroOutputFile). */
+  outputFile?: string;
+}
+
+async function callKiroCli(call: KiroCall): Promise<string> {
+  const { signal, outputFile } = call;
   signal?.throwIfAborted();
-  if (!outputFile) return runKiroCli(systemPrompt, userMessage, images, kiroApiKeyEnc, secretKey, defaultModel, apiKey, baseEnv, onProgress, effort, timeoutOverrideMs, signal, runawayNotes, null);
+  if (!outputFile) return runKiroCli(call, null);
   if (!/^[\w.-]{1,64}$/.test(outputFile)) throw new Error('kiroOutputFile must be a plain file name.');
   const fsp = await import('node:fs/promises');
   const os = await import('node:os');
@@ -638,28 +630,14 @@ async function callKiroCli(
       allowedTools: ['fs_write'],
       toolsSettings: { fs_write: { allowedPaths: [path.join(dir, '**')] } },
     }));
-    return await runKiroCli(systemPrompt, userMessage, images, kiroApiKeyEnc, secretKey, defaultModel, apiKey, baseEnv, onProgress, effort, timeoutOverrideMs, signal, runawayNotes, { dir, file: outputFile });
+    return await runKiroCli(call, { dir, file: outputFile });
   } finally {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
-async function runKiroCli(
-  systemPrompt: string,
-  userMessage: string,
-  images: Array<{ data: Buffer; mimeType: string; filename: string }>,
-  kiroApiKeyEnc: string,
-  secretKey: string,
-  defaultModel: string,
-  apiKey: string,
-  baseEnv: NodeJS.ProcessEnv | undefined,
-  onProgress: ((text: string) => void) | undefined,
-  effort: string | null | undefined,
-  timeoutOverrideMs: number | null | undefined,
-  signal: AbortSignal | undefined,
-  runawayNotes: number | undefined,
-  write: { dir: string; file: string } | null,
-): Promise<string> {
+async function runKiroCli(call: KiroCall, write: { dir: string; file: string } | null): Promise<string> {
+  const { systemPrompt, userMessage, images, model: defaultModel, kiroApiKeyEnc = '', apiKey = '', baseEnv, onProgress, effort, timeoutMs: timeoutOverrideMs, signal, runawayNotes } = call;
   const { spawn } = await import('node:child_process');
 
   const imageNote = images.length > 0
@@ -692,7 +670,8 @@ async function runKiroCli(
   else if (kiroApiKeyEnc) {
     try {
       const { decrypt: dec } = await import('../secrets.ts');
-      const kiroKey = dec(kiroApiKeyEnc, secretKey);
+      const { config } = await import('../config.ts');
+      const kiroKey = dec(kiroApiKeyEnc, config.secretKey);
       if (kiroKey) childEnv.KIRO_API_KEY = kiroKey;
     } catch { /* best effort: kiro-cli will use its own session if key is missing */ }
   }

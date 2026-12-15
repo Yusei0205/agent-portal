@@ -640,7 +640,17 @@ describe('Jira integration', () => {
   });
 
   test('denied or failed approval returns a readable error and keeps a working connection', async () => {
-    const s1 = new URL((await getNoFollow(adminCookie, `/api/projects/${pid}/jira/connect`)).location).searchParams.get('state')!;
+    // Two Connect clicks in the same millisecond: each state must stay usable after the other is used.
+    const realNow = Date.now, frozen = realNow();
+    Date.now = () => frozen;
+    let s1: string, s1b: string;
+    try {
+      s1 = new URL((await getNoFollow(adminCookie, `/api/projects/${pid}/jira/connect`)).location).searchParams.get('state')!;
+      s1b = new URL((await getNoFollow(adminCookie, `/api/projects/${pid}/jira/connect`)).location).searchParams.get('state')!;
+    } finally { Date.now = realNow; }
+    assert.notEqual(s1, s1b, 'states made in the same millisecond differ');
+    const twin = await getNoFollow(adminCookie, `/api/jira/callback?error=access_denied&state=${s1b}`);
+    assert.doesNotMatch(decodeURIComponent(twin.location), /link expired/);
     const denied = await getNoFollow(
       adminCookie,
       `/api/jira/callback?error=access_denied&error_description=${encodeURIComponent('You cancelled')}&state=${s1}`,

@@ -1,7 +1,7 @@
 import { setCallTextModelOverride } from '../server/testing/model-provider.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { promises as fs } from 'node:fs';
+import { promises as fs, readdirSync, writeFileSync, utimesSync, existsSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -402,6 +402,15 @@ test('a finished video is kept in the library, can be fetched and deleted, and i
     assert.deepEqual(Buffer.from(await (await range('bytes=-3')).arrayBuffer()), whole.subarray(whole.length - 3), 'the last bytes');
     assert.equal((await range(`bytes=${whole.length}-`)).status, 416, 'a range past the end is refused');
     assert.equal((await fetchJson(baseUrl, url + '/library/not-an-id', { cookie })).status, 404);
+    // A crash between the video and its details leaves an unlisted .mp4: removed once it is an hour old, not before.
+    const { config } = await import('../server/config.ts');
+    const userDir = path.join(config.dataDir, 'videos', readdirSync(path.join(config.dataDir, 'videos'))[0]);
+    const stale = path.join(userDir, '00000000-0000-4000-8000-000000000001.mp4'), fresh = path.join(userDir, '00000000-0000-4000-8000-000000000002.mp4');
+    writeFileSync(stale, 'x'); writeFileSync(fresh, 'x');
+    utimesSync(stale, new Date(Date.now() - 2 * 3_600_000), new Date(Date.now() - 2 * 3_600_000));
+    await fetchJson(baseUrl, url + '/library', { cookie });
+    assert.deepEqual([existsSync(stale), existsSync(fresh)], [false, true]);
+    rmSync(fresh);
     assert.equal((await fetchJson(baseUrl, url + '/library/' + id, { method: 'DELETE', cookie })).status, 200);
     assert.deepEqual(((await fetchJson(baseUrl, url + '/library', { cookie })).body as { videos: unknown[] }).videos, []);
     assert.equal((await fetchJson(baseUrl, url + '/library/' + id, { cookie })).status, 404, 'the file is gone');

@@ -1,9 +1,11 @@
+import { createReadStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { generateClip } from './video-footage.ts';
 import { produce, productionInput } from './video-production.ts';
 import { router, sendJson } from './http.ts';
 import { requireProjectOwnerOrAdmin } from './project-access-routes.ts';
 import { directVideo, directorInput, renderInput } from './video-director.ts';
-import { saveVideo, listVideos, readVideo, deleteVideo } from './video-library.ts';
+import { saveVideo, listVideos, videoFile, deleteVideo } from './video-library.ts';
 import { freeformEnabled, previewShots, renderVideo, rendererStatus, voiceStatus } from './video-render.ts';
 
 const active = new Set<string>();
@@ -54,25 +56,28 @@ export function registerVideoRoutes(): void {
   });
   router.get(route + '/library/:vid', async (req, res) => {
     if (!await guard(req, res)) return;
-    const data = await readVideo(req.user!.id, req.params.vid);
-    if (!data) return sendJson(res, 404, { error: 'Video not found.' });
+    const video = await videoFile(req.user!.id, req.params.vid);
+    if (!video) return sendJson(res, 404, { error: 'Video not found.' });
+    const { file, size } = video;
     const head = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline; filename="kyuubit.mp4"' };
-    // Byte ranges let the browser jump straight to a moment (the gallery thumbnail at 1 s, seeking in the player).
+    // Byte ranges let the browser jump straight to a moment (the gallery thumbnail at 1 s, seeking in the player). Only the
+    // asked bytes are read from disk.
     const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    let start = 0, end = size - 1;
     if (m && (m[1] || m[2])) {
-      const start = m[1] ? Number(m[1]) : Math.max(0, data.length - Number(m[2]));
-      const end = m[1] && m[2] ? Math.min(Number(m[2]), data.length - 1) : data.length - 1;
-      if (start >= data.length || start > end) {
-        res.writeHead(416, { ...head, 'Content-Range': `bytes */${data.length}` });
+      start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+      end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (start >= size || start > end) {
+        res.writeHead(416, { ...head, 'Content-Range': `bytes */${size}` });
         res.end();
         return;
       }
-      res.writeHead(206, { ...head, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${data.length}` });
-      res.end(data.subarray(start, end + 1));
-      return;
+      res.writeHead(206, { ...head, 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${size}` });
+    } else {
+      res.writeHead(200, { ...head, 'Content-Length': size });
     }
-    res.writeHead(200, { ...head, 'Content-Length': data.length });
-    res.end(data);
+    if (size === 0) { res.end(); return; }
+    await pipeline(createReadStream(file, { start, end }), res).catch(() => { res.destroy(); });
   });
   router.delete(route + '/library/:vid', async (req, res) => {
     if (!await guard(req, res)) return;

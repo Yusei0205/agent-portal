@@ -182,6 +182,9 @@ test('a free-form script renders to MP4, is checked first, leaves nothing behind
   const quiet = frameOk + 'def audio(seconds, rate):\n    return np.zeros(rate // 2)';
   const padded = await renderVideo({ plan: { music: false, shots: [{ ...shots[0], script: quiet }] }, portrait: false, seconds: 2, images: [] } as never, undefined, undefined, 180);
   assert.ok(duration(padded) > 1.9, 'half a second of sound does not cut a 2 s video short');
+  const mono = frameOk + 'def audio(seconds, rate):\n    return 0.1 * np.sin(np.arange(int(seconds * rate)) * 0.05).reshape(-1, 1)';
+  const column = await renderVideo({ plan: { music: false, shots: [{ ...shots[0], script: mono }] }, portrait: false, seconds: 2, images: [] } as never, undefined, undefined, 180);
+  assert.ok(duration(column) > 1.9, 'one-column sound plays at normal speed, for the whole video');
   const frames = await previewShots({ plan: { music: false, shots }, portrait: false, seconds: 2, images: [] } as never);
   assert.deepEqual(frames.map(f => f.at), [.04, .2, .4, .6, .8, .96], 'free-form previews six frames too');
 });
