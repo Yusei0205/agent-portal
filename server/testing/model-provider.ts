@@ -107,6 +107,8 @@ export interface CallTextModelOptions {
   signal?: AbortSignal;
   /** Plain-language progress lines for the person (Kiro CLI: start, output received, a heartbeat while it works, its own messages). */
   onProgress?: (text: string) => void;
+  /** How long a Kiro CLI call may run, in milliseconds. Default 15 minutes (or PORTAL_KIRO_TEXT_TIMEOUT_MS). */
+  timeoutMs?: number | null;
 }
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -290,12 +292,12 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   if (personalEngine === 'kiro' && createdBy) {
     const kiroEnv = await resolveCredentialEnv('kiro', createdBy, credentialId);
     if (kiroEnv.KIRO_API_KEY) {
-      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress, kiroEffort);
+      return callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, kiroEnv.KIRO_API_KEY, undefined, onProgress, kiroEffort, opts.timeoutMs);
     }
     // Identity Center sign-in: give kiro-cli a private copy of the token (temp home + auth DB), then clean up.
     const idc = await materialiseKiroIdc(kiroEnv);
     try {
-      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress, kiroEffort);
+      return await callKiroCli(systemPrompt, userMessage, images, '', _config.secretKey, modelOverride || settings.defaultModel, '', idc.env, onProgress, kiroEffort, opts.timeoutMs);
     } finally {
       await idc.cleanup(credentialId);
     }
@@ -408,6 +410,7 @@ Reply with the requested output only: no explanation, no markdown fences, no que
       undefined,
       onProgress,
       kiroEffort,
+      opts.timeoutMs,
     );
   }
 
@@ -587,6 +590,7 @@ async function callKiroCli(
   baseEnv?: NodeJS.ProcessEnv,
   onProgress?: (text: string) => void,
   effort?: string | null,
+  timeoutOverrideMs?: number | null,
 ): Promise<string> {
   const { spawn } = await import('node:child_process');
 
@@ -626,7 +630,7 @@ async function callKiroCli(
     });
 
     // Kiro CLI answers only when it has finished writing, so long answers (a video shot list with scene code) take minutes.
-    const timeoutMs = Math.max(60_000, Number(process.env.PORTAL_KIRO_TEXT_TIMEOUT_MS) || 900_000);
+    const timeoutMs = Math.max(60_000, timeoutOverrideMs || Number(process.env.PORTAL_KIRO_TEXT_TIMEOUT_MS) || 900_000);
     const startedAt = Date.now();
     let received = 0;
     let thinking = 0;
@@ -641,7 +645,7 @@ async function callKiroCli(
     const timer = setTimeout(() => {
       clearInterval(beat);
       try { child.kill(); } catch { /* ok */ }
-      reject(new Error(`Kiro CLI timed out after ${Math.round(timeoutMs / 60_000)} minutes.`));
+      reject(new Error(`Kiro CLI timed out after ${Math.round(timeoutMs / 60_000)} minutes. A higher effort makes the model think longer; raise the time limit or lower the effort.`));
     }, timeoutMs);
     timer.unref();
 

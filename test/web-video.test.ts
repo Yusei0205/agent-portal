@@ -85,7 +85,7 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     assert.equal(planned.references.length,1);
     assert.equal(planned.references[0].mime_type,'image/png');
     assert.deepEqual({...planned},{references:planned.references,shareImages:false,revisions:2,prompt:'A quiet morning',portrait:false,seconds:10,notes:'notes.txt\nGreet viewers',images:['sunrise.png'],
-      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',freeform:false,voice:null});
+      credentialId:'codex-account',model:'gpt-5.5',effort:'xhigh',freeform:false,timeoutMinutes:15,voice:null});
     await page.getByAltText('Shot 1 preview').waitFor();
     await page.getByText('Behind the scenes').waitFor();
     await page.getByText(/The model replied \(812 characters\)/).waitFor();

@@ -78,6 +78,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [model,setModel]=useState('');
   const [effort,setEffort]=useState('');
   const [freeform,setFreeform]=useState(false);
+  const [timeoutMin,setTimeoutMin]=useState(15);
   const voice=requestedVoice(prompt);
   const [resolution,setResolution]=useState(1080);
   const [revisions,setRevisions]=useState(2);
@@ -160,7 +161,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         ...(refine?{refine:{plan,request:adjustment.trim()}}:{}),
         revisions,shareImages,references:renderBody(null).images,
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
-        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform,
+        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform,timeoutMinutes:timeoutMin,
       },job.signal);
       if(job.signal.aborted) return;
       setAdjustment('');setVideo(null);setFrames([]);setPlan(result);setReview(report);
@@ -238,6 +239,9 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
         <label className="choice"><input type="checkbox" checked={freeform} onChange={e=>setFreeform(e.target.checked)}/>Free-form script mode (experimental): the AI writes and runs its own Python render script. It runs on this server with basic limits, and the script is deleted when the video is done.</label>
+        <label>Director time limit<select value={timeoutMin} onChange={e=>setTimeoutMin(Number(e.target.value))}>
+          {[5,10,15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} minutes</option>)}
+        </select></label>
         <label>Automatic revisions<select value={revisions} onChange={e=>setRevisions(Number(e.target.value))}>
           {[0,1,2].map(n=><option key={n} value={n}>{n}</option>)}
         </select></label>

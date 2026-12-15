@@ -39,6 +39,14 @@ describe('callTextModel with a personal Kiro API key and no runner', () => {
     assert.ok(!(await run({})).includes('--effort'));
   });
 
+  it('keeps the effort the person chose for the director and uses the time limit they set', async () => {
+    const lines: string[] = [];
+    const out = await callTextModel('s', 'u', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', directorVision: true, effort: 'xhigh', timeoutMs: 45 * 60_000, onProgress: t => lines.push(t) });
+    const args = (JSON.parse(out.trim().split('\n').pop()!) as { args: string[] }).args;
+    assert.equal(args[args.indexOf('--effort') + 1], 'xhigh');
+    assert.match(lines[0], /limit 45 min/);
+  });
+
   it('reports progress lines while kiro-cli works', async () => {
     const lines: string[] = [];
     await callTextModel('system', 'user', { createdBy: userId, credentialId, model: 'claude-sonnet-4.5', onProgress: t => lines.push(t) });
