@@ -168,21 +168,36 @@ const sectionResultsMap = new Map<string, SectionState>(
 /** The section whose tests are currently executing. Starts at '0' for login/pre-section work. */
 let currentSectionId = '0';
 
+/**
+ * Every fixed pause goes through here and is counted (printed per check). The checks read the page once after an action, and
+ * some lean on the pause of the check before them, so removing pauses made different checks fail on each run. At half length
+ * the suite passed three runs in a row. SMOKE_PAUSE_SCALE=<n> overrides (1 = the full pauses written in the checks).
+ */
+const PAUSE_SCALE = Number(process.env.SMOKE_PAUSE_SCALE ?? 0.5);
+let pausedMs = 0;
+async function pause(page: Page, ms: number): Promise<void> {
+  const wait = Math.round(ms * PAUSE_SCALE);
+  pausedMs += wait;
+  if (wait > 0) await page.waitForTimeout(wait);
+}
+
 async function test(name: string, fn: (page: Page) => Promise<void>, page: Page): Promise<void> {
   process.stdout.write(`  ${name} … `);
   const sr = sectionResultsMap.get(currentSectionId);
   if (sr) sr.ran = true;
+  const started = Date.now(), pausedBefore = pausedMs;
+  const took = () => `(${((Date.now() - started) / 1000).toFixed(1)} s, paused ${((pausedMs - pausedBefore) / 1000).toFixed(1)} s)`;
   try {
     await fn(page);
     passed++;
     if (sr) sr.passed++;
-    console.log('✓');
+    console.log(`✓ ${took()}`);
   } catch (err: any) {
     failed++;
     const msg = err?.message ?? String(err);
     failures.push({ name, msg });
     if (sr) { sr.failed++; sr.failures.push({ name, message: msg }); }
-    console.log(`✗\n    ${msg.split('\n')[0]}`);
+    console.log(`✗ ${took()}\n    ${msg.split('\n')[0]}`);
     // Debug aid: SMOKE_SHOTS=<dir> saves a screenshot of every failing test.
     if (process.env.SMOKE_SHOTS) {
       try {
@@ -417,7 +432,7 @@ async function expandRailSection(page: Page, label: string): Promise<void> {
 // A short settle after each navigation; the shared checks below retry until the page shows what they look for.
 async function goto(page: Page, hash: string, wait = 200): Promise<void> {
   await page.goto(`${BASE}/#${hash}`, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(wait);
+  await pause(page, wait);
 }
 
 async function assertNoPlaceholder(page: Page): Promise<void> {
@@ -600,7 +615,7 @@ async function main() {
 
     await test('Login with admin credentials shows shell', async (p) => {
       await p.goto(BASE, { waitUntil: 'domcontentloaded' });
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       // If still showing setup wizard (shouldn't be), fill it quickly
       if ((await p.locator('.wizard-card').count()) > 0) {
@@ -632,7 +647,7 @@ async function main() {
     currentSectionId = '1';
     await test('Root shows shell not wizard after setup', async (p) => {
       await p.goto(BASE, { waitUntil: 'domcontentloaded' });
-      await p.waitForTimeout(500);
+      await pause(p, 500);
       if ((await p.locator('.wizard-card').count()) > 0) {
         throw new Error('Setup wizard shown for already-configured portal');
       }
@@ -669,7 +684,7 @@ async function main() {
         await goto(p, '/projects', 300);
         await p.reload({ waitUntil: 'domcontentloaded' }); // a fresh load, so the cat mounts at phone width
         await p.locator('[data-testid="cat-mascot"]').waitFor({ timeout: 6000 });
-        await p.waitForTimeout(3000);
+        await pause(p, 3000);
         if (await p.locator('[data-testid="cat-bubble"]').count() !== 0) throw new Error('The tip bubble opened by itself on a phone');
         await p.locator('.cat-button').click({ button: 'right' });
         await p.getByRole('menuitem', { name: 'Show a tip' }).click();
@@ -750,7 +765,7 @@ async function main() {
           await bubble.waitFor({ timeout: 3000 });
           if (!(await bubble.innerText()).includes('A session finished.')) throw new Error(`Unexpected reaction: ${await bubble.innerText()}`);
           await emitWhenReady(cp, { type: 'workflow.updated', workflowId: 'w-fail', status: 'failed' });
-          await cp.waitForTimeout(500);
+          await pause(cp, 500);
           if (!(await bubble.innerText()).includes('A session finished.')) throw new Error('A second reaction replaced the first inside the 20 s gap');
           const href = await bubble.locator('a').getAttribute('href');
           if (href !== `#/p/${projectId}/sessions/w-done`) throw new Error(`Unexpected link: ${href}`);
@@ -777,7 +792,7 @@ async function main() {
           await closeTip(cp);
           const x0 = (await catBox(cp)).x;
           await cp.locator('.cat-mascot[data-walking="true"]').waitFor({ timeout: 9000 });
-          await cp.waitForTimeout(1500);
+          await pause(cp, 1500);
           const x1 = (await catBox(cp)).x;
           if (Math.abs(x1 - x0) < 8) throw new Error(`The cat did not move (${x0} -> ${x1})`);
           if (x1 < 0 || x1 + 56 > 1280) throw new Error(`The cat left the window (${x1})`);
@@ -787,9 +802,9 @@ async function main() {
             i.style.cssText = 'position:fixed;left:8px;top:8px;z-index:1';
             document.body.appendChild(i); i.focus();
           });
-          await cp.waitForTimeout(400);
+          await pause(cp, 400);
           const xs = (await catBox(cp)).x;
-          await cp.waitForTimeout(3500);
+          await pause(cp, 3500);
           const xe = (await catBox(cp)).x;
           if (Math.abs(xe - xs) > 1) throw new Error(`The cat kept walking while a field had focus (${xs} -> ${xe})`);
           if (await cp.locator('.cat-mascot[data-walking="true"]').count() !== 0) throw new Error('The cat is still walking');
@@ -806,7 +821,7 @@ async function main() {
           if ((await cp.locator('[data-testid="cat-mascot"]').getAttribute('data-mode')) !== 'sit') throw new Error('Sit was not remembered after a reload');
           await closeTip(cp);
           const x0 = (await catBox(cp)).x;
-          await cp.waitForTimeout(5000);
+          await pause(cp, 5000);
           if (Math.abs((await catBox(cp)).x - x0) > 1 || await cp.locator('.cat-mascot[data-walking="true"]').count() !== 0) throw new Error('A sitting cat moved');
           await cp.locator('.cat-button').click({ button: 'right' });
           await cp.getByRole('menuitemradio', { name: 'Hidden' }).click();
@@ -843,7 +858,7 @@ async function main() {
           const b3 = await catBox(cp);
           if (b3.x + b3.width > 1280) throw new Error(`The cat sits outside the window (${b3.x})`);
           await cp.setViewportSize({ width: 700, height: 800 });
-          await cp.waitForTimeout(400);
+          await pause(cp, 400);
           const b4 = await catBox(cp);
           if (b4.x + b4.width > 700 || b4.x < 0) throw new Error(`The cat was not pulled back after a resize (${b4.x})`);
         });
@@ -852,7 +867,7 @@ async function main() {
       await test('on a phone the cat sits still and the page does not scroll sideways', async () => {
         await withCat({ prefs: null, width: 390, height: 800 }, async (cp) => {
           const x0 = (await catBox(cp)).x;
-          await cp.waitForTimeout(4500);
+          await pause(cp, 4500);
           const b = await catBox(cp);
           if (Math.abs(b.x - x0) > 1) throw new Error('The cat moved on a phone');
           if (b.width > 46) throw new Error(`The phone cat is too big (${b.width})`);
@@ -865,7 +880,7 @@ async function main() {
         await withCat({ prefs: null, reducedMotion: true }, async (cp) => {
           await closeTip(cp);
           const x0 = (await catBox(cp)).x;
-          await cp.waitForTimeout(5000);
+          await pause(cp, 5000);
           if (Math.abs((await catBox(cp)).x - x0) > 1 || await cp.locator('.cat-mascot[data-walking="true"]').count() !== 0) throw new Error('The cat moved under reduced motion');
           const anim = await cp.locator('.cat-sheet').first().evaluate((el) => getComputedStyle(el).animationName);
           if (anim !== 'none') throw new Error(`The sprite animates under reduced motion (${anim})`);
@@ -960,7 +975,7 @@ async function main() {
       const shot = async (cp: Page, name: string) => {
         if (!SHOTS) return;
         fs.mkdirSync(SHOTS, { recursive: true });
-        await cp.waitForTimeout(500); // the panel's pop-in
+        await pause(cp, 500); // the panel's pop-in
         await cp.screenshot({ path: path.join(SHOTS, `${name}.png`) });
       };
       const ask = async (cp: Page, q: string) => {
@@ -1028,7 +1043,7 @@ async function main() {
           await cp.keyboard.type('more');
           if ((await input.inputValue()) !== '') throw new Error('The input took text while pending');
           await cp.keyboard.press('Enter');
-          await cp.waitForTimeout(300);
+          await pause(cp, 300);
           if (hits.n !== 1) throw new Error(`A second Enter sent a request (${hits.n})`);
           release();
           const err = cp.locator('.cat-msg-cat').filter({ hasText: "couldn't answer that just now" });
@@ -1049,7 +1064,7 @@ async function main() {
           const reply = cp.locator('.cat-msg-cat').filter({ hasText: '<b>x</b>' });
           await reply.waitFor({ timeout: 3000 });
           if (await reply.locator('b').count() !== 0) throw new Error('The reply HTML was rendered');
-          await cp.waitForTimeout(400);
+          await pause(cp, 400);
           if (await cp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error('The page scrolls sideways');
           const panel = await cp.locator('[data-testid="cat-panel"]').boundingBox();
           for (const loc of [reply, reply.getByRole('button', { name: 'Inbox', exact: true }), reply.getByRole('button', { name: 'Agent sign-ins', exact: true })]) {
@@ -1091,7 +1106,7 @@ async function main() {
           await cp.keyboard.press('Escape');
           await goto(cp, '/inbox');
           await openPanel(cp);
-          await cp.waitForTimeout(200);
+          await pause(cp, 200);
           if (await cp.locator('.cat-msg-me').count() !== 0) throw new Error('The project conversation showed outside the project');
           await cp.keyboard.press('Escape');
           await goto(cp, sessionsHash());
@@ -1123,7 +1138,7 @@ async function main() {
       await test('on a phone the panel is a full-width bottom sheet and the page does not scroll sideways', async () => {
         await withCat({ prefs: null, width: 390, height: 800 }, async (cp) => {
           await openPanel(cp);
-          await cp.waitForTimeout(400); // the panel's short pop-in
+          await pause(cp, 400); // the panel's short pop-in
           const b = await cp.locator('[data-testid="cat-panel"]').boundingBox();
           if (!b) throw new Error('No panel box');
           if (b.x > 1 || Math.abs(b.width - 390) > 2) throw new Error(`The sheet is not full width (${b.x}, ${b.width})`);
@@ -1142,7 +1157,7 @@ async function main() {
           await cp.locator('.cat-sprite[data-sprite="working"]').waitFor({ timeout: 2000 });
           if ((await cp.locator('[data-testid="cat-mascot"]').getAttribute('data-working')) !== 'true') throw new Error('data-working is not set');
           const x0 = (await catBox(cp)).x;
-          await cp.waitForTimeout(4500);
+          await pause(cp, 4500);
           if (Math.abs((await catBox(cp)).x - x0) > 1 || await cp.locator('.cat-mascot[data-walking="true"]').count() !== 0) throw new Error('A working cat roamed');
           await emitWhenReady(cp, { type: 'workflow.updated', workflowId: 'w2', status: 'running' });
           await emitWhenReady(cp, { type: 'workflow.updated', workflowId: 'w1', status: 'done' });
@@ -1170,16 +1185,16 @@ async function main() {
             const phone = v.width < 600;
             await withCat({ prefs: null, ...v }, async (cp) => {
               if (!phone) await closeTip(cp);
-              await cp.waitForTimeout(300);
+              await pause(cp, 300);
               await cp.screenshot({ path: `${shots}/${label}-idle.png` });
               if (!phone) {
                 const b = await catBox(cp);
                 await cp.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-                await cp.waitForTimeout(500);
+                await pause(cp, 500);
                 await cp.screenshot({ path: `${shots}/${label}-hover.png` });
                 await cp.mouse.move(10, 10);
                 await cp.locator('.cat-mascot[data-walking="true"]').waitFor({ timeout: 9000 });
-                await cp.waitForTimeout(700);
+                await pause(cp, 700);
                 await cp.screenshot({ path: `${shots}/${label}-walking.png` });
               }
             });
@@ -1187,18 +1202,18 @@ async function main() {
               if (!phone) await closeTip(cp);
               await emitWhenReady(cp, { type: 'workflow.updated', workflowId: 'w1', status: 'running' });
               await cp.locator('.cat-sprite[data-sprite="working"]').waitFor({ timeout: 2000 });
-              await cp.waitForTimeout(500);
+              await pause(cp, 500);
               await cp.screenshot({ path: `${shots}/${label}-working.png` });
               await cp.locator('.cat-button').click();
               await cp.locator('[data-testid="cat-panel"]').waitFor({ timeout: 2000 });
-              await cp.waitForTimeout(400);
+              await pause(cp, 400);
               await cp.screenshot({ path: `${shots}/${label}-panel.png` });
             });
             for (const [name, ev] of reactions) {
               await withCat({ prefs: null, ...v }, async (cp) => {
                 await emitWhenReady(cp, ev);
                 await cp.locator('[data-kind="reaction"]').waitFor({ timeout: 3000 });
-                await cp.waitForTimeout(phone ? 900 : 1100);
+                await pause(cp, phone ? 900 : 1100);
                 await cp.screenshot({ path: `${shots}/${label}-${name}.png` });
               });
             }
@@ -1274,7 +1289,7 @@ async function main() {
         const row = p.locator('table[aria-label="Knowledge documents"] tr').filter({ hasText: 'Runbook · billing-api.md' });
         await row.locator('.kb-from-code', { hasText: 'From code' }).waitFor({ timeout: 6000 });
         await row.getByRole('button', { name: /Rebuild .* from the code/ }).click();
-        for (let i = 0; i < 20 && !rebuilt; i++) await p.waitForTimeout(100);
+        for (let i = 0; i < 20 && !rebuilt; i++) await pause(p, 100);
         if (rebuilt !== 'g9') throw new Error('Rebuild did not refresh the generated document');
 
         await p.getByRole('button', { name: 'Build from repositories' }).click();
@@ -1501,7 +1516,7 @@ async function main() {
 
         for (const width of [1280, 390]) {
           await p.setViewportSize({ width, height: 800 });
-          await p.waitForTimeout(200);
+          await pause(p, 200);
           const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
           if (overflow > 1) {
             // The elements that stick out and are not inside a box that scrolls or clips them.
@@ -1535,13 +1550,13 @@ async function main() {
                 await p.setViewportSize({ width, height });
                 await goto(p, `/p/${projectId}/create`, 0);
                 await p.reload({ waitUntil: 'domcontentloaded' }); // the mode is read when the page loads
-                await p.waitForTimeout(600);
+                await pause(p, 600);
                 await p.getByRole('tab', { name: 'Cost review' }).click();
                 await viewer.waitFor({ timeout: T.long });
                 await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
                 for (let i = 0; i < target; i++) await p.keyboard.press('ArrowRight');
                 await panel.getByText('Saves about').waitFor({ timeout: T.short });
-                await p.waitForTimeout(400);
+                await pause(p, 400);
                 await viewer.screenshot({ path: path.join(shots, `cost-review-${theme}-${label}.png`) });
               }
             }
@@ -1550,7 +1565,7 @@ async function main() {
             await p.setViewportSize({ width: 1280, height: 800 });
             await goto(p, `/p/${projectId}/create`, 0);
             await p.reload({ waitUntil: 'domcontentloaded' });
-            await p.waitForTimeout(600);
+            await pause(p, 600);
           }
         }
       } finally {
@@ -1585,7 +1600,7 @@ async function main() {
         await p.locator('#nd-new-type').fill('Data dictionary');
         await p.locator('#nd-new-guide').fill('Every table and column with its meaning and owner.');
         await p.locator('form').filter({ has: p.locator('#nd-name') }).evaluate((f: HTMLFormElement) => f.requestSubmit());
-        for (let i = 0; i < 30 && !sent.doc; i++) await p.waitForTimeout(100);
+        for (let i = 0; i < 30 && !sent.doc; i++) await pause(p, 100);
         if (sent.type?.label !== 'Data dictionary') throw new Error(`The type was not saved: ${JSON.stringify(sent.type)}`);
         if (sent.doc?.docType !== 'custom' || sent.doc?.customType?.label !== 'Data dictionary' || !/meaning and owner/.test(sent.doc?.customType?.guide)) throw new Error(`Unexpected document request: ${JSON.stringify(sent.doc)}`);
       } finally {
@@ -1830,7 +1845,7 @@ async function main() {
           const before = listCalls;
           await p.getByRole('button', { name: 'Save settings' }).click();
           await p.getByText('Pipeline settings saved').first().waitFor({ timeout: 5000 });
-          for (let i = 0; i < 20 && listCalls === before; i++) await p.waitForTimeout(100);
+          for (let i = 0; i < 20 && listCalls === before; i++) await pause(p, 100);
           if (listCalls === before) throw new Error('Saving the settings did not reload the list');
           failSettingsGet = true;
           await p.getByRole('button', { name: 'Send test message' }).click();
@@ -1935,7 +1950,7 @@ async function main() {
 
       // Repositories are a tab of Workspaces now
       await goto(p, `/p/${projectId}/workspaces/repositories`, 1000);
-      await p.waitForTimeout(700);
+      await pause(p, 700);
 
       // The progress bar element should be present
       await p.waitForSelector('[role="progressbar"]', { timeout: 6_000 });
@@ -2011,7 +2026,7 @@ async function main() {
       const approveBtn = p.locator('section[aria-label="Approvals"] button').filter({ hasText: /^approve$/i }).first();
       await approveBtn.waitFor({ state: 'visible', timeout: 5_000 });
       await approveBtn.click();
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       // Assert inputHash was forwarded in the POST body
       if (!capturedBody) throw new Error('No POST body captured for inbox resolve — request not intercepted');
@@ -2176,7 +2191,7 @@ async function main() {
       await engineSelect.selectOption('kiro');
       // Allow agent/model loaders to settle
       await p.waitForSelector('[aria-label="Loading models…"]', { state: 'detached', timeout: 8000 }).catch(() => {});
-      await p.waitForTimeout(400);
+      await pause(p, 400);
 
       // Intercept the PUT to capture the request body
       let capturedBody: Record<string, unknown> | null = null;
@@ -2205,7 +2220,7 @@ async function main() {
         const saveBtn = p.locator('[role="dialog"] button[type="submit"]').first();
         await saveBtn.waitFor({ timeout: 4000 });
         await saveBtn.click();
-        await p.waitForTimeout(1200);
+        await pause(p, 1200);
       } finally {
         await p.unroute(putPred).catch(() => {});
       }
@@ -2253,7 +2268,7 @@ async function main() {
         const btnCount = await btn.count();
         if (btnCount === 0) throw new Error(`Period toggle button "${label}" not found`);
         await btn.click();
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         const headings = await p.locator('h1, h2').allTextContents();
         const hasHeading = headings.some(t => /reviews/i.test(t));
         if (!hasHeading) throw new Error(`Heading disappeared after clicking "${label}" period toggle`);
@@ -2264,7 +2279,7 @@ async function main() {
       await goto(p, `/p/${projectId}/reviews/dashboard`, 1200);
       // Wait for spinner to clear
       await p.waitForSelector('.spinner', { state: 'detached', timeout: 8_000 }).catch(() => {});
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       // Fresh DB: no reviews → stat tiles show 0 or empty-state paragraph appears
       const pageText = await p.evaluate(() => document.body.innerText);
       const hasEmptyOrZero =
@@ -2287,7 +2302,7 @@ async function main() {
       await goto(p, '/settings', 1400);
       await p.waitForSelector('#tab-codereview', { timeout: 8000 });
       await p.click('#tab-codereview');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       const radios = await p.locator('[name="mergeThreshold"]').count();
       if (radios < 6) throw new Error(`Expected ≥6 mergeThreshold radio inputs, found ${radios}`);
       await p.waitForSelector('#rc-input', { timeout: 5000 });
@@ -2298,7 +2313,7 @@ async function main() {
       await goto(p, '/settings', 1400);
       await p.waitForSelector('#tab-codereview', { timeout: 8000 });
       await p.click('#tab-codereview');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       // Select "medium" threshold radio
       await p.click('[name="mergeThreshold"][value="medium"]');
       // Update input rate field
@@ -2320,7 +2335,7 @@ async function main() {
       await goto(p, '/settings', 1400);
       await p.waitForSelector('#tab-codereview', { timeout: 8000 });
       await p.click('#tab-codereview');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       // noValidate form — browser won't block submission with min="0" violated
       await p.fill('#rc-input', '-1');
       await p.click('button[type="submit"]');
@@ -2389,7 +2404,7 @@ async function main() {
       ]);
       // Modal closes; review appears in list
       await p.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 8000 }).catch(() => {});
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       // Find the "Open" link for the new review
       const openLink = p.locator('a[aria-label^="Open full detail"]').first();
       await openLink.waitFor({ timeout: 8000 });
@@ -2398,7 +2413,7 @@ async function main() {
       if (!match) throw new Error(`Could not extract reviewId from href: ${hrefAttr}`);
       reviewId = match[1];
       await openLink.click();
-      await p.waitForTimeout(1500); // allow redirect to new URL
+      await pause(p, 1500); // allow redirect to new URL
       const currentUrl = p.url();
       // URL may be at new path /reviews/code/:id (after redirect) or old /review/:id
       const hasReviewId = currentUrl.includes(reviewId);
@@ -2509,7 +2524,7 @@ async function main() {
       }
       await showLogBtn.waitFor({ timeout: 5000 });
       await showLogBtn.click();
-      await p.waitForTimeout(400);
+      await pause(p, 400);
       // "Hide log" should now be visible
       const hideLogBtn = p.locator('button').filter({ hasText: /Hide log/i }).first();
       await hideLogBtn.waitFor({ timeout: 4000 });
@@ -2521,7 +2536,7 @@ async function main() {
       }
       // Click to close
       await hideLogBtn.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       await p.locator('button').filter({ hasText: /Show log/i }).first().waitFor({ timeout: 4000 });
     }, page);
     } // end §21 reviews
@@ -2568,7 +2583,7 @@ async function main() {
       await p.waitForSelector('[role="dialog"][aria-label="Command palette"]', { timeout: 5000 });
       // Type to filter
       await p.keyboard.type('Inbox');
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       // At least one item should mention Inbox
       const items = p.locator('.palette-item');
       const count = await items.count();
@@ -2581,7 +2596,7 @@ async function main() {
       // Press Enter — should navigate and close the palette
       await p.keyboard.press('Enter');
       await p.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 5000 }).catch(() => {});
-      await p.waitForTimeout(500);
+      await pause(p, 500);
       const url = p.url();
       if (!url.includes('#/inbox')) {
         throw new Error(`Expected navigation to #/inbox, got: ${url}`);
@@ -2605,7 +2620,7 @@ async function main() {
       await p.waitForSelector('[role="dialog"][aria-label="Command palette"]', { timeout: 5000 });
       // Arrow down selects next item
       await p.keyboard.press('ArrowDown');
-      await p.waitForTimeout(100);
+      await pause(p, 100);
       const selected = await p.locator('.palette-item[aria-selected="true"]').count();
       if (selected === 0) throw new Error('No palette item is aria-selected after ArrowDown');
       await p.keyboard.press('Escape');
@@ -2622,7 +2637,7 @@ async function main() {
       await p.waitForSelector('.shell', { timeout: 8000 });
       // Focus a non-input element so the shortcut fires
       await p.locator('.shell').click();
-      await p.waitForTimeout(100);
+      await pause(p, 100);
       // Press '?' directly — more reliable than Shift+/ on headless Windows
       // where the produced key event may differ between keyboard layouts.
       await p.keyboard.press('?');
@@ -2638,7 +2653,7 @@ async function main() {
     await test('Shortcuts sheet closes on Esc', async (p) => {
       await goto(p, '/projects', 600);
       await p.locator('.shell').click();
-      await p.waitForTimeout(100);
+      await pause(p, 100);
       await p.keyboard.press('?');
       await p.waitForSelector('[role="dialog"][aria-labelledby="shortcuts-title"]', { timeout: 5000 });
       await p.keyboard.press('Escape');
@@ -2658,7 +2673,7 @@ async function main() {
       const themeBtn = p.locator('.theme-toggle-btn').first();
       await themeBtn.waitFor({ timeout: 5000 });
       await themeBtn.click();
-      await p.waitForTimeout(200);
+      await pause(p, 200);
       // The html element should have data-theme or be without it (system)
       const dataTheme = await p.evaluate(() => document.documentElement.getAttribute('data-theme'));
       // Just check one of the known values (light/dark) or null (system)
@@ -2674,11 +2689,11 @@ async function main() {
       const accountBtn = p.locator('.account-btn').first();
       await accountBtn.waitFor({ timeout: 5000 });
       await accountBtn.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       const darkBtn = p.locator('.account-theme-btn').filter({ hasText: /^Dark$/i }).first();
       await darkBtn.waitFor({ timeout: 3000 });
       await darkBtn.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       // Verify dark applied
       const themeAfter = await p.evaluate(() => document.documentElement.getAttribute('data-theme'));
       if (themeAfter !== 'dark') {
@@ -2686,7 +2701,7 @@ async function main() {
       }
       // Reload and check theme still applied
       await p.reload({ waitUntil: 'domcontentloaded' });
-      await p.waitForTimeout(500);
+      await pause(p, 500);
       const themeAfterReload = await p.evaluate(() => document.documentElement.getAttribute('data-theme'));
       if (themeAfterReload !== 'dark') {
         throw new Error(`Theme did not persist after reload: got "${themeAfterReload}"`);
@@ -2695,7 +2710,7 @@ async function main() {
       await p.waitForSelector('.account-btn', { timeout: 5000 });
       const accountBtn2 = p.locator('.account-btn').first();
       await accountBtn2.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       const systemBtn = p.locator('.account-theme-btn').filter({ hasText: /^System$/i }).first();
       await systemBtn.waitFor({ timeout: 3000 });
       await systemBtn.click();
@@ -2737,7 +2752,7 @@ async function main() {
         // Close
         await p.keyboard.press('Escape');
         await p.waitForSelector('.palette-dialog', { state: 'detached', timeout: 4000 });
-        await p.waitForTimeout(100);
+        await pause(p, 100);
       }
       const newErrors = jsErrors.slice(errorsBefore).filter((e) => !e.includes('[404]'));
       if (newErrors.length > 0) {
@@ -2854,7 +2869,7 @@ async function main() {
       const scBtn = p.locator('.ide-activity-btn[title*="Source Control"]').first();
       await scBtn.waitFor({ timeout: 5000 });
       await scBtn.click();
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       const sidebar = await p.locator('.ide-sidebar').count();
       if (sidebar === 0) throw new Error('Source control sidebar did not open');
     }, page);
@@ -2866,7 +2881,7 @@ async function main() {
       const termBtn = p.locator('.ide-activity-btn[title*="terminal"], .ide-activity-btn[title*="Terminal"]').first();
       await termBtn.waitFor({ timeout: 5000 });
       await termBtn.click();
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       // Either terminal panel opened or shows capability message
       const termPanel = await p.locator('.ide-terminal-panel').count();
       const bodyText = await p.evaluate(() => document.body.innerText);
@@ -2874,7 +2889,7 @@ async function main() {
       if (!hasTerm) throw new Error('Terminal panel did not appear after clicking terminal button');
       // Close it
       await termBtn.click();
-      await p.waitForTimeout(400);
+      await pause(p, 400);
     }, page);
 
     await test('Rename session from header updates the IDE header', async (p) => {
@@ -2885,18 +2900,18 @@ async function main() {
       const moreBtn = p.locator('button[aria-label="More session actions"]').first();
       await moreBtn.waitFor({ timeout: 6000 });
       await moreBtn.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       // Click rename
       const renameItem = p.locator('[role="menuitem"]').filter({ hasText: /rename/i }).first();
       await renameItem.waitFor({ timeout: 4000 });
       await renameItem.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       // Rename input should be visible
       const renameInput = p.locator('.ide-header-rename-input').first();
       await renameInput.waitFor({ timeout: 4000 });
       await renameInput.fill('Renamed smoke session');
       await renameInput.press('Enter');
-      await p.waitForTimeout(500);
+      await pause(p, 500);
       // The session in the list should show the new name (or at least no error)
       const bodyText = await p.evaluate(() => document.body.innerText);
       const renameOk = bodyText.includes('Renamed smoke') || !bodyText.includes('error');
@@ -3022,7 +3037,7 @@ async function main() {
       await p.waitForSelector('[role="dialog"][aria-labelledby="add-cred-title"]', {
         state: 'detached', timeout: 8000,
       }).catch(() => {});
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       // The credential should appear in the list with last 4 shown
       const credText = await p.evaluate(() => document.body.innerText);
@@ -3085,7 +3100,7 @@ async function main() {
 
         await refreshBtn.click();
         // Allow the mocked POST to resolve and React to re-render
-        await p.waitForTimeout(600);
+        await pause(p, 600);
 
         // Button must be re-enabled — this is the regression check for the stuck-busy bug
         const disabledAfter = await refreshBtn.isDisabled();
@@ -3159,7 +3174,7 @@ async function main() {
       const newFileBtn = p.locator('[aria-label="New file"]').first();
       await newFileBtn.waitFor({ timeout: 10000 });
       await newFileBtn.click();
-      await p.waitForTimeout(200);
+      await pause(p, 200);
 
       // Handle prompt dialog
       await p.waitForEvent('dialog').then(async (d) => {
@@ -3167,7 +3182,7 @@ async function main() {
       }).catch(async () => {
         // If prompt isn't intercepted, type into any prompt input
       });
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       // Select the file in the tree if it was created
       const fileEntry = p.locator('.config-tree-entry').filter({ hasText: 'test-smoke.json' }).first();
@@ -3177,7 +3192,7 @@ async function main() {
         return;
       }
       await fileEntry.click();
-      await p.waitForTimeout(500);
+      await pause(p, 500);
 
       // Verify editor header shows filename
       const editorHeader = p.locator('.config-editor-header').first();
@@ -3227,7 +3242,7 @@ async function main() {
       // Select Claude Code engine to trigger agent/model loading
       const claudeRadio = p.locator('[name="ns-engine"][value="claude-code"]').first();
       await claudeRadio.click();
-      await p.waitForTimeout(800);
+      await pause(p, 800);
 
       // Agent picker should appear (select#ns-agent or a spinner)
       const agentPicker = p.locator('#ns-agent, [aria-label="Loading agents…"]').first();
@@ -3257,7 +3272,7 @@ async function main() {
       // Select Claude Code
       const claudeRadio = p.locator('[name="ns-engine"][value="claude-code"]').first();
       await claudeRadio.click();
-      await p.waitForTimeout(1000);
+      await pause(p, 1000);
 
       // Credential picker should appear (>1 credential exists)
       const credPicker = p.locator('#ns-cred').first();
@@ -3285,7 +3300,7 @@ async function main() {
       await p.waitForSelector('[role="dialog"][aria-labelledby="new-session-title"]', { timeout: 5000 });
 
       // Wait for init load so engine availability is resolved
-      await p.waitForTimeout(1200);
+      await pause(p, 1200);
 
       // Select Kiro engine — it should be enabled because we just added a credential
       const kiroRadio = p.locator('[name="ns-engine"][value="kiro"]').first();
@@ -3298,7 +3313,7 @@ async function main() {
       }
       await kiroRadio.click();
       // Allow time for ModelPicker to mount and start loading
-      await p.waitForTimeout(800);
+      await pause(p, 800);
 
       // Model label must be present (field existence check)
       const modelLabel = p.locator('label[for="ns-model"]').first();
@@ -3314,7 +3329,7 @@ async function main() {
 
       // Wait for the loading spinner to clear — endpoint may return an error in test env, that's OK
       await p.waitForSelector('[aria-label="Loading models…"]', { state: 'detached', timeout: 20000 }).catch(() => {});
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       // A fake key cannot list models, and that call can outlast the wait: the field showing its spinner is enough then.
       if (await p.locator('[aria-label="Loading models…"]').count()) {
         await p.keyboard.press('Escape');
@@ -3395,7 +3410,7 @@ async function main() {
         await newBtn.click();
         await p.waitForSelector('[role="dialog"][aria-labelledby="new-session-title"]', { timeout: 5000 });
         // Allow credentials + workspace list to load
-        await p.waitForTimeout(1200);
+        await pause(p, 1200);
 
         // Workspace select must contain the mocked workspace
         const wsSelect = p.locator('#ns-workspace').first();
@@ -3416,7 +3431,7 @@ async function main() {
         await p.waitForSelector('#ns-agent', { timeout: 8000 }).catch(() => {});
         await p.waitForSelector('[aria-label="Loading agents…"]', { state: 'detached', timeout: 6000 }).catch(() => {});
         await p.waitForSelector('[aria-label="Loading models…"]', { state: 'detached', timeout: 6000 }).catch(() => {});
-        await p.waitForTimeout(400);
+        await pause(p, 400);
 
         // 1. Engine radio must be claude-code
         const claudeRadio = p.locator('[name="ns-engine"][value="claude-code"]').first();
@@ -3469,7 +3484,7 @@ async function main() {
         await p.waitForSelector('#ns-agent', { timeout: 8000 }).catch(() => {});
         await p.waitForSelector('[aria-label="Loading agents…"]', { state: 'detached', timeout: 6000 }).catch(() => {});
         await p.waitForSelector('[aria-label="Loading models…"]', { state: 'detached', timeout: 6000 }).catch(() => {});
-        await p.waitForTimeout(400);
+        await pause(p, 400);
         const agentAfterManual = await p.locator('#ns-agent').first().inputValue().catch(() => '');
         const modelAfterManual = await p.locator('#ns-model').first().inputValue().catch(() => '');
         if (agentAfterManual !== '') {
@@ -3483,7 +3498,7 @@ async function main() {
         await p.unroute(agentPred).catch(() => {});
         await p.unroute(modelPred).catch(() => {});
         await p.keyboard.press('Escape').catch(() => {});
-        await p.waitForTimeout(300);
+        await pause(p, 300);
       }
     }, page);
     } // end §31 sessions/engines
@@ -3515,7 +3530,7 @@ async function main() {
       await goto(p, '/settings', 1200);
       await p.waitForSelector('[id="tab-sessions"]', { timeout: 8000 });
       await p.click('[id="tab-sessions"]');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       const bodyText = await p.evaluate(() => document.body.innerText);
       const hasIdleStop = /idle/i.test(bodyText);
       const hasTerminal = /terminal/i.test(bodyText);
@@ -3527,7 +3542,7 @@ async function main() {
       await goto(p, '/settings', 1200);
       await p.waitForSelector('[id="tab-provider"]', { timeout: 8000 });
       await p.click('[id="tab-provider"]');
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       const bodyText = await p.evaluate(() => document.body.innerText);
       // The description line should be visible
       const hasDescription = /portal.{0,10}own ai account|fallback for sessions|code reviews/i.test(bodyText);
@@ -3577,7 +3592,7 @@ async function main() {
       await p.waitForSelector('[id="tab-provider"]', { timeout: 8000 });
       await p.click('[id="tab-provider"]');
       // Wait for accounts loading to complete or fail (AWS SDK timeout)
-      await p.waitForTimeout(3000);
+      await pause(p, 3000);
 
       // 4. Bedrock should be selected; make sure SSO auth section is visible
       const bodyText = await p.evaluate(() => document.body.innerText);
@@ -3659,12 +3674,12 @@ async function main() {
       await p.waitForSelector('.shell', { timeout: 5000 });
       // Focus shell (non-input area)
       await p.locator('.shell').click();
-      await p.waitForTimeout(100);
+      await pause(p, 100);
       // Press g then y
       await p.keyboard.press('g');
-      await p.waitForTimeout(50);
+      await pause(p, 50);
       await p.keyboard.press('y');
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       const url = p.url();
       if (!url.includes('#/config/sign-ins')) {
         throw new Error(`g+y should navigate to #/config/sign-ins, got: ${url}`);
@@ -3777,7 +3792,7 @@ async function main() {
         // No repos seeded — page should still load without crashing
         const errorsBefore = jsErrors.length;
         await goto(p, `/p/${projectId}/branchscans`, 1000);
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         const newErrors = jsErrors.slice(errorsBefore).filter(
           (e) => !e.includes('[404]') && !/favicon/i.test(e),
         );
@@ -3803,7 +3818,7 @@ async function main() {
       await goto(p, `/p/${projectId}/branchscans/${scanId}`, 1500);
       // Wait for the status stepper to appear (triggers the previously-crashing code path)
       await p.waitForSelector('[aria-label="Scan progress"]', { timeout: 8_000 });
-      await p.waitForTimeout(500);
+      await pause(p, 500);
 
       const newErrors = jsErrors.slice(errorsBefore).filter(
         (e) => !e.includes('[404]') && !/favicon/i.test(e),
@@ -3838,7 +3853,7 @@ async function main() {
       await p.waitForSelector('[aria-label="Filter by review status"]', { timeout: 6000 });
       // Select 'done' status
       await p.selectOption('[aria-label="Filter by review status"]', 'done');
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       // URL should include status=done in hash query
       const url = p.url();
       const hashPart = url.split('#')[1] ?? '';
@@ -3868,7 +3883,7 @@ async function main() {
       await goto(p, '/settings', 1400);
       await p.waitForSelector('#tab-codereview', { timeout: 8000 });
       await p.click('#tab-codereview');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       // Should show PR comment mode radio buttons
       const manualRadio = p.locator('[name="prCommentMode"][value="manual"]').first();
       await manualRadio.waitFor({ timeout: 6000 });
@@ -3880,7 +3895,7 @@ async function main() {
       await goto(p, '/settings', 1400);
       await p.waitForSelector('#tab-codereview', { timeout: 8000 });
       await p.click('#tab-codereview');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       // Select automatic
       await p.click('[name="prCommentMode"][value="automatic"]');
       await p.click('button[type="submit"]');
@@ -3898,7 +3913,7 @@ async function main() {
       await goto(p, '/settings', 1400);
       await p.waitForSelector('#tab-codereview', { timeout: 8000 });
       await p.click('#tab-codereview');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       // LiteLLM URL field
       await p.locator('#litellm-url').waitFor({ timeout: 6000 });
       // LiteLLM model field
@@ -4035,7 +4050,7 @@ async function main() {
       await p.waitForSelector('[role="dialog"][aria-label="Token created"]', { timeout: 6000 });
       await p.locator('[role="dialog"][aria-label="Token created"] .btn-primary').first().click();
       await p.waitForSelector('[role="dialog"][aria-label="Token created"]', { state: 'detached', timeout: 5000 }).catch(() => {});
-      await p.waitForTimeout(400);
+      await pause(p, 400);
       // Token should appear in table with merge scope label
       const tableText = await p.locator('.data-table').first().textContent();
       if (!tableText?.toLowerCase().includes('merge')) {
@@ -4076,7 +4091,7 @@ async function main() {
       await p.keyboard.press('Control+k');
       await p.waitForSelector('[role="dialog"][aria-label="Command palette"]', { timeout: 5000 });
       await p.keyboard.type('branch');
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       const items = p.locator('.palette-item');
       const count = await items.count();
       if (count === 0) throw new Error('Expected palette items after typing "branch"');
@@ -4102,7 +4117,7 @@ async function main() {
       const moreBtn = p.locator('button[aria-label="More session actions"]').first();
       await moreBtn.waitFor({ timeout: 6000 });
       await moreBtn.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       // "Delegate a task…" menu item
       const delegateItem = p.locator('[role="menuitem"]').filter({ hasText: /delegate a task/i }).first();
       await delegateItem.waitFor({ timeout: 4000 });
@@ -4132,14 +4147,14 @@ async function main() {
       const agentsBtn = p.locator('.ide-activity-btn[title*="Agents"]').first();
       await agentsBtn.waitFor({ timeout: 8_000 });
       await agentsBtn.click();
-      await p.waitForTimeout(1000);
+      await pause(p, 1000);
       // The sidebar should appear
       const sidebarCount = await p.locator('.ide-sidebar').count();
       if (sidebarCount === 0) throw new Error('Agents sidebar did not open');
       // Refresh to ensure panel loaded the new child
       const refreshBtn = p.locator('[aria-label="Refresh agents"]').first();
       const refreshCount = await refreshBtn.count();
-      if (refreshCount > 0) { await refreshBtn.click(); await p.waitForTimeout(800); }
+      if (refreshCount > 0) { await refreshBtn.click(); await pause(p, 800); }
       // Child session card should appear — check sidebar or agents panel
       const sidebarText = await p.locator('.ide-sidebar').textContent();
       const hasChild = sidebarText?.includes('Child smoke task') || sidebarText?.includes('delegated') || sidebarText?.includes('smoke task');
@@ -4152,7 +4167,7 @@ async function main() {
       // Delegation settings now sit on the Sessions tab, under the session settings.
       await p.waitForSelector('[id="tab-sessions"]', { timeout: 8000 });
       await p.click('[id="tab-sessions"]');
-      await p.waitForTimeout(800);
+      await pause(p, 800);
       const bodyText = await p.evaluate(() => document.body.innerText);
       if (!/delegation|delegated sessions/i.test(bodyText)) {
         throw new Error('Delegation tab content not visible');
@@ -4222,7 +4237,7 @@ async function main() {
         submitBtn.click(),
       ]);
       await p.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 8000 }).catch(() => {});
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       // Should navigate to the test project detail
       const url = p.url();
       const match = url.match(/tests\/([^/?#]+)/);
@@ -4257,10 +4272,10 @@ async function main() {
       const newGroupBtn = p.locator('button').filter({ hasText: /new group/i }).first();
       await newGroupBtn.waitFor({ timeout: 6000 });
       await newGroupBtn.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       await p.fill('input[aria-label="New group name"]', 'Smoke Group');
       await p.locator('button[type="submit"]').filter({ hasText: /create/i }).first().click();
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       // Find group's "Script" button
       const addScriptBtn = p.locator('button[aria-label*="Add script to Smoke Group"]').first();
@@ -4273,11 +4288,11 @@ async function main() {
       } else {
         await addScriptBtn.click();
       }
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       await p.fill('input[aria-label="New script name"]', 'Smoke Script');
       const createScriptBtn = p.locator('button').filter({ hasText: /create/i }).last();
       await createScriptBtn.click();
-      await p.waitForTimeout(800);
+      await pause(p, 800);
 
       // Should navigate to script editor
       const bodyText = await p.evaluate(() => document.body.innerText);
@@ -4292,9 +4307,9 @@ async function main() {
       // Add two steps
       const addStepBtn = p.locator('button').filter({ hasText: /add step/i }).first();
       await addStepBtn.click();
-      await p.waitForTimeout(200);
+      await pause(p, 200);
       await addStepBtn.click();
-      await p.waitForTimeout(200);
+      await pause(p, 200);
 
       // Should show 2 steps (or 3 if there was already one)
       const stepHeaders = await p.locator('[aria-label^="Step "]').count();
@@ -4308,13 +4323,13 @@ async function main() {
 
       // Click Vault tab
       await p.click('[id="tp-tab-vault"]');
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       // Click "New credential"
       const newCredBtn = p.locator('button').filter({ hasText: /new credential/i }).first();
       await newCredBtn.waitFor({ timeout: 8000 });
       await newCredBtn.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
 
       // Fill in credential form
       const vaultNameInput = p.locator('#vault-name').first();
@@ -4326,7 +4341,7 @@ async function main() {
 
       // Submit
       await p.locator('button[type="submit"]').filter({ hasText: /save credential/i }).first().click();
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       // Check that password is NOT shown
       const bodyText = await p.evaluate(() => document.body.innerText);
@@ -4345,7 +4360,7 @@ async function main() {
       await p.waitForSelector('.tabs, [role="tablist"]', { timeout: 8_000 });
       // Click Runs tab
       await p.click('[id="tp-tab-runs"]');
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       const bodyText = await p.evaluate(() => document.body.innerText);
       // Either shows "No runs yet" or a list
       const hasRunsContent = /no runs yet|runs/i.test(bodyText);
@@ -4358,7 +4373,7 @@ async function main() {
       await p.waitForSelector('.tabs, [role="tablist"]', { timeout: 8_000 });
       // Make sure we're on Scripts tab
       await p.click('[id="tp-tab-scripts"]');
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       // Click "Generate with AI" button
       const genBtn = p.locator('button').filter({ hasText: /generate with ai/i }).first();
       await genBtn.waitFor({ timeout: 8000 });
@@ -4372,7 +4387,7 @@ async function main() {
       // With the new non-blocking behaviour:
       //   - If POST succeeds (202): dialog closes immediately
       //   - If POST fails (no AI provider): dialog stays open showing an error
-      await p.waitForTimeout(3000);
+      await pause(p, 3000);
       const dialogCount = await p.locator('[role="dialog"][aria-labelledby="gen-dialog-title"]').count();
       const bodyText = await p.evaluate(() => document.body.innerText);
       if (dialogCount > 0) {
@@ -4446,15 +4461,16 @@ async function main() {
         await goto(p, `/p/${projectId}/tests/${testProjectId}`, 1200);
         await p.waitForSelector('.tabs, [role="tablist"]', { timeout: 8000 });
         await p.click('[id="tp-tab-scripts"]');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
 
-        // A failed generation from an earlier test stays on the page until it is dismissed, and it
-        // shares the "Generation progress" label this test waits on. Clear it first.
-        for (let i = 0; i < 5; i++) {
-          const dismiss = p.locator('[aria-label="Generation progress"] button[aria-label="Dismiss"]').first();
-          if (!(await dismiss.count())) break;
-          await dismiss.click();
-          await p.waitForTimeout(200);
+        // A generation from an earlier check may still be running here and only fail a moment later (no AI provider in the
+        // smoke portal); a failed one stays until dismissed and shares the "Generation progress" panel this test waits on.
+        // So until the panel is gone: dismiss failed ones as they appear, otherwise look again shortly.
+        const tracker = p.locator('[aria-label="Generation progress"]');
+        const dismissButtons = tracker.locator('button[aria-label="Dismiss"]');
+        for (const until = Date.now() + 15_000; Date.now() < until && (await tracker.count()); ) {
+          if (await dismissButtons.count()) await dismissButtons.first().click();
+          else await new Promise((r) => setTimeout(r, 200));
         }
 
         // Open dialog
@@ -4516,11 +4532,11 @@ async function main() {
       await goto(p, `/p/${projectId}/sessions`, 800);
       await p.waitForSelector('.shell', { timeout: 5000 });
       await p.locator('.shell').click();
-      await p.waitForTimeout(100);
+      await pause(p, 100);
       await p.keyboard.press('g');
-      await p.waitForTimeout(50);
+      await pause(p, 50);
       await p.keyboard.press('h');
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       const url = p.url();
       if (!url.includes('/tests')) {
         throw new Error(`g+h should navigate to tests, got: ${url}`);
@@ -4569,7 +4585,7 @@ async function main() {
         const casesTab = p.locator('[role="tab"]').filter({ hasText: /test cases/i }).first();
         await casesTab.waitFor({ timeout: 8000 });
         await casesTab.click();
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         // Running set should appear
         const bodyText = await p.evaluate(() => document.body.innerText);
@@ -4716,18 +4732,18 @@ async function main() {
         const casesTab = p.locator('[role="tab"]').filter({ hasText: /test cases/i }).first();
         await casesTab.waitFor({ timeout: 8000 });
         await casesTab.click();
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         const openBtn = p.locator('button').filter({ hasText: /^Open$/ }).first();
         await openBtn.waitFor({ timeout: 8000 });
         await openBtn.click();
-        await p.waitForTimeout(1000);
+        await pause(p, 1000);
 
         // Find the status select and change it
         const statusSelect = p.locator('select[aria-label*="Status for"]').first();
         await statusSelect.waitFor({ timeout: 8000 });
         await statusSelect.selectOption('Pass');
-        await p.waitForTimeout(1000);
+        await pause(p, 1000);
 
         if (!putBody) {
           throw new Error('No PUT request was made after changing status');
@@ -4797,7 +4813,7 @@ async function main() {
         await goto(p, `/p/${projectId}/tests/${testProjectId}`, 1200);
         await p.waitForSelector('[role="tablist"]', { timeout: 8000 });
         await p.click('[id="tp-tab-scripts"]');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
 
         // Open Generate dialog and submit
         const genBtn = p.locator('button').filter({ hasText: /generate with ai/i }).first();
@@ -4817,7 +4833,7 @@ async function main() {
         await p.waitForSelector('[aria-label="Generation progress"]', { timeout: 6000 });
 
         // Confirm message text is visible
-        await p.waitForTimeout(800); // give poll a chance to return running status
+        await pause(p, 800); // give poll a chance to return running status
         const trackerText = await p.locator('[aria-label="Generation progress"]').textContent();
 
         // Should show either the phase label "Calling model" or the message "Calling AI model"
@@ -4840,7 +4856,7 @@ async function main() {
           throw new Error('Cancel button not found in generation tracker');
         }
         await cancelBtn.click();
-        await p.waitForTimeout(1000);
+        await pause(p, 1000);
 
         if (!cancelPosted) {
           throw new Error(`Cancel button did not POST to /generations/${trackerGenId}/cancel`);
@@ -4904,7 +4920,7 @@ async function main() {
         const testIdSortBtn = p.locator('[data-col="testId"].sort-btn').first();
         await testIdSortBtn.waitFor({ timeout: 8000 });
         await testIdSortBtn.click();
-        await p.waitForTimeout(300);
+        await pause(p, 300);
 
         // th should have aria-sort="ascending"
         const testIdTh = p.locator('.case-table th[data-col="testId"]').first();
@@ -4924,7 +4940,7 @@ async function main() {
 
         // Second click — descending
         await testIdSortBtn.click();
-        await p.waitForTimeout(300);
+        await pause(p, 300);
 
         const sortAttrDesc = await testIdTh.getAttribute('aria-sort');
         if (sortAttrDesc !== 'descending') {
@@ -5002,7 +5018,7 @@ async function main() {
         await p.mouse.down();
         await p.mouse.move(cx + 60, cy, { steps: 8 });
         await p.mouse.up();
-        await p.waitForTimeout(300); // allow React state update
+        await pause(p, 300); // allow React state update
 
         const grownWidth = parseInt(await handle.getAttribute('aria-valuenow') || '0', 10);
         if (grownWidth <= initWidth) {
@@ -5013,7 +5029,7 @@ async function main() {
         const resetBtn = p.locator('button').filter({ hasText: /reset columns/i }).first();
         await resetBtn.waitFor({ timeout: 5000 });
         await resetBtn.click();
-        await p.waitForTimeout(300);
+        await pause(p, 300);
 
         const resetWidth = parseInt(await handle.getAttribute('aria-valuenow') || '0', 10);
         const defaultCategoryW = 120;
@@ -5049,7 +5065,7 @@ async function main() {
       await newFileBtn.waitFor({ timeout: 6000 });
       await newFileBtn.click();
       await p.waitForEvent('dialog').then(d => d.accept('tree-smoke-check.txt')).catch(() => {});
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       const treeitems = p.locator('[role="treeitem"]');
       const count = await treeitems.count();
       if (count === 0) return; // no files yet — skip (acceptable on fresh DB)
@@ -5068,10 +5084,10 @@ async function main() {
       if (count < 2) return; // skip if too few items to navigate
       // Focus first item
       await treeitems.first().focus();
-      await p.waitForTimeout(100);
+      await pause(p, 100);
       // Press ArrowDown — focus should move to second item
       await p.keyboard.press('ArrowDown');
-      await p.waitForTimeout(100);
+      await pause(p, 100);
       const activeEl = await p.evaluate(() => document.activeElement?.getAttribute('role'));
       if (activeEl !== 'treeitem') {
         throw new Error('ArrowDown should keep focus on a treeitem');
@@ -5128,7 +5144,7 @@ async function main() {
       await p.waitForSelector('.page', { timeout: 8000 });
       // Wait for loading spinner to clear
       await p.waitForSelector('.spinner', { state: 'detached', timeout: 8000 }).catch(() => {});
-      await p.waitForTimeout(400);
+      await pause(p, 400);
       const allNewBtns = await p.locator('button').filter({ hasText: /new project/i }).count();
       if (allNewBtns > 1) {
         throw new Error(`Expected at most 1 "New project" button, found ${allNewBtns}`);
@@ -5218,7 +5234,7 @@ async function main() {
         if (!p.url().includes(`/p/${projectId}/workspaces/repositories`)) {
           throw new Error(`Expected redirect to /workspaces/repositories, got: ${p.url()}`);
         }
-        await p.waitForTimeout(1000);
+        await pause(p, 1000);
         const bodyText = await p.evaluate(() => document.body.innerText);
         if (!/repositories/i.test(bodyText)) {
           throw new Error('Clicking Repositories rail item should open the Repositories tab');
@@ -5247,7 +5263,7 @@ async function main() {
         await p.waitForSelector('[role="dialog"][aria-label="Switch project"]', { timeout: 5000 });
         // Search works
         await p.locator('.picker-search').fill('Nonexistent99');
-        await p.waitForTimeout(200);
+        await pause(p, 200);
         await p.locator('.picker-empty').waitFor({ timeout: 3000 });
         // Esc closes and focus returns
         await p.keyboard.press('Escape');
@@ -5261,7 +5277,7 @@ async function main() {
         await p.waitForSelector('.rail', { timeout: 5000 });
         if ((await p.locator('.shell.rail-collapsed').count()) === 0) {
           await p.locator('.rail-collapse-btn').first().click();
-          await p.waitForTimeout(400);
+          await pause(p, 400);
         }
         const links = p.locator('.rail-collapsed .rail-link');
         const count = await links.count();
@@ -5272,7 +5288,7 @@ async function main() {
         await p.locator('.project-picker-avatar').waitFor({ timeout: 3000 });
         // Restore
         await p.locator('.rail-collapse-btn').first().click();
-        await p.waitForTimeout(400);
+        await pause(p, 400);
       }, page);
 
       await test('Collapsed rail shows every link and fits without scroll at 1280x800', async (p) => {
@@ -5281,7 +5297,7 @@ async function main() {
         await p.waitForSelector('.rail', { timeout: 5000 });
         if ((await p.locator('.shell.rail-collapsed').count()) === 0) {
           await p.locator('.rail-collapse-btn').first().click();
-          await p.waitForTimeout(400);
+          await pause(p, 400);
         }
         // Icon-only mode has no disclosure toggles: every link (secondary sections included) is shown,
         // admins see Users and AgentCore too. 19 links for a non-admin, 21 for an admin.
@@ -5296,7 +5312,7 @@ async function main() {
         }
         // Restore
         await p.locator('.rail-collapse-btn').first().click();
-        await p.waitForTimeout(400);
+        await pause(p, 400);
       }, page);
     } // end sectionEnabled('shell') — §44 rail navigation
 
@@ -5362,7 +5378,7 @@ async function main() {
 
         // Press browser Back — should land on /projects, not on /aws again.
         await p.goBack({ timeout: 5000 }).catch(() => {});
-        await p.waitForTimeout(800);
+        await pause(p, 800);
         const backUrl = p.url();
         if (backUrl.includes('#/aws')) {
           throw new Error(
@@ -5392,7 +5408,7 @@ async function main() {
           try { localStorage.removeItem('portal-template-id'); } catch {}
         });
         await p.reload({ waitUntil: 'domcontentloaded' });
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         const template = await p.evaluate(() =>
           document.documentElement.getAttribute('data-template'),
         );
@@ -5417,7 +5433,7 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         const bodyText = await p.evaluate(() => document.body.innerText);
         if (!/(appearance|template|theme)/i.test(bodyText)) {
           throw new Error('Appearance tab should render template management UI');
@@ -5434,7 +5450,7 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         // Find the Classic Teal activate button
         const accentBefore = await p.evaluate(() =>
           getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
@@ -5473,14 +5489,14 @@ async function main() {
         const restoreCnt = await restoreBtn.count();
         if (restoreCnt > 0) {
           await restoreBtn.click();
-          await p.waitForTimeout(400);
+          await pause(p, 400);
         }
       }, page);
       await test('Built-in theme card shows an Edit button', async (p) => {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         // Every built-in card should have an Edit button
         const builtInCard = p.locator('.template-card').filter({ has: p.locator('.badge-neutral') }).first();
         const cnt = await builtInCard.count();
@@ -5498,14 +5514,14 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
 
         // Activate Aethrix Night if not already active
         const aethrixCard = p.locator('.template-card').filter({ hasText: /aethrix night/i }).first();
         const activateNow = aethrixCard.locator('button').filter({ hasText: /^Activate$/i });
         if ((await activateNow.count()) > 0) {
           await activateNow.click();
-          await p.waitForTimeout(600);
+          await pause(p, 600);
         }
 
         // Read the current rail brand name
@@ -5518,7 +5534,7 @@ async function main() {
           return;
         }
         await editBtn.click();
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         // The editor should now be open (look for brand-name input)
         const brandInput = p.locator('#brand-name').first();
@@ -5530,7 +5546,7 @@ async function main() {
         // Change productName to something distinctive
         const newName = 'SmokeTestPortal';
         await brandInput.fill(newName);
-        await p.waitForTimeout(200);
+        await pause(p, 200);
 
         // Intercept PUT so we can simulate success without a real server override
         const putUrl = `**/api/admin/themes/aethrix-night`;
@@ -5546,7 +5562,7 @@ async function main() {
         // Click Save
         const saveBtn = p.locator('.modal-footer button').filter({ hasText: /^Save$/ }).first();
         await saveBtn.click();
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         // Clean up route
         await p.unroute(putUrl).catch(() => {});
@@ -5566,7 +5582,7 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
 
         // Check if Aethrix Night card shows Modified badge or Reset button
         const aethrixCard2 = p.locator('.template-card').filter({ hasText: /aethrix night/i }).first();
@@ -5601,7 +5617,7 @@ async function main() {
         if ((await confirmBtn.count()) > 0) {
           await confirmBtn.click();
         }
-        await p.waitForTimeout(800);
+        await pause(p, 800);
         await p.unroute(delUrl).catch(() => {});
         await p.unroute(getUrl).catch(() => {});
 
@@ -5617,9 +5633,10 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         const genBtn = p.locator('#generate-theme-btn').first();
-        if ((await genBtn.count()) === 0) throw new Error('Generate with AI button should be present on Appearance tab');
+        // Wait for it: the tab can render it a moment after opening, so a single count after a pause was flaky.
+        if (!(await genBtn.waitFor({ timeout: 8000 }).then(() => true, () => false))) throw new Error('Generate with AI button should be present on Appearance tab');
         const btnText = await genBtn.textContent();
         if (!btnText?.toLowerCase().includes('generate')) {
           throw new Error(`Generate button text unexpected: "${btnText}"`);
@@ -5630,11 +5647,11 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         const genBtn = p.locator('#generate-theme-btn').first();
         if ((await genBtn.count()) === 0) { console.log('  ℹ  Button absent — skipping'); return; }
         await genBtn.click();
-        await p.waitForTimeout(400);
+        await pause(p, 400);
         // Dialog should appear
         const dialog = p.locator('[role="dialog"][aria-labelledby="generate-modal-title"]').first();
         await dialog.waitFor({ timeout: 4000 });
@@ -5646,14 +5663,14 @@ async function main() {
         if ((await dropZone.count()) === 0) throw new Error('Generate modal should have an image drop zone');
         // Close it
         await p.keyboard.press('Escape');
-        await p.waitForTimeout(300);
+        await pause(p, 300);
       }, page);
 
       await test('Duplicate a theme, delete the copy — it disappears immediately without reload', async (p) => {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         // Count cards before duplicate
         const cardsBefore = await p.locator('.template-card').count();
@@ -5733,7 +5750,7 @@ async function main() {
         dupDone = false;
         await dupBtn.click();
         dupDone = true;
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         // The copy card should now be visible
         const copyCard = p.locator('.template-card').filter({ hasText: /smoke copy/i }).first();
@@ -5787,12 +5804,12 @@ async function main() {
         // Click Delete
         await deleteBtn.click();
         // Confirm the delete dialog
-        await p.waitForTimeout(300);
+        await pause(p, 300);
         const confirmBtn = p.locator('[role="dialog"] button, .confirm-dialog button').filter({ hasText: /^Delete$/i }).first();
         if ((await confirmBtn.count()) > 0) {
           await confirmBtn.click();
         }
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         // The copy card must no longer be in the DOM — no page reload needed.
         const copyStillVisible = (await p.locator('.template-card').filter({ hasText: /smoke copy/i }).count()) > 0;
@@ -5812,7 +5829,7 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
 
         // Find the first built-in card (badge-neutral = "Built-in" badge)
         const builtInCard = p.locator('.template-card').filter({ has: p.locator('.badge-neutral') }).first();
@@ -5831,7 +5848,7 @@ async function main() {
         await p.waitForSelector('#brand-name', { timeout: 8000 });
 
         // Wait for the debounced validation round-trip: 800 ms debounce + server latency
-        await p.waitForTimeout(2500);
+        await pause(p, 2500);
 
         // No .field-error elements should be visible on a freshly opened built-in theme
         const fieldErrors = await p.locator('.field-error').count();
@@ -5849,7 +5866,7 @@ async function main() {
         await goto(p, '/settings', 1200);
         await p.waitForSelector('#tab-appearance', { timeout: 8000 });
         await p.click('#tab-appearance');
-        await p.waitForTimeout(800);
+        await pause(p, 800);
 
         // Open the first built-in theme's editor
         const builtInCard = p.locator('.template-card').filter({ has: p.locator('.badge-neutral') }).first();
@@ -5858,7 +5875,7 @@ async function main() {
         if ((await editBtn.count()) === 0) { console.log('  ℹ  No Edit button — skipping'); return; }
         await editBtn.click();
         await p.waitForSelector('#brand-name', { timeout: 8000 });
-        await p.waitForTimeout(600);
+        await pause(p, 600);
 
         // Intercept the PUT call and validate the payload format
         let payloadFormatError: string | null = null;
@@ -5905,7 +5922,7 @@ async function main() {
           return;
         }
         await saveBtn.click();
-        await p.waitForTimeout(1000);
+        await pause(p, 1000);
         await p.unroute(putPattern).catch(() => {});
 
         if (payloadFormatError) {
@@ -5972,7 +5989,7 @@ async function main() {
       } finally {
         await p.unroute('**/api/git-connections/**/repos**').catch(() => {});
         await p.keyboard.press('Escape').catch(() => {});
-        await p.waitForTimeout(300);
+        await pause(p, 300);
       }
     }, page);
     } // end §46 repos
@@ -6175,7 +6192,7 @@ async function main() {
       await test('Empty hash lands on Dashboard — greeting heading visible', async (p) => {
         // Navigate to the bare root (no hash) — router defaults to "dashboard"
         await p.goto(BASE, { waitUntil: 'domcontentloaded' });
-        await p.waitForTimeout(800);
+        await pause(p, 800);
         // After login cookie is set the shell renders immediately.
         const heading = p.locator('.db-greeting, .db-root h1').first();
         await heading.waitFor({ timeout: 8_000 });
@@ -6224,7 +6241,7 @@ async function main() {
         try {
           await gotoDashboard(p);
           await p.waitForSelector('.spinner', { state: 'detached', timeout: 8_000 }).catch(() => {});
-          await p.waitForTimeout(600);
+          await pause(p, 600);
           // KPI stats area
           await p.waitForSelector('[aria-label="Summary statistics"]', { timeout: 5000 });
           // The historical network stays collapsed until requested.
@@ -6263,7 +6280,7 @@ async function main() {
         try {
           await gotoDashboard(p);
           await p.waitForSelector('.spinner', { state: 'detached', timeout: 8_000 }).catch(() => {});
-          await p.waitForTimeout(600);
+          await pause(p, 600);
           const kpiText = await p.locator('[aria-label="Summary statistics"]').textContent();
           // totalAgents = 3
           if (!kpiText?.includes('3')) throw new Error(`Expected "3" total agents in KPI area, got: ${kpiText?.slice(0, 200)}`);
@@ -6299,14 +6316,14 @@ async function main() {
           const sortBefore = await runsHeader.getAttribute('aria-sort');
           // Click to toggle sort direction
           await runsHeader.click();
-          await p.waitForTimeout(300);
+          await pause(p, 300);
           const sortAfter = await runsHeader.getAttribute('aria-sort');
           if (sortBefore === sortAfter) {
             throw new Error(`aria-sort did not change after clicking Runs header: still "${sortAfter}"`);
           }
           // Click again — should toggle back
           await runsHeader.click();
-          await p.waitForTimeout(300);
+          await pause(p, 300);
           const sortFinal = await runsHeader.getAttribute('aria-sort');
           if (sortFinal === sortAfter) {
             throw new Error(`aria-sort did not toggle back on second click: "${sortAfter}" → "${sortFinal}"`);
@@ -6389,13 +6406,13 @@ async function main() {
         try {
           await gotoDashboard(p);
           await p.waitForSelector('.spinner', { state: 'detached', timeout: 8_000 }).catch(() => {});
-          await p.waitForTimeout(400);
+          await pause(p, 400);
           // Click "7 days"
           await p.locator('button').filter({ hasText: /^7 days$/i }).first().click();
-          await p.waitForTimeout(400);
+          await pause(p, 400);
           // Click "30 days"
           await p.locator('button').filter({ hasText: /^30 days$/i }).first().click();
-          await p.waitForTimeout(400);
+          await pause(p, 400);
           const has7d  = requestedPeriods.includes('7d');
           const has30d = requestedPeriods.includes('30d');
           if (!has7d)  throw new Error(`Expected a 7d period request, got: ${JSON.stringify(requestedPeriods)}`);
@@ -6425,11 +6442,11 @@ async function main() {
         if (checkedBefore !== 'true') {
           // Turn on first
           await toggle.click();
-          await p.waitForTimeout(200);
+          await pause(p, 200);
         }
         // Now turn off
         await toggle.click();
-        await p.waitForTimeout(200);
+        await pause(p, 200);
         const hasAnim = await root.evaluate((el) => el.classList.contains('db-anim'));
         if (hasAnim) throw new Error('db-anim class should be removed from .db-root when animations are turned off');
         await p.evaluate(() => { try { localStorage.removeItem('dash-anim'); } catch {} });
@@ -6443,7 +6460,7 @@ async function main() {
         try {
           await gotoDashboard(p);
           await p.waitForSelector('.spinner', { state: 'detached', timeout: 8_000 }).catch(() => {});
-          await p.waitForTimeout(500);
+          await pause(p, 500);
           // db-anim should not be present
           const hasAnim = await p.locator('.db-root').evaluate((el) => el.classList.contains('db-anim'));
           if (hasAnim) throw new Error('db-anim should not be on .db-root when dash-anim=0');
@@ -6539,11 +6556,11 @@ async function main() {
         await p.waitForSelector('.shell', { timeout: 5000 });
         // Click a non-input area so the shortcut handler fires
         await p.locator('.shell').click();
-        await p.waitForTimeout(100);
+        await pause(p, 100);
         await p.keyboard.press('g');
-        await p.waitForTimeout(50);
+        await pause(p, 50);
         await p.keyboard.press('d');
-        await p.waitForTimeout(600);
+        await pause(p, 600);
         const url = p.url();
         if (!url.includes('#/dashboard')) {
           throw new Error(`g+d should navigate to #/dashboard, got: ${url}`);
@@ -6672,7 +6689,7 @@ async function main() {
       });
 
       // Row must be gone
-      await p.waitForTimeout(600);
+      await pause(p, 600);
       const rowCount = await p.locator(`button[aria-label="Delete Smoke Delete WS"]`).count();
       if (rowCount > 0) {
         throw new Error('Workspace row should be removed from the table after deletion');
@@ -6697,7 +6714,7 @@ async function main() {
       await p.waitForSelector('[role="dialog"][aria-labelledby="new-session-title"]', { timeout: 5000 });
 
       // Allow workspaces to load inside the dialog (SessionList now fetches + passes them)
-      await p.waitForTimeout(1000);
+      await pause(p, 1000);
 
       // The #ns-workspace select must be present and contain the new workspace
       const wsSelect = p.locator('#ns-workspace');
@@ -6825,7 +6842,7 @@ async function main() {
       const docsTab = p.locator('[role="tab"]').filter({ hasText: /documents/i }).first();
       if ((await docsTab.count()) > 0) {
         await docsTab.click();
-        await p.waitForTimeout(400);
+        await pause(p, 400);
         hintCount = await p.locator('.bulk-select-hint').count();
         if (hintCount > 0) throw new Error('Documents tab still shows .bulk-select-hint');
       }
@@ -6855,7 +6872,8 @@ async function main() {
 
       // After hovering the row, checkbox must become visible (opacity 1)
       await p.locator('.ws-item').first().hover();
-      await p.waitForTimeout(120);
+      // The fade is a CSS transition: wait for it to finish rather than read it mid-way after a fixed pause.
+      await p.waitForFunction((el) => parseFloat(getComputedStyle(el as Element).opacity) >= 1, await checkboxes.first().elementHandle(), { timeout: 2000 }).catch(() => {});
       const opacityOnHover = await checkboxes.first().evaluate((el) =>
         parseFloat(window.getComputedStyle(el).opacity)
       );
@@ -6872,7 +6890,7 @@ async function main() {
 
       // Check the first row
       await checkboxes.first().check();
-      await p.waitForTimeout(200);
+      await pause(p, 200);
 
       // Every row must have is-selection-mode (all checkboxes now visible via CSS)
       const totalRows = await p.locator('.ws-item').count();
@@ -6915,7 +6933,7 @@ async function main() {
       const hamburger = p.locator('.topbar button[aria-label="Menu"]');
       await hamburger.waitFor({ state: 'visible', timeout: 5_000 });
       await hamburger.click();
-      await p.waitForTimeout(300);
+      await pause(p, 300);
       // Rail must be visible (display != none)
       const railVisible = await p.locator('.rail').evaluate((el) => {
         const s = window.getComputedStyle(el);
@@ -6924,7 +6942,7 @@ async function main() {
       if (!railVisible) throw new Error('Rail drawer not visible after hamburger click');
       // Close drawer via Escape key (backdrop click is blocked by rail overlay)
       await p.keyboard.press('Escape');
-      await p.waitForTimeout(200);
+      await pause(p, 200);
     }, page);
 
     await test('Mobile drawer shows expanded labels when rail is collapsed', async (p) => {
@@ -6937,7 +6955,7 @@ async function main() {
       const hamburger = p.locator('.topbar button[aria-label="Menu"]');
       await hamburger.waitFor({ state: 'visible', timeout: 5_000 });
       await hamburger.click();
-      await p.waitForTimeout(400);
+      await pause(p, 400);
       // A rail-link span must be visible (not display:none) inside the drawer
       const firstLinkSpan = p.locator('.shell.nav-open .rail-link span').first();
       await firstLinkSpan.waitFor({ state: 'visible', timeout: 3_000 });
@@ -6947,7 +6965,7 @@ async function main() {
       });
       if (!visibleCheck) throw new Error('Rail link label hidden in mobile drawer with rail-collapsed on shell');
       await p.keyboard.press('Escape');
-      await p.waitForTimeout(200);
+      await pause(p, 200);
     }, page);
 
     // ── §51b: no-overflow loop over all main routes at 390 px ────────────────
@@ -6988,7 +7006,7 @@ async function main() {
         } catch {
           // Page may not have that selector — still check overflow
         }
-        await p.waitForTimeout(200);
+        await pause(p, 200);
 
         const { sw, iw } = await p.evaluate(() => ({
           sw: document.documentElement.scrollWidth,
@@ -7021,7 +7039,7 @@ async function main() {
       await goto(p, `/p/${projectId}/sessions/${demoSessionId}`, 2000);
       await p.waitForSelector('.ide-workspace', { timeout: 8_000 });
       // Allow layout/CSS to settle
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       const innerWidth = await p.evaluate(() => window.innerWidth);
 
@@ -7061,7 +7079,7 @@ async function main() {
       await goto(p, `/p/${projectId}/sessions/${demoSessionId}`, 2000);
       await p.waitForSelector('.ide-workspace', { timeout: 8_000 });
       // Allow mobile layout and CSS to settle
-      await p.waitForTimeout(600);
+      await pause(p, 600);
 
       const innerWidth = await p.evaluate(() => window.innerWidth);
 
@@ -7177,7 +7195,7 @@ async function main() {
 
   // ── Summary ───────────────────────────────────────────────────────────────
   console.log('\n======================================');
-  console.log(`Results: ${passed} passed, ${failed} failed\n`);
+  console.log(`Results: ${passed} passed, ${failed} failed (fixed pauses: ${(pausedMs / 1000).toFixed(0)} s)\n`);
 
   if (failures.length > 0) {
     console.log('Failures:');
