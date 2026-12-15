@@ -140,6 +140,9 @@ export async function previewShots(job: Job, signal?: AbortSignal): Promise<{ sh
   } finally { await fs.rm(work.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 
+/** Full renders get 20 minutes, or 40 seconds per second of video for long videos (200 minutes at 5 minutes). */
+export const renderTimeoutMs = (seconds: number) => Math.max(20 * 60_000, seconds * 40_000);
+
 /** The finished MP4 (1080p unless height says otherwise, H.264 + AAC). Rejects above the 25 MB session output limit. */
 export async function renderVideo(job: Job, signal?: AbortSignal, onProgress?: (fraction: number) => void, height:number = job.resolution ?? 1080, clips?:Buffer[]): Promise<Buffer> {
   const work = await stage(job, { height });
@@ -154,7 +157,7 @@ export async function renderVideo(job: Job, signal?: AbortSignal, onProgress?: (
       const staged=JSON.parse(await fs.readFile(work.file,'utf8'));
       await fs.writeFile(work.file,JSON.stringify({...staged,clips:paths}));
     }
-    await run(['render', work.file], { signal, timeoutMs: 20 * 60_000, onLine: l => { if (typeof l.progress === 'number') onProgress?.(l.progress); } });
+    await run(['render', work.file], { signal, timeoutMs: renderTimeoutMs(job.seconds), onLine: l => { if (typeof l.progress === 'number') onProgress?.(l.progress); } });
     const stat = await fs.stat(work.out);
     if (stat.size > MAX_VIDEO_BYTES) throw new Error('The video is larger than 25 MB. Choose a shorter duration or fewer shots.');
     return await fs.readFile(work.out);

@@ -10,7 +10,7 @@ export const productionInput = directorInput.extend({
   refine:z.object({plan:directorPlan,request:z.string().trim().min(1).max(1200)}).strict().optional(),
   references:z.array(reference).max(6),
   shareImages:z.boolean(),
-  revisions:z.number().int().min(0).max(2),
+  revisions:z.number().int().min(0).max(10),
 }).refine(v=>v.references.length===v.images.length && v.references.reduce((n,r)=>n+r.data.length,0)<=4194304);
 
 const critique=z.object({approved:z.boolean(),issues:z.array(z.string().max(400)).max(6)}).strict();

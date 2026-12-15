@@ -112,6 +112,39 @@ test('AI director sends the chosen provider, model and effort and shows server-r
     });
 });
 
+test('AI director duration is a 5 second to 5 minute slider and revisions is a typed number', async () => {
+  await withStudio(async page=>{
+    const base='http://localhost/api/projects/test/video';
+    let planned:any;
+    await page.route(base+'/direct',route=>{planned=route.request().postDataJSON();return route.fulfill({json:{review:{reviewed:false,issues:['Shot 1 clipped'],revisions:0},plan:{music:false,shots:[{image:0,caption:'Hi',sky:'#112233',horizon:'#554433',camera:'push',objects:[]}]}}});});
+    await page.route(base+'/preview',route=>route.fulfill({json:{frames:[]}}));
+    await page.route(base+'/progress',route=>route.fulfill({json:{progress:0,log:[]}}));
+    const slider=page.getByRole('slider',{name:/Duration/});
+    assert.deepEqual([await slider.getAttribute('min'),await slider.getAttribute('max'),await slider.getAttribute('step'),await slider.inputValue()],['5','300','5','10']);
+    await page.getByText('Duration: 10 seconds').waitFor();
+    await slider.focus();
+    await page.keyboard.press('End');
+    await page.getByText('Duration: 5 min',{exact:true}).waitFor();
+    await page.keyboard.press('Home');
+    await page.getByText('Duration: 5 seconds').waitFor();
+    await slider.fill('95');
+    await page.getByText('Duration: 1 min 35 s').waitFor();
+    assert.equal(await slider.getAttribute('aria-valuetext'),'1 min 35 s');
+    await page.getByText('Advanced settings').click();
+    const revisions=page.getByLabel(/Automatic revisions/);
+    assert.equal(await revisions.inputValue(),'2');
+    await revisions.fill('25');
+    await revisions.blur();
+    assert.equal(await revisions.inputValue(),'10','values above the limit become 10');
+    await revisions.fill('7');
+    await page.getByLabel('Describe your video').fill('A long flight');
+    await page.getByRole('button',{name:'Generate video'}).click();
+    await page.getByText('Shot 1 clipped').waitFor();
+    assert.equal(planned.seconds,95);
+    assert.equal(planned.revisions,7);
+  });
+});
+
 test('unresolved review holds export, excludes narration and requires fresh consent for paid footage', async()=>{
   await withStudio(async page=>{
     const base='http://localhost/api/projects/test/video';
