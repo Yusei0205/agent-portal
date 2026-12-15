@@ -1,5 +1,6 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { createTestServer, cleanup } from './fixtures.ts';
 import { setBedrockClientFactory, callTextModel, claudeEffort, type BedrockConverseInput } from '../server/testing/model-provider.ts';
 import { setSetting } from '../server/settings.ts';
@@ -108,7 +109,7 @@ describe('callTextModel with a personal Claude credential (no portal provider)',
     useCredential('subscription_token', 'oauth-fake');
     setSetting(getDb(), 'provider.mode', 'kiro');
     setSetting(getDb(), 'default.model', 'claude-haiku-4.5');
-    process.env.PORTAL_KIRO_FAKE = new URL('./fake-kiro.mjs', import.meta.url).pathname;
+    process.env.PORTAL_KIRO_FAKE = fileURLToPath(new URL('./fake-kiro.mjs', import.meta.url));
     process.env.PORTAL_FAKE_KIRO_SCENARIO = 'kiro-model-ok';
     try {
       const out = await callTextModel('sys', 'msg', { createdBy: user, images: [{ data: Buffer.from('x'), mimeType: 'image/png', filename: 'a.png' }] });
