@@ -120,7 +120,7 @@ async function directorCall(system:string,message:string,opts:Parameters<typeof 
   try { return await callTextModel(system,message,{...opts,runawayNotes:guard}); }
   catch(error){
     if(!(error instanceof KiroRunawayError)) throw error;
-    if(state.runaways++) throw new Error('The model kept writing its answer in its working notes and gave no answer twice. Try Effort: Low, another model, or turn off free-form.');
+    if(state.runaways++) throw new Error('The model kept writing its answer in its working notes and gave no answer twice. Try Effort: Low or another model.');
     note('The model was writing its answer in its working notes. Stopped early; asking once more with a firmer instruction');
     // In file mode the way out is the file, not the reply.
     const file=opts?.kiroOutputFile;
@@ -128,7 +128,7 @@ async function directorCall(system:string,message:string,opts:Parameters<typeof 
       ?`Your previous attempt ended before writing ./${file}. Start writing ./${file} with your write tool now.`
       :RUNAWAY_RETRY;
     return callTextModel(system,message+'\n\n'+retry,{...opts,runawayNotes:guard}).catch(e=>{
-      throw e instanceof KiroRunawayError?new Error('The model kept writing its answer in its working notes and gave no answer twice. Try Effort: Low, another model, or turn off free-form.'):e;
+      throw e instanceof KiroRunawayError?new Error('The model kept writing its answer in its working notes and gave no answer twice. Try Effort: Low or another model.'):e;
     });
   }
 }
@@ -171,7 +171,8 @@ export async function directVideo(brief:z.infer<typeof directorInput>, userId:st
   const runaways={runaways:0};
   for(let attempt=0;attempt<3;attempt++){
     signal?.throwIfAborted();
-    const text=await directorCall(system,message,{images,directorVision:true,createdBy:userId, maxTokens:12000, credentialId, model, effort, timeoutMs, signal, onProgress:note},note,runaways);
+    // Kiro writes the shot list to a file too: told to reply, Opus at Effort High wrote the scene in its notes until the guard stopped it.
+    const text=await directorCall(system,message,{images,directorVision:true,createdBy:userId, maxTokens:12000, credentialId, model, effort, timeoutMs, signal, onProgress:note, kiroOutputFile:'plan.json'},note,runaways);
     note(`The model replied (${text.length} characters). Checking the shot list`);
     let plan: z.infer<typeof directorPlan>;
     try {
