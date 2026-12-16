@@ -12,11 +12,11 @@
  */
 
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
-import * as cp from 'node:child_process';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import assert from 'node:assert/strict';
+import { startPortal, createApi, type Portal } from './portal-harness.ts';
 // @ts-expect-error — plain JS module without type declarations
 import { buildSteps as buildCostReviewSteps } from '../../web/src/components/costReviewSteps.js';
 
@@ -235,49 +235,16 @@ function writeResultsFile(completed: boolean): void {
 
 // ── Server management ─────────────────────────────────────────────────────────
 
-let serverProc: cp.ChildProcess | null = null;
+
+let portal: Portal | null = null;
 
 async function startServer(): Promise<void> {
-  if (fs.existsSync(DATA_DIR)) {
-    fs.rmSync(DATA_DIR, { recursive: true, force: true });
-  }
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-
-  return new Promise((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      DATA_DIR,
-      PORTAL_SECRET_KEY: SECRET,
-      PORT,
-      NODE_ENV: 'test',
-    };
-
-    serverProc = cp.spawn(
-      process.execPath,
-      ['--disable-warning=ExperimentalWarning', 'dist/server.mjs'],
-      { env, stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-
-    let ready = false;
-    const markReady = () => {
-      if (!ready) { ready = true; setTimeout(resolve, 300); }
-    };
-
-    serverProc.stdout?.on('data', (chunk: Buffer) => {
-      if (chunk.toString().toLowerCase().includes('listen')) markReady();
-    });
-    serverProc.stderr?.on('data', () => {});
-    serverProc.on('error', reject);
-    serverProc.on('exit', (code) => {
-      if (!ready) reject(new Error(`Server exited ${code} before ready`));
-    });
-    setTimeout(markReady, 5000); // hard fallback
-  });
+  portal = await startPortal({ dataDir: DATA_DIR, port: Number(PORT), secret: SECRET });
 }
 
 function stopServer() {
-  try { serverProc?.kill(); } catch { /* ignore */ }
-  serverProc = null;
+  portal?.stop();
+  portal = null;
 }
 
 function cleanupData() {
@@ -287,63 +254,10 @@ function cleanupData() {
 
 // ── HTTP helpers ──────────────────────────────────────────────────────────────
 
-async function waitForServer(maxWait = 8_000): Promise<void> {
-  const deadline = Date.now() + maxWait;
-  while (Date.now() < deadline) {
-    try {
-      const r = await fetch(`${BASE}/api/health`);
-      if (r.ok) return;
-    } catch { /* not up yet */ }
-    await new Promise(r => setTimeout(r, 300));
-  }
-  throw new Error('Server did not become healthy within timeout');
-}
+const api = createApi(BASE, ADMIN_PASSWORD);
 
-let sessionCookie = '';
-
-async function apiPost(urlPath: string, body: unknown, retried = false): Promise<any> {
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    'x-requested-with': 'agent-portal',
-  };
-  if (sessionCookie) headers['cookie'] = sessionCookie;
-
-  const res = await fetch(`${BASE}${urlPath}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
-
-  // Changes to what the portal trusts ask for the password again; confirm it once and repeat, as the page does.
-  if (res.status === 403 && !retried && urlPath !== '/api/auth/confirm') {
-    const again = await res.clone().json().catch(() => null) as any;
-    if (again?.code === 'reauth_required') {
-      const confirm = await fetch(`${BASE}/api/auth/confirm`, {
-        method: 'POST',
-        headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify({ password: ADMIN_PASSWORD }),
-      });
-      if (!confirm.ok) throw new Error(`POST /api/auth/confirm: HTTP ${confirm.status}`);
-      // The confirmation is a second cookie next to the session cookie: keep both.
-      const reauth = confirm.headers.get('set-cookie')?.split(';')[0];
-      if (reauth) sessionCookie = `${sessionCookie}; ${reauth}`;
-      return apiPost(urlPath, body, true);
-    }
-  }
-
-  const ct = res.headers.get('content-type') ?? '';
-  const data = ct.includes('application/json') ? await res.json() : await res.text();
-
-  if (!res.ok) {
-    const msg = (data && typeof data === 'object' && (data as any).error) || `HTTP ${res.status}`;
-    throw new Error(`POST ${urlPath}: ${msg}`);
-  }
-
-  // Capture Set-Cookie
-  const sc = res.headers.get('set-cookie');
-  if (sc) sessionCookie = sc.split(';')[0];
-
-  return data;
+function apiPost(urlPath: string, body: unknown): Promise<any> {
+  return api.post(urlPath, body);
 }
 
 async function setupPortal(): Promise<void> {
@@ -366,7 +280,7 @@ async function createProjectApi(name: string): Promise<string> {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     'x-requested-with': 'agent-portal',
-    'cookie': sessionCookie,
+    'cookie': api.cookie(),
   };
   const res = await fetch(`${BASE}/api/projects`, {
     method: 'POST',
@@ -378,17 +292,8 @@ async function createProjectApi(name: string): Promise<string> {
   return data.project.id as string;
 }
 
-async function apiGet(urlPath: string): Promise<any> {
-  const headers: Record<string, string> = { 'x-requested-with': 'agent-portal' };
-  if (sessionCookie) headers['cookie'] = sessionCookie;
-  const res = await fetch(`${BASE}${urlPath}`, { headers });
-  const ct = res.headers.get('content-type') ?? '';
-  const data = ct.includes('application/json') ? await res.json() : await res.text();
-  if (!res.ok) {
-    const msg = (data && typeof data === 'object' && (data as any).error) || `HTTP ${res.status}`;
-    throw new Error(`GET ${urlPath}: ${msg}`);
-  }
-  return data;
+function apiGet(urlPath: string): Promise<any> {
+  return api.get(urlPath);
 }
 
 async function apiPut(urlPath: string, body: unknown): Promise<any> {
@@ -396,7 +301,7 @@ async function apiPut(urlPath: string, body: unknown): Promise<any> {
     'content-type': 'application/json',
     'x-requested-with': 'agent-portal',
   };
-  if (sessionCookie) headers['cookie'] = sessionCookie;
+  if (api.cookie()) headers['cookie'] = api.cookie();
   const res = await fetch(`${BASE}${urlPath}`, {
     method: 'PUT',
     headers,
@@ -503,7 +408,6 @@ async function main() {
   process.stdout.write('Starting portal server … ');
   try {
     await startServer();
-    await waitForServer();
     console.log('✓');
   } catch (err: any) {
     console.log('✗');
@@ -2837,7 +2741,7 @@ async function main() {
       const form = new FormData();
       form.append('file', new Blob([png], { type: 'image/png' }), 'smoke-pixel.png');
       const up = await fetch(`${BASE}/api/workflows/${demoSessionId}/ide/upload`, {
-        method: 'POST', headers: { 'x-requested-with': 'agent-portal', cookie: sessionCookie ?? '' }, body: form,
+        method: 'POST', headers: { 'x-requested-with': 'agent-portal', cookie: api.cookie() }, body: form,
       });
       if (!up.ok) throw new Error(`upload failed: HTTP ${up.status}`);
       const listed = await apiGet(`/api/workflows/${demoSessionId}/ide/tree?scope=uploads`) as { entries?: Array<{ name: string }> };
@@ -3576,7 +3480,7 @@ async function main() {
       // 2. Inject a fake SSO token via the test-only endpoint (NODE_ENV=test)
       const injectRes = await fetch(`${BASE}/api/settings/bedrock-sso/_test_set_signed_in`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-requested-with': 'agent-portal', cookie: sessionCookie },
+        headers: { 'content-type': 'application/json', 'x-requested-with': 'agent-portal', cookie: api.cookie() },
         body: JSON.stringify({}),
       });
       if (!injectRes.ok) {

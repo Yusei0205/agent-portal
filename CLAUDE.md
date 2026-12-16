@@ -40,6 +40,10 @@ npm run test:ui           # UI smoke suite: builds, starts the portal and drives
   build", "UI smoke tests" and the repository contract tests) is green on its latest commit. If CI did not
   run (for example the workflow is disabled in GitHub Actions), say so instead of merging silently.
 
+### Proof recording (optional)
+
+`npm run proof -- <name> [--before]` runs `proof/<name>.proof.ts` against the real built portal and records a captioned video, a step log and a regression walk in `qa/proof/<name>/` (see `proof/example.proof.ts` and the `deliver` skill). It is never part of `qa` or `qa:full`, and no test depends on a clip.
+
 ### Browser tests in a sandbox
 
 The `web-*` tests start Chromium through Playwright. If they fail with "Executable doesn't exist at
