@@ -474,7 +474,7 @@ test('a revision that times out keeps the last checked plan and offers Continue 
   } finally { setCallTextModelOverride(null); await cleanup(); }
 });
 
-test('a Kiro runaway is retried once with a firmer instruction, and a second one is reported plainly; free-form writes a file with no guard', async () => {
+test('a Kiro runaway is retried once with a firmer instruction, and a second one is reported plainly; both modes write a file with no guard', async () => {
   const { baseUrl, cookie, url } = await signedIn();
   const { KiroRunawayError } = await import('../server/testing/model-provider.ts');
   try {
@@ -484,14 +484,15 @@ test('a Kiro runaway is retried once with a firmer instruction, and a second one
     setCallTextModelOverride(async (_s, user, o) => {
       seen.push({ user, runaway: o.runawayNotes, file: o.kiroOutputFile });
       if (runaways-- > 0) throw new KiroRunawayError(20001, 300);
-      return o.kiroOutputFile ? 'import numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)' : JSON.stringify({ music: false, shots: [shot] });
+      return o.kiroOutputFile === 'video.py' ? 'import numpy as np\ndef frame(t, w, h):\n    return np.zeros((h, w, 3), np.uint8)' : JSON.stringify({ music: false, shots: [shot] });
     });
     const scene = { prompt: 'A flight', notes: '', images: [], seconds: 10, portrait: false };
     const r = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: scene });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(seen.length, 2);
-    assert.equal(seen[0].runaway, 20000, 'a reply (scene mode) is guarded against runaways');
-    assert.match(seen[1].user, /ended without an answer\. Give the complete answer now/);
+    assert.equal(seen[0].file, 'plan.json', 'scene mode asks Kiro to write the shot list to a file: told to reply, Opus at Effort High wrote it in its notes');
+    assert.equal(seen[0].runaway, undefined, 'writing a file, long planning is not stopped: the time limit bounds it');
+    assert.match(seen[1].user, /ended before writing \.\/plan\.json\. Start writing \.\/plan\.json with your write tool now/);
     assert.doesNotMatch(seen[1].user, /reasoning/, 'Kiro refuses prompts about the model reasoning (REASONING_EXTRACTION)');
     seen.length = 0; runaways = 2;
     const twice = await fetchJson(baseUrl, url + '/plan', { method: 'POST', cookie, body: scene });
