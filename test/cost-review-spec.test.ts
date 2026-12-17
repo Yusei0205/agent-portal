@@ -48,23 +48,26 @@ function fullReview(): Any {
       { id: 'a3', label: 'Lambda duration', value: '2 s', source: 'measured' },
       { id: 'a4', label: 'Peak multiplier', value: '3', source: 'assumed' },
     ],
+    zones: [{ id: 'vpc', name: 'Loan VPC', kind: 'vpc' }],
     components: [
       {
-        id: 'c1', name: 'Document processing Lambdas', service: 'lambda', layer: 'compute', count: 12,
+        id: 'c1', name: 'Document processing Lambdas', service: 'lambda', layer: 'compute', kind: 'workload', zone: 'vpc',
+        health: { status: 'failed', detail: 'Alarm doc-errors in ALARM' }, count: 12,
         config: '1024 MB, x86, ~2 s avg', evidence: 'code',
         monthlyCost: { low: 40, high: 90, basis: 'estimated' },
         assumptionIds: ['a1', 'a3'],
         sources: [{ kind: 'file', ref: 'infra/lambda.ts:41' }],
       },
       {
-        id: 'c2', name: 'NAT Gateway', service: 'nat-gateway', layer: 'network', count: 1,
+        id: 'c2', name: 'NAT Gateway', service: 'nat-gateway', layer: 'network', kind: 'resource', zone: 'vpc',
+        health: { status: 'healthy', detail: '' }, count: 1,
         config: '1 AZ', evidence: 'deployed',
         monthlyCost: { low: 100, high: 150, basis: 'billed' },
         assumptionIds: [],
         sources: [{ kind: 'aws', ref: 'ec2 describe-nat-gateways' }],
       },
       {
-        id: 'c3', name: 'API Gateway', service: 'apigateway', layer: 'api', count: 1,
+        id: 'c3', name: 'API Gateway', service: 'apigateway', layer: 'api', kind: 'resource', count: 1,
         config: 'REST', evidence: 'design',
         monthlyCost: { low: 10, high: 20, basis: 'estimated' },
         assumptionIds: ['a2'],
@@ -72,7 +75,7 @@ function fullReview(): Any {
       },
     ],
     connections: [
-      { from: 'c3', to: 'c1', label: 'invokes' },
+      { from: 'c3', to: 'c1', label: 'invokes', health: 'failed' },
       { from: 'c1', to: 'c2', label: 'egress' },
     ],
     findings: [
@@ -136,6 +139,28 @@ describe('validateCostReview', () => {
     assert.equal(r.dataSources.costExplorer, 'not-used');
     assert.deepEqual(r.findings, []);
     assert.deepEqual(r.billedOther, []);
+    assert.deepEqual(r.zones, []);
+    assert.equal(r.components[0].kind, 'resource');
+    assert.equal('zone' in r.components[0], false);
+    assert.equal('health' in r.components[0], false);
+  });
+
+  it('makes a compute component a workload unless it says otherwise', () => {
+    const r = validateCostReview({ title: 'T', components: [
+      { name: 'Lambdas', layer: 'compute', monthlyCost: { low: 1, high: 2 } },
+      { name: 'Batch box', layer: 'data', kind: 'workload', monthlyCost: { low: 1, high: 2 } },
+    ] });
+    assert.deepEqual(r.components.map((c) => c.kind), ['workload', 'workload']);
+  });
+
+  it('rejects a component in an unknown zone, and unknown kinds and health states', () => {
+    rejects((r) => { r.components[0].zone = 'nope'; }, /Component 1 sits in "nope", which is not a zone/);
+    rejects((r) => { r.zones[0].kind = 'building'; }, /Zone 1 kind must be one of/);
+    rejects((r) => { r.components[0].kind = 'server'; }, /Component 1 kind must be one of/);
+    rejects((r) => { r.components[0].health.status = 'on fire'; }, /Component 1 health status must be one of/);
+    rejects((r) => { r.connections[0].health = 'unknown'; }, /Connection 1 health must be one of: healthy, degraded, failed/);
+    rejects((r) => { r.zones.push({ id: 'vpc', name: 'Again' }); }, /zone id "vpc" is used twice/);
+    rejects((r) => { r.zones = Array.from({ length: 21 }, (_, i) => ({ id: `z${i}`, name: `Z${i}` })); }, /zones has 21 entries/);
   });
 
   it('rejects broken references, ids and costs', () => {
@@ -311,6 +336,9 @@ describe('deriveCostReview', () => {
     assert.deepEqual(d.totals.saving, { low: 65, high: 135 });
     assert.deepEqual(d.statuses, { c1: 'saving', c2: 'saving', c3: 'ok' });
     assert.equal(d.assumedCount, 2);
+    // spent: the billed NAT Gateway (150) and the 29 billed elsewhere
+    assert.equal(d.totals.spent, 179);
+    assert.deepEqual(d.health, { failed: 1, degraded: 0, failedConnections: 1 });
     // The review itself is carried over unchanged.
     assert.equal(d.title, 'Loan portal');
     assert.equal(d.components.length, 3);
@@ -450,6 +478,19 @@ describe('composeCostReviewPrompt', () => {
     }
   });
 
+  it('asks for health checks from the account only when it may read it, and always for zones and kinds', () => {
+    const withAws = composeCostReviewPrompt(base);
+    assert.match(withAws, /describe-alarms --state-value ALARM/);
+    assert.match(withAws, /"health"/);
+    const none = composeCostReviewPrompt({ ...base, useAwsAccount: false, allowCostExplorer: false });
+    assert.doesNotMatch(none, /describe-alarms/);
+    assert.match(none, /leave "health" out/);
+    for (const p of [withAws, none]) {
+      assert.match(p, /"zones"/);
+      assert.match(p, /"kind": "workload" when it runs code/);
+    }
+  });
+
   it('says when no workload was given', () => {
     const p = composeCostReviewPrompt({ ...base, workload: { text: '', numbers: {} } });
     assert.match(p, /No workload was given/);
@@ -512,6 +553,26 @@ describe('costReviewMarkdown', () => {
     r.assumptions[1].value = 'a | b';
     const md = costReviewMarkdown(deriveCostReview(validateCostReview(r)), meta);
     assert.ok(md.includes('a \\| b'));
+  });
+
+  it('shows what was spent, the zone and health of each component, and what failed', () => {
+    const md = costReviewMarkdown(deriveCostReview(validateCostReview(fullReview())), meta);
+    assert.match(md, /Billed \(spent\): \$179 per month/);
+    assert.match(md, /Failed: 1 components, degraded: 0, failed connections: 1/);
+    assert.match(md, /\| Document processing Lambdas \| lambda \| workload \| Loan VPC \|.*\| failed \|/);
+    assert.match(md, /## Failed and degraded\n\n- Document processing Lambdas: failed\. Alarm doc-errors in ALARM\n- API Gateway → Document processing Lambdas \(invokes\): failed/);
+  });
+
+  it('reads a version stored before the floor plan (no zones, kinds or health)', () => {
+    const d: Any = deriveCostReview(validateCostReview(fullReview()));
+    delete d.zones;
+    delete d.health;
+    delete d.totals.spent;
+    for (const c of d.components) { delete c.kind; delete c.health; delete c.zone; }
+    for (const c of d.connections) delete c.health;
+    const md = costReviewMarkdown(d as never, meta);
+    assert.match(md, /## Components/);
+    assert.doesNotMatch(md, /Failed and degraded|Billed \(spent\)/);
   });
 });
 

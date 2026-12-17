@@ -571,7 +571,7 @@ describe('cost review routes', () => {
     assert.equal(rv.version, 1);
     assert.equal(rv.stats.components, 2);
     const got = (await api(`/${rv.id}`)).body as J;
-    assert.deepEqual(got.spec.totals, { monthly: { low: 79, high: 109 }, saving: { low: 20, high: 30 }, billedOther: 29 });
+    assert.deepEqual(got.spec.totals, { monthly: { low: 79, high: 109 }, saving: { low: 20, high: 30 }, billedOther: 29, spent: 29 });
     assert.deepEqual(got.spec.statuses, { c1: 'ok', c2: 'saving' });
     assert.equal(got.spec.assumedCount, 1);
     assert.equal(got.latestVersion.source, 'import');

@@ -212,7 +212,6 @@
 .cr-svg text { font-family: var(--mono); }
 
 .cr-band polygon { fill: var(--cr-band); stroke: var(--cr-band-line); stroke-width: 1.2; stroke-dasharray: 6 5; }
-.cr-band text { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; fill: var(--cr-ink-2); }
 
 .cr-edge { fill: none; stroke: var(--cr-edge); stroke-width: 2; stroke-linejoin: round; opacity: 0.55; transition: opacity 200ms ease-out; }
 .cr-edge.is-active { stroke: var(--cr-edge-active); stroke-width: 2.6; opacity: 1; }
@@ -397,3 +396,33 @@
   .cr-page.is-side-open { grid-template-columns: minmax(0, 1fr); }
 }
 .cr-review-pick { display: flex; flex-wrap: wrap; justify-content: flex-start; width: 100%; text-align: left; }
+
+/* Floor plan: zone areas, health colours, failed links. */
+.cr-band[data-kind="vpc"] polygon { stroke: var(--cr-ok); fill: color-mix(in srgb, var(--cr-ok) 6%, transparent); }
+.cr-band[data-kind="subnet"] polygon, .cr-band[data-kind="az"] polygon { stroke: var(--cr-info); fill: color-mix(in srgb, var(--cr-info) 6%, transparent); }
+.cr-band[data-kind="account"] polygon, .cr-band[data-kind="region"] polygon { stroke: var(--cr-ink-3); }
+.cr-by-health .cr-tile[data-health="healthy"] { --st: var(--cr-ok); }
+.cr-by-health .cr-tile[data-health="degraded"] { --st: var(--cr-opt); }
+.cr-by-health .cr-tile[data-health="failed"] { --st: var(--cr-save); }
+.cr-by-health .cr-tile[data-health="unknown"] { --st: var(--cr-ink-3); }
+.cr-by-health .cr-tile[data-health="failed"] .cr-tile-left { fill: color-mix(in srgb, var(--cr-save) 30%, var(--cr-tile-left)); }
+.cr-by-health .cr-tile[data-health="failed"] .cr-tile-right { fill: color-mix(in srgb, var(--cr-save) 40%, var(--cr-tile-right)); }
+.cr-by-health .cr-tile[data-health="degraded"] .cr-tile-left { fill: color-mix(in srgb, var(--cr-opt) 22%, var(--cr-tile-left)); }
+.cr-by-health .cr-tile[data-health="degraded"] .cr-tile-right { fill: color-mix(in srgb, var(--cr-opt) 30%, var(--cr-tile-right)); }
+.cr-edge.is-failed { stroke: var(--cr-save); stroke-dasharray: 7 5; opacity: 0.9; }
+.cr-edge.is-degraded { stroke: var(--cr-opt); stroke-dasharray: 7 5; opacity: 0.9; }
+.cr-status-dot[data-health="healthy"] { --st: var(--cr-ok); }
+.cr-status-dot[data-health="degraded"] { --st: var(--cr-opt); }
+.cr-status-dot[data-health="failed"] { --st: var(--cr-save); }
+.cr-status-dot[data-health="unknown"] { --st: var(--cr-ink-3); }
+.cr-tone-health-failed { --tone: var(--cr-save); }
+.cr-tone-health-degraded { --tone: var(--cr-opt); }
+.cr-tone-health-healthy { --tone: var(--cr-ok); }
+.cr-tone-health-unknown { --tone: var(--cr-ink-3); }
+.cr-metric-failed { color: var(--cr-save); }
+.cr-segment { display: inline-flex; gap: 0; }
+.cr-segment .cr-btn + .cr-btn { margin-left: -1.5px; }
+.cr-area-label rect { fill: var(--cr-surface-2); stroke: var(--cr-band-line); }
+.cr-area-label text { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; fill: var(--cr-ink-2); }
+.cr-area-label[data-kind="vpc"] rect { stroke: var(--cr-ok); }
+.cr-area-label[data-kind="subnet"] rect, .cr-area-label[data-kind="az"] rect { stroke: var(--cr-info); }

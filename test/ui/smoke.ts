@@ -1464,6 +1464,21 @@ async function main() {
         await viewer.getByRole('button', { name: new RegExp(`^Step ${target + 1}:`) }).click();
         await panel.getByText('Saves about').waitFor({ timeout: T.short });
 
+        // Floor plan: zones as areas, health colours, the failed-items step, and a block traced upstream and downstream.
+        if ((await viewer.locator('.cr-band').count()) !== 3) throw new Error('The floor plan should draw 3 areas (outside, VPC, managed)');
+        if (!(await viewer.locator('[data-testid="cost-review-failed"]').innerText()).includes('1')) throw new Error('The strip does not count the failed block');
+        if ((await viewer.locator('.cr-canvas.cr-by-health').count()) !== 1) throw new Error('A review with health should colour by health');
+        if ((await viewer.locator('.cr-edge.is-failed').count()) !== 1) throw new Error('The failing link is not dashed');
+        await viewer.getByRole('button', { name: 'Trace failures' }).click();
+        if ((await panelTitle.innerText()).trim() !== 'Failed items') throw new Error(`Trace failures did not open the step: ${await panelTitle.innerText()}`);
+        await panel.getByText('Alarm doc-processing-errors in ALARM', { exact: false }).waitFor({ timeout: T.short });
+        await viewer.getByRole('button', { name: /^Document bucket,/ }).click();
+        const dimmed = await viewer.locator('.cr-tile.is-dimmed').evaluateAll((els) => els.map((e) => e.getAttribute('data-component-id')).sort());
+        if (JSON.stringify(dimmed) !== JSON.stringify(['c4', 'c5'])) throw new Error(`Tracing the bucket should dim only its siblings, dimmed ${JSON.stringify(dimmed)}`);
+        await panel.getByText('Connected to').waitFor({ timeout: T.short });
+        await panel.getByRole('button', { name: /Back to step/ }).click();
+        await viewer.getByRole('button', { name: new RegExp(`^Step ${target + 1}:`) }).click();
+
         // Cost heat tints every tile; request dots run, and stop when the person asks for reduced motion.
         await viewer.getByRole('button', { name: 'Cost heat' }).click();
         if ((await viewer.locator('.cr-tile-heat').count()) !== 6) throw new Error('Cost heat should tint all 6 tiles');

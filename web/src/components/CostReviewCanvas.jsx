@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { ISO, tileFaces } from './costReviewLayout.js';
-import { STATUS_LABELS, formatRange, shorten } from './costReviewFormat.js';
-import { componentAttention } from './costReviewSteps.js';
+import { ISO, blockLift, tileFaces } from './costReviewLayout.js';
+import { HEALTH_LABELS, STATUS_LABELS, costLabel, formatRange, shorten } from './costReviewFormat.js';
+import { componentAttention, healthOf } from './costReviewSteps.js';
 
 /**
- * The isometric map of a cost review: layer bands on grid paper, connections as paths, one tile per component with its
- * service, ×count, cost range and status colour. Tiles are buttons; request dots run along the active step's connections
- * unless the person prefers reduced motion. Pan by dragging the background or scrolling the box; zoom with the toolbar.
+ * The isometric floor plan of a cost review: zone (or layer) areas on grid paper, connections as paths, one block per
+ * component (workloads taller than resources) with its service, ×count, cost and a health or findings colour. Blocks are
+ * buttons; request dots run along the active connections unless the person prefers reduced motion. Pan by dragging the
+ * background or scrolling the box; zoom with the toolbar.
  */
 
 const STATUS_MARK = { ok: '✓', optimise: '!', saving: '$' };
+const HEALTH_MARK = { healthy: '✓', degraded: '!', failed: '✕', unknown: '?' };
 const DOT_SECONDS = 2.6;
 /** The smallest drawing scale, so tiles stay readable on a phone (the box scrolls instead). */
 const MIN_SCALE = 0.62;
@@ -20,11 +22,15 @@ function attentionText(status, a, currency) {
   return status === 'saving' && a.saving ? `save ${formatRange(a.saving, currency)}/mo` : `${a.count} ${a.count === 1 ? 'issue' : 'issues'} · ${a.severity}`;
 }
 
-function Tile({ tile, status, attention, weight, active, dimmed, selected, heat, currency, onSelect }) {
-  const { component: c, cx, cy } = tile;
-  const faces = tileFaces(cx, cy);
+function Tile({ tile, status, colorBy, attention, weight, active, dimmed, selected, heat, currency, onSelect }) {
+  const { component: c, cx } = tile;
+  const lift = blockLift(c);
+  const cy = tile.cy - lift;
+  const faces = tileFaces(cx, cy, ISO.depth + lift);
+  const health = healthOf(c);
   const name = `${c.name}${c.count > 1 ? ` ×${c.count}` : ''}`;
-  const label = `${name}, ${c.service || 'service'}, ${formatRange(c.monthlyCost, currency)} per month, ${STATUS_LABELS[status] ?? STATUS_LABELS.ok}${heat ? `, ${Math.round(heat.share * 100)}% of the total` : ''}${attention ? `, ${attention}` : ''}`;
+  const label = `${name}, ${c.service || 'service'}, ${c.kind || 'resource'}, ${formatRange(c.monthlyCost, currency)} per month${c.monthlyCost?.basis === 'billed' ? ' spent' : ''}, ${HEALTH_LABELS[health]}, ${STATUS_LABELS[status] ?? STATUS_LABELS.ok}${heat ? `, ${Math.round(heat.share * 100)}% of the total` : ''}${attention ? `, ${attention}` : ''}`;
+  const mark = colorBy === 'health' ? HEALTH_MARK[health] : STATUS_MARK[status] ?? STATUS_MARK.ok;
   const onKeyDown = (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -37,6 +43,8 @@ function Tile({ tile, status, attention, weight, active, dimmed, selected, heat,
     <g
       className={className}
       data-status={status}
+      data-health={health}
+      data-kind={c.kind || 'resource'}
       data-component-id={c.id}
       role="button"
       tabIndex={0}
@@ -54,7 +62,7 @@ function Tile({ tile, status, attention, weight, active, dimmed, selected, heat,
       <polygon className="cr-tile-status" points={faces.inner} />
       <text className="cr-tile-service" x={cx} y={cy + 4} textAnchor="middle" aria-hidden="true">{shorten((c.service || '').toUpperCase(), 12)}</text>
       <circle className="cr-tile-mark" cx={cx + faces.halfWidth - 14} cy={cy} r={8} />
-      <text className="cr-tile-mark-text" x={cx + faces.halfWidth - 14} y={cy + 3.5} textAnchor="middle" aria-hidden="true">{STATUS_MARK[status] ?? STATUS_MARK.ok}</text>
+      <text className="cr-tile-mark-text" x={cx + faces.halfWidth - 14} y={cy + 3.5} textAnchor="middle" aria-hidden="true">{mark}</text>
     </g>
   );
 }
@@ -64,12 +72,12 @@ function TileLabels({ tile, status, attention, dimmed, currency, onSelect }) {
   const { component: c, cx, cy } = tile;
   const name = shorten(c.name, 22);
   const width = name.length * 6.8 + 22;
-  const chipY = cy - ISO.tile * ISO.uy - 34;
-  const cost = `${c.count > 1 ? `×${c.count} · ` : ''}${formatRange(c.monthlyCost, currency)}/mo`;
+  const chipY = cy - blockLift(c) - ISO.tile * ISO.uy - 34;
+  const cost = `${c.count > 1 ? `×${c.count} · ` : ''}${costLabel(c, currency)}`;
   const attnWidth = attention.length * 6.2 + 16;
   const attnY = cy + ISO.tile * ISO.uy + ISO.depth + 24;
   return (
-    <g className={`cr-tile-labels${dimmed ? ' is-dimmed' : ''}`} data-status={status} aria-hidden="true" onClick={() => onSelect(c.id)}>
+    <g className={`cr-tile-labels${dimmed ? ' is-dimmed' : ''}`} data-status={status} data-health={healthOf(c)} aria-hidden="true" onClick={() => onSelect(c.id)}>
       <rect className="cr-chip-shadow" x={cx - width / 2 + 2.5} y={chipY + 2.5} width={width} height={22} rx={11} />
       <rect className="cr-chip" x={cx - width / 2} y={chipY} width={width} height={22} rx={11} />
       <text className="cr-chip-text" x={cx} y={chipY + 15} textAnchor="middle">{name}</text>
@@ -86,7 +94,7 @@ function TileLabels({ tile, status, attention, dimmed, currency, onSelect }) {
 
 export function CostReviewCanvas({
   review, layout, activeIds, activeEdgeIds, showEdgeLabels, selectedId, onSelect,
-  costHeat, findingsOnly, paused, replayKey, reducedMotion, zoom, fitKey,
+  colorBy, costHeat, findingsOnly, paused, replayKey, reducedMotion, zoom, fitKey,
 }) {
   const boxRef = useRef(null);
   const svgRef = useRef(null);
@@ -169,7 +177,7 @@ export function CostReviewCanvas({
   return (
     <div
       ref={boxRef}
-      className="cr-canvas"
+      className={`cr-canvas cr-by-${colorBy}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
@@ -181,17 +189,16 @@ export function CostReviewCanvas({
         viewBox={`${x} ${y} ${w} ${h}`}
         style={svgStyle}
         role="group"
-        aria-label={`Architecture map: ${review.components?.length ?? 0} components in ${layerCount} layers`}
+        aria-label={`Floor plan: ${review.components?.length ?? 0} components in ${layerCount} areas`}
       >
         <g aria-hidden="true">
           {layout.bands.map((band) => (
-            <g key={band.layer} className="cr-band">
+            <g key={band.id} className="cr-band" data-kind={band.kind}>
               <polygon points={band.points} />
-              <text x={band.labelAt.x} y={band.labelAt.y - 10} textAnchor="middle">{band.label.toUpperCase()}</text>
             </g>
           ))}
           {layout.edges.map((edge) => (
-            <path key={edge.id} className={`cr-edge${activeEdgeIds.has(edge.id) ? ' is-active' : ''}`} d={edge.d} />
+            <path key={edge.id} className={`cr-edge${activeEdgeIds.has(edge.id) ? ' is-active' : ''}${edge.health ? ` is-${edge.health}` : ''}`} d={edge.d} />
           ))}
         </g>
         {tiles.map((tile) => {
@@ -202,6 +209,7 @@ export function CostReviewCanvas({
               key={tile.id}
               tile={tile}
               status={status}
+              colorBy={colorBy}
               attention={attentionOf(tile.id, status)}
               weight={weightOf(tile.id, status)}
               active={activeIds.has(tile.id)}
@@ -213,6 +221,18 @@ export function CostReviewCanvas({
             />
           );
         })}
+        <g aria-hidden="true">
+          {layout.bands.map((band) => {
+            const text = band.label.toUpperCase();
+            const width = text.length * 6.6 + 16;
+            return (
+              <g key={band.id} className="cr-area-label" data-kind={band.kind}>
+                <rect x={band.labelAt.x - 8} y={band.labelAt.y + 6} width={width} height={18} rx={4} />
+                <text x={band.labelAt.x} y={band.labelAt.y + 19}>{text}</text>
+              </g>
+            );
+          })}
+        </g>
         <g>
           {tiles.map((tile) => (
             <TileLabels

@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 import { CostReviewCanvas } from './CostReviewCanvas.jsx';
 import { CostReviewPanel } from './CostReviewPanel.jsx';
-import { buildSteps } from './costReviewSteps.js';
+import { buildSteps, healthOf, traceFrom, troubles } from './costReviewSteps.js';
 import { layoutReview } from './costReviewLayout.js';
-import { AWS_ACCOUNT_LABELS, CATEGORY_LABELS, STATUS_LABELS, costExplorerLabel, formatRange, money } from './costReviewFormat.js';
+import { AWS_ACCOUNT_LABELS, CATEGORY_LABELS, HEALTH_LABELS, STATUS_LABELS, costExplorerLabel, formatRange, money } from './costReviewFormat.js';
 
 /**
- * A cost review as a walkthrough, in the style of a lesson: a metric strip, an isometric map of the components, an
- * explanation panel and a numbered step timeline. Steps come from buildSteps (costReviewSteps.js), never from the agent.
+ * A cost review as a walkthrough, in the style of a lesson: a metric strip, an isometric floor plan of the components, an
+ * explanation panel and a numbered step timeline. Opening a block traces it: only what a request through it touches stays lit. Steps come from buildSteps (costReviewSteps.js), never from the agent.
  * Props: review (the derived spec of one version), onCorrectAssumptions (opens the re-run form with the assumptions filled in),
  * fitKey (a change, such as the page's side column opening or closing, fits the map to its new box as Fit does).
  * Keys: ← → step, R replays the step's animation, Space pauses it. Reduced motion: no animation, highlight only.
@@ -40,8 +40,11 @@ function isTyping(target) {
 /** Widgets where the arrow keys already move something (tabs, menus, lists). */
 const ARROW_WIDGETS = '[role="tablist"], [role="menu"], [role="menubar"], [role="listbox"], [role="radiogroup"], [role="slider"], [role="tree"], [role="grid"]';
 
-function MetricStrip({ review, onCorrectAssumptions }) {
+function MetricStrip({ review, onCorrectAssumptions, onShowFailures }) {
   const currency = review.currency || 'USD';
+  const trouble = troubles(review);
+  const failed = trouble.components.filter((c) => healthOf(c) === 'failed').length;
+  const spent = review.totals?.spent ?? 0;
   const findings = review.findings || [];
   const byCategory = Object.keys(CATEGORY_LABELS)
     .map((k) => [k, findings.filter((f) => f.category === k).length])
@@ -54,6 +57,23 @@ function MetricStrip({ review, onCorrectAssumptions }) {
         <span className="cr-metric-label">Total / month</span>
         <strong className="cr-metric-value">{formatRange(review.totals?.monthly, currency)}</strong>
         {review.totals?.billedOther > 0 && <span className="cr-metric-note">incl. {money(review.totals.billedOther, currency)} other billed</span>}
+      </li>
+      {spent > 0 && (
+        <li className="cr-metric" data-testid="cost-review-spent">
+          <span className="cr-metric-label">Spent / month</span>
+          <strong className="cr-metric-value">{money(spent, currency)}</strong>
+          <span className="cr-metric-note">billed, from Cost Explorer</span>
+        </li>
+      )}
+      <li className="cr-metric" data-testid="cost-review-failed">
+        <span className="cr-metric-label">Failed items</span>
+        <strong className={`cr-metric-value${failed ? ' cr-metric-failed' : ''}`}>{failed}</strong>
+        {trouble.components.length + trouble.connections.length > 0 ? (
+          <>
+            <span className="cr-metric-note">{trouble.components.length - failed} degraded · {trouble.connections.length} broken links</span>
+            <button type="button" className="cr-link-btn" onClick={onShowFailures}>Trace failures</button>
+          </>
+        ) : <span className="cr-metric-note">none reported</span>}
       </li>
       <li className="cr-metric">
         <span className="cr-metric-label">Findings</span>
@@ -124,6 +144,8 @@ export function CostReviewViewer({ review, onCorrectAssumptions, fitKey }) {
   const [replayKey, setReplayKey] = useState(0);
   const [costHeat, setCostHeat] = useState(false);
   const [findingsOnly, setFindingsOnly] = useState(false);
+  const hasHealth = useMemo(() => (review?.components || []).some((c) => healthOf(c) !== 'unknown'), [review]);
+  const [colorBy, setColorBy] = useState(hasHealth ? 'health' : 'findings');
   const [zoom, setZoom] = useState(1);
   // The box around the map changed size (fitKey): back to the fitted zoom, and the canvas recentres the step's tiles.
   const [fittedFor, setFittedFor] = useState(fitKey);
@@ -139,13 +161,15 @@ export function CostReviewViewer({ review, onCorrectAssumptions, fitKey }) {
   }, [steps.length]);
   const replay = useCallback(() => { setPaused(false); setReplayKey((k) => k + 1); }, []);
 
-  // The step's tiles and the connections that touch them. The overview runs every connection; the recap none.
-  const activeIds = useMemo(() => new Set(step.componentIds), [step]);
+  // An open block's trace, else the step's tiles and the connections that touch them. The overview runs every connection; the recap none.
+  const traced = useMemo(() => (openComponentId ? traceFrom(review.connections, openComponentId) : null), [openComponentId, review.connections]);
+  const activeIds = useMemo(() => traced ?? new Set(step.componentIds), [traced, step]);
   const activeEdgeIds = useMemo(() => {
+    if (traced) return new Set(layout.edges.filter((e) => traced.has(e.from) && traced.has(e.to)).map((e) => e.id));
     if (step.kind === 'recap') return new Set();
     if (step.kind === 'overview') return new Set(layout.edges.map((e) => e.id));
     return new Set(layout.edges.filter((e) => activeIds.has(e.from) || activeIds.has(e.to)).map((e) => e.id));
-  }, [step, layout.edges, activeIds]);
+  }, [traced, step, layout.edges, activeIds]);
 
   useEffect(() => {
     const onKey = (event) => {
@@ -173,7 +197,7 @@ export function CostReviewViewer({ review, onCorrectAssumptions, fitKey }) {
     <section ref={rootRef} className="cost-review" aria-label={`Cost review: ${review.title}`} data-testid="cost-review-viewer">
       <div className="cr-layout">
         <div className="cr-stage">
-          <MetricStrip review={review} onCorrectAssumptions={onCorrectAssumptions} />
+          <MetricStrip review={review} onCorrectAssumptions={onCorrectAssumptions} onShowFailures={() => go(steps.findIndex((s) => s.kind === 'health'))} />
           <div className="cr-toolbar" role="group" aria-label="Map controls">
             <button type="button" className="cr-btn cr-btn-sm" onClick={replay} disabled={reducedMotion} title={reducedMotion ? REDUCED_MOTION_NOTE : undefined}>
               <Icon name="refresh" size={13} /> Replay
@@ -181,6 +205,11 @@ export function CostReviewViewer({ review, onCorrectAssumptions, fitKey }) {
             <button type="button" className="cr-btn cr-btn-sm" onClick={() => setPaused((p) => !p)} disabled={reducedMotion} title={reducedMotion ? REDUCED_MOTION_NOTE : undefined} aria-pressed={paused}>
               <Icon name={paused ? 'play' : 'pause'} size={13} /> Pause
             </button>
+            <span className="cr-segment" role="group" aria-label="Colour blocks by">
+              {[['health', 'Health'], ['findings', 'Findings']].map(([id, text]) => (
+                <button key={id} type="button" className="cr-btn cr-btn-sm" aria-pressed={colorBy === id} onClick={() => setColorBy(id)}>{text}</button>
+              ))}
+            </span>
             <button type="button" className="cr-btn cr-btn-sm cr-toggle" aria-pressed={costHeat} onClick={() => setCostHeat((v) => !v)}>
               <span className="cr-check" aria-hidden="true" /> Cost heat
             </button>
@@ -201,6 +230,7 @@ export function CostReviewViewer({ review, onCorrectAssumptions, fitKey }) {
             showEdgeLabels={step.kind !== 'overview'}
             selectedId={openComponentId}
             onSelect={setOpenComponentId}
+            colorBy={colorBy}
             costHeat={costHeat}
             findingsOnly={findingsOnly}
             paused={paused}
@@ -209,10 +239,15 @@ export function CostReviewViewer({ review, onCorrectAssumptions, fitKey }) {
             zoom={zoom}
             fitKey={fitKey}
           />
-          <ul className="cr-legend" aria-label="Status colours">
-            {Object.entries(STATUS_LABELS).map(([status, label]) => (
-              <li key={status}><span className="cr-status-dot" data-status={status} aria-hidden="true" /> {label}</li>
-            ))}
+          <ul className="cr-legend" aria-label="Block colours">
+            {colorBy === 'health'
+              ? Object.entries(HEALTH_LABELS).map(([health, label]) => (
+                <li key={health}><span className="cr-status-dot" data-health={health} aria-hidden="true" /> {label}</li>
+              ))
+              : Object.entries(STATUS_LABELS).map(([status, label]) => (
+                <li key={status}><span className="cr-status-dot" data-status={status} aria-hidden="true" /> {label}</li>
+              ))}
+            <li className="cr-muted">Tall block: workload · flat: resource · red dashes: failed link</li>
             {costHeat && <li className="cr-muted">Darker tile: bigger share of the cost</li>}
           </ul>
         </div>

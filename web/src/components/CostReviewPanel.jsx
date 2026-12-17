@@ -1,8 +1,8 @@
 import { useId } from 'react';
 import { Markdown } from './Markdown.jsx';
 import { Icon } from './Icon.jsx';
-import { LAYER_LABELS, layerOf, orderFindings, stepRef } from './costReviewSteps.js';
-import { CATEGORY_LABELS, EFFORT_LABELS, STATUS_LABELS, fixExcerpt, formatRange, money } from './costReviewFormat.js';
+import { LAYER_LABELS, healthOf, layerOf, orderFindings, stepRef, troubles } from './costReviewSteps.js';
+import { CATEGORY_LABELS, EFFORT_LABELS, HEALTH_LABELS, STATUS_LABELS, costLabel, fixExcerpt, formatRange, money } from './costReviewFormat.js';
 
 /**
  * The explanation panel beside the map: what the current step shows, or one component when a tile is opened.
@@ -171,6 +171,38 @@ function FindingStep({ review, finding, onOpen }) {
   );
 }
 
+/** What failed or is degraded, worst first, and the links between components that fail. */
+function HealthStep({ review, onOpen }) {
+  const { components, connections } = troubles(review);
+  const names = new Map((review.components || []).map((c) => [c.id, c.name]));
+  return (
+    <>
+      <p>Open a block to trace what calls it and what it calls.</p>
+      {components.length > 0 && (
+        <ul className="cr-rows">
+          {components.map((c) => (
+            <li key={c.id}>
+              <button type="button" className="cr-row-btn" onClick={() => onOpen(c.id)}>
+                <span className="cr-status-dot" data-health={healthOf(c)} aria-hidden="true" />
+                <span className="cr-row-name">{c.name}</span>
+                <span className="cr-row-meta">{HEALTH_LABELS[healthOf(c)]}{c.health?.detail ? ` · ${c.health.detail}` : ''}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {connections.length > 0 && (
+        <section className="cr-section">
+          <h4>Failing links</h4>
+          <ul className="cr-links">
+            {connections.map((c, i) => <li key={i}>{names.get(c.from)} → {names.get(c.to)}{c.label ? ` (${c.label})` : ''}: {HEALTH_LABELS[c.health]}</li>)}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
 function Recap({ review, onOpen }) {
   const savings = orderFindings(review.findings).filter((f) => f.saving && f.saving.high > 0);
   const currency = review.currency;
@@ -206,14 +238,20 @@ function Recap({ review, onOpen }) {
   );
 }
 
-function ComponentDetail({ review, component, steps, onGoToStep }) {
+function ComponentDetail({ review, component, steps, onGoToStep, onOpen }) {
   const status = review.statuses?.[component.id] ?? 'ok';
+  const health = healthOf(component);
+  const zone = (review.zones || []).find((z) => z.id === component.zone);
+  const byId = new Map((review.components || []).map((c) => [c.id, c]));
+  const links = (review.connections || []).filter((c) => c.from === component.id || c.to === component.id);
   const assumptions = (review.assumptions || []).filter((a) => component.assumptionIds?.includes(a.id));
   const findings = orderFindings(review.findings).filter((f) => f.componentIds?.includes(component.id));
   return (
     <>
       <div className="cr-chips">
+        <Chip tone={`health-${health}`}>{HEALTH_LABELS[health]}</Chip>
         <Chip tone={`status-${status}`}>{STATUS_LABELS[status] ?? STATUS_LABELS.ok}</Chip>
+        <Chip>{component.kind === 'workload' ? 'Workload' : 'Resource'}</Chip>
         <Chip>{LAYER_LABELS[layerOf(component)]}</Chip>
         <Chip>{component.evidence}</Chip>
       </div>
@@ -224,9 +262,31 @@ function ComponentDetail({ review, component, steps, onGoToStep }) {
       )}
       <dl className="cr-facts">
         <div><dt>Service</dt><dd>{component.service || 'n/a'}{component.count > 1 ? ` ×${component.count}` : ''}</dd></div>
-        <div><dt>Cost / mo</dt><dd>{formatRange(component.monthlyCost, review.currency)} <span className="cr-muted">({component.monthlyCost?.basis})</span></dd></div>
+        <div><dt>Cost / mo</dt><dd>{costLabel(component, review.currency)} <span className="cr-muted">({component.monthlyCost?.basis})</span></dd></div>
+        {zone && <div><dt>Zone</dt><dd>{zone.name}</dd></div>}
+        {component.health?.detail && <div className="cr-fact-wide"><dt>Health</dt><dd>{component.health.detail}</dd></div>}
         <div className="cr-fact-wide"><dt>Config</dt><dd>{component.config || 'Not stated'}</dd></div>
       </dl>
+      {links.length > 0 && (
+        <section className="cr-section">
+          <h4>Connected to</h4>
+          <ul className="cr-rows">
+            {links.map((l, i) => {
+              const other = byId.get(l.from === component.id ? l.to : l.from);
+              if (!other) return null;
+              return (
+                <li key={i}>
+                  <button type="button" className="cr-row-btn" onClick={() => onOpen(other.id)}>
+                    <span className="cr-status-dot" data-health={l.health || healthOf(other)} aria-hidden="true" />
+                    <span className="cr-row-name">{l.from === component.id ? '→' : '←'} {other.name}</span>
+                    <span className="cr-row-meta">{l.label || 'connects'}{l.health ? ` · link ${HEALTH_LABELS[l.health].toLowerCase()}` : ''}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {assumptions.length > 0 && (
         <section className="cr-section">
           <h4>Assumptions</h4>
@@ -265,6 +325,7 @@ function kindChip(step, finding) {
     return finding.saving ? <Chip tone="status-saving">Saving</Chip> : <Chip tone={finding.category}>{CATEGORY_LABELS[finding.category] ?? finding.category}</Chip>;
   }
   if (step.kind === 'layer') return <Chip>Layer</Chip>;
+  if (step.kind === 'health') return <Chip tone="health-failed">Health</Chip>;
   if (step.kind === 'recap') return <Chip>Recap</Chip>;
   return <Chip>Overview</Chip>;
 }
@@ -291,9 +352,11 @@ export function CostReviewPanel({ review, steps, index, openComponentId, onOpenC
       <h3 id={titleId} className="cr-panel-title">{component ? component.name : step.kind === 'overview' ? review.title : step.title}</h3>
       <div className="cr-panel-body">
         {component ? (
-          <ComponentDetail review={review} component={component} steps={steps} onGoToStep={onGoToStep} />
+          <ComponentDetail review={review} component={component} steps={steps} onGoToStep={onGoToStep} onOpen={onOpenComponent} />
         ) : step.kind === 'overview' ? (
           <Overview review={review} onOpen={onOpenComponent} />
+        ) : step.kind === 'health' ? (
+          <HealthStep review={review} onOpen={onOpenComponent} />
         ) : step.kind === 'layer' ? (
           <LayerStep review={review} layer={stepRef(step)} onOpen={onOpenComponent} />
         ) : step.kind === 'finding' && finding ? (

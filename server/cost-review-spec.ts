@@ -29,6 +29,7 @@ export const COST_REVIEW_LIMITS = {
   assumptions: 40,
   sources: 10,
   billedOther: 40,
+  zones: 20,
   notes: 20,
   questions: 30,
   idChars: 80,
@@ -50,6 +51,9 @@ export const COST_BASES = ['estimated', 'billed'] as const;
 export const SOURCE_KINDS = ['doc', 'file', 'aws', 'cost-explorer'] as const;
 export const AWS_ACCOUNT_USES = ['used', 'denied', 'partial', 'not-used'] as const;
 export const COST_EXPLORER_USES = ['used', 'denied', 'not-used'] as const;
+export const HEALTH = ['healthy', 'degraded', 'failed', 'unknown'] as const;
+export const COMPONENT_KINDS = ['workload', 'resource'] as const;
+export const ZONE_KINDS = ['account', 'region', 'vpc', 'az', 'subnet', 'group'] as const;
 
 export type Range = { low: number; high: number };
 /** The legacy `{kind, ref}` text shape (counts as "no citation") or a citation the portal can open and check. */
@@ -67,11 +71,18 @@ export function sourceLabel(s: CostReviewSource): string {
   }
 }
 export interface CostReviewAssumption { id: string; label: string; value: string; source: (typeof ASSUMPTION_SOURCES)[number] }
+export type Health = (typeof HEALTH)[number];
+export interface CostReviewZone { id: string; name: string; kind: (typeof ZONE_KINDS)[number] }
 export interface CostReviewComponent {
   id: string;
   name: string;
   service: string;
   layer: (typeof LAYERS)[number];
+  /** Workloads run the solution's code (functions, containers, instances); resources hold or carry data. */
+  kind: (typeof COMPONENT_KINDS)[number];
+  /** The zone (VPC, subnet, account...) it sits in on the floor plan. */
+  zone?: string;
+  health?: { status: Health; detail: string };
   count: number;
   config: string;
   evidence: (typeof EVIDENCE)[number];
@@ -80,7 +91,7 @@ export interface CostReviewComponent {
   assumptionIds: string[];
   sources: CostReviewSource[];
 }
-export interface CostReviewConnection { from: string; to: string; label: string }
+export interface CostReviewConnection { from: string; to: string; label: string; health?: Exclude<Health, 'unknown'> }
 export interface CostReviewFinding {
   id: string;
   title: string;
@@ -103,6 +114,7 @@ export interface CostReview {
   region: string;
   pricedAt: string;
   currency: string;
+  zones: CostReviewZone[];
   dataSources: {
     documents: number;
     repositories: number;
@@ -123,7 +135,9 @@ export interface CostReview {
 
 export type ComponentStatus = 'ok' | 'optimise' | 'saving';
 export type DerivedCostReview = CostReview & {
-  totals: { monthly: Range; saving: Range; billedOther: number };
+  /** spent: billed components plus billedOther, what the account was actually charged. */
+  totals: { monthly: Range; saving: Range; billedOther: number; spent: number };
+  health: { failed: number; degraded: number; failedConnections: number };
   statuses: Record<string, ComponentStatus>;
   assumedCount: number;
 };
@@ -328,6 +342,18 @@ export function validateCostReview(input: unknown): CostReview {
   };
 
   const errors: string[] = [];
+  const zones: CostReviewZone[] = each(list(r.zones, 'The zones', L.zones), errors, (z, i) => {
+    const o = obj(z, `Zone ${i + 1}`);
+    return {
+      id: ident(o.id, `Zone ${i + 1} id`, `z${i + 1}`),
+      name: line(o.name, `Zone ${i + 1} name`, L.shortChars, true),
+      kind: oneOf(o.kind, `Zone ${i + 1} kind`, ZONE_KINDS, 'group'),
+    };
+  });
+  throwProblems(errors);
+  unique(zones.map((z) => z.id), 'The zone id');
+  const zoneIds = new Set(zones.map((z) => z.id));
+
   const assumptions: CostReviewAssumption[] = each(list(r.assumptions, 'The assumptions', L.assumptions), errors, (a, i) => {
     const o = obj(a, `Assumption ${i + 1}`);
     return {
@@ -349,11 +375,22 @@ export function validateCostReview(input: unknown): CostReview {
     for (const id of ids) {
       if (!assumptionIds.has(id)) throw new CostReviewError(`${where} names "${id}", which is not an assumption.`);
     }
+    const layer = oneOf(o.layer, `${where} layer`, LAYERS, 'other');
+    const zone = text(o.zone, `${where} zone`, L.idChars);
+    if (zone && !zoneIds.has(zone)) throw new CostReviewError(`${where} sits in "${zone}", which is not a zone.`);
+    let health: CostReviewComponent['health'];
+    if (o.health !== undefined && o.health !== null) {
+      const h = obj(o.health, `${where} health`);
+      health = { status: oneOf(h.status, `${where} health status`, HEALTH, 'unknown'), detail: text(h.detail, `${where} health detail`, L.shortChars) };
+    }
     return {
       id: ident(o.id, `${where} id`, `c${i + 1}`),
       name: line(o.name, `${where} name`, L.shortChars, true),
       service: line(o.service, `${where} service`, L.shortChars),
-      layer: oneOf(o.layer, `${where} layer`, LAYERS, 'other'),
+      layer,
+      kind: oneOf(o.kind, `${where} kind`, COMPONENT_KINDS, layer === 'compute' ? 'workload' : 'resource'),
+      ...(zone ? { zone } : {}),
+      ...(health ? { health } : {}),
       count: whole(o.count, `${where} count`, L.count, 1, 1),
       config: text(o.config, `${where} config`, L.shortChars),
       evidence: oneOf(o.evidence, `${where} evidence`, EVIDENCE, 'design'),
@@ -375,7 +412,8 @@ export function validateCostReview(input: unknown): CostReview {
     for (const id of [from, to]) {
       if (!componentIds.has(id)) throw new CostReviewError(`${where} points to "${id}", which is not a component.`);
     }
-    return { from, to, label: text(o.label, `${where} label`, L.shortChars) };
+    const health = o.health === undefined || o.health === null ? undefined : oneOf(o.health, `${where} health`, ['healthy', 'degraded', 'failed'] as const);
+    return { from, to, label: text(o.label, `${where} label`, L.shortChars), ...(health ? { health } : {}) };
   });
 
   const findings: CostReviewFinding[] = each(list(r.findings, 'The findings', L.findings), errors, (f, i) => {
@@ -418,7 +456,7 @@ export function validateCostReview(input: unknown): CostReview {
 
   const questions = strings(r.questions, 'Question', L.questions, L.textChars);
 
-  return { version: 1, title, summary, stage, region, pricedAt, currency, dataSources, assumptions, components, connections, findings, billedOther, questions };
+  return { version: 1, title, summary, stage, region, pricedAt, currency, zones, dataSources, assumptions, components, connections, findings, billedOther, questions };
 }
 
 // ── Derived by the server ─────────────────────────────────────────────────────
@@ -445,9 +483,15 @@ export function deriveCostReview(r: CostReview): DerivedCostReview {
     const mine = r.findings.filter((f) => f.componentIds.includes(c.id));
     statuses[c.id] = mine.some((f) => f.category === 'cost' && (f.saving?.high ?? 0) > 0) ? 'saving' : mine.length ? 'optimise' : 'ok';
   }
+  const spent = cents(r.components.filter((c) => c.monthlyCost.basis === 'billed').reduce((s, c) => s + c.monthlyCost.high, 0) + billedOther);
   return {
     ...r,
-    totals: { monthly, saving, billedOther },
+    totals: { monthly, saving, billedOther, spent },
+    health: {
+      failed: r.components.filter((c) => c.health?.status === 'failed').length,
+      degraded: r.components.filter((c) => c.health?.status === 'degraded').length,
+      failedConnections: r.connections.filter((c) => c.health === 'failed').length,
+    },
     statuses,
     assumedCount: r.assumptions.filter((a) => a.source === 'assumed').length,
   };
@@ -517,16 +561,20 @@ export const COST_REVIEW_FORMAT = `{
     "notes": ["what you could not read and why, e.g. ce:GetCostAndUsage denied; costs are estimates"]
   },
   "assumptions": [{ "id": "a1", "label": "Loan applications per day", "value": "500", "source": "user | assumed | measured" }],
+  "zones": [{ "id": "vpc1", "name": "Production VPC", "kind": "account | region | vpc | az | subnet | group" }],
   "components": [{
     "id": "c1", "name": "Document processing Lambdas", "service": "lambda",
     "layer": "edge | api | compute | data | messaging | network | security | observability | other",
+    "kind": "workload (runs code: functions, containers, instances, jobs) | resource (stores or carries data: tables, buckets, queues, gateways)",
+    "zone": "vpc1",
+    "health": { "status": "healthy | degraded | failed | unknown", "detail": "3 of 4 ECS tasks stopped: OutOfMemory (alarm api-5xx in ALARM)" },
     "count": 12, "config": "1024 MB, x86, ~2 s avg",
     "evidence": "design | code | deployed | billed",
     "monthlyCost": { "low": 40, "high": 90, "basis": "estimated | billed" },
     "assumptionIds": ["a1"],
     "sources": [{ "kind": "doc | file | aws | cost-explorer", "ref": "infra/lambda.ts:41" }]
   }],
-  "connections": [{ "from": "c0", "to": "c1", "label": "invokes" }],
+  "connections": [{ "from": "c0", "to": "c1", "label": "invokes", "health": "healthy | degraded | failed" }],
   "findings": [{
     "id": "f1", "title": "NAT Gateway carries S3 traffic",
     "category": "cost | reliability | security | performance | operations",
@@ -566,10 +614,14 @@ export function composeCostReviewPrompt(o: {
     o.useAwsAccount
       ? `Use the AWS CLI read-only (aws ... describe, list and get calls only) in region ${o.region} to confirm what is deployed and to spot idle or forgotten resources (unattached volumes, old snapshots, idle NAT gateways, over-provisioned capacity). An AccessDenied is not a reason to stop: note it in "dataSources" (awsAccount "partial" or "denied") and carry on. Never create, change or delete anything.`
       : `There is no AWS account to read: work from the code and documents only and set "awsAccount" to "not-used".`,
+    o.useAwsAccount
+      ? `Check health: CloudWatch alarms in ALARM (aws cloudwatch describe-alarms --state-value ALARM), failed CloudFormation stacks, ECS services with stopped or failing tasks, Lambda errors and throttles in the last 24 hours, unhealthy load balancer targets, RDS or cache instances not "available". Give each component a "health" with a one-line "detail" naming what you saw, and set a connection's "health" to "failed" or "degraded" when calls along it fail. A component you could not check is "unknown".`
+      : `Without an AWS account, give a component "health" only when the code or documents show it failing (for example a failing deployment or a known outage); otherwise leave "health" out.`,
     ce
       ? `Try aws ce get-cost-and-usage for the last 3 full months, grouped by service. Make at most 20 Cost Explorer calls in total (each costs about USD 0.01, billed to that account). If it is denied, set "costExplorer" to "denied", add a note and carry on with estimates. If it works, the costs it shows are "billed" (evidence and basis), and billed spend that fits no component goes into "billedOther".`
       : `Do not call Cost Explorer: set "costExplorer" to "not-used".`,
     `Price everything else from public AWS on-demand prices for ${o.region}, as a low-high monthly range in USD with "basis": "estimated". Use the workload below first; for every number you need that was not given, propose one and list it in "assumptions" with "source": "assumed" (values you read from the account are "measured", values from the user are "user"), and link it from the components it affects.`,
+    `Place the components on a floor plan: list the VPCs, subnets, accounts or other groupings they sit in as "zones" and give each component its "zone" (leave it out for global or managed services outside any VPC). Mark each component "kind": "workload" when it runs code, else "resource".`,
     `Find improvements: cost (right-sizing, Graviton, Savings Plans or Reserved Instances, storage classes, lifecycle rules, VPC endpoints instead of NAT, on-demand vs provisioned, log retention, idle resources...) and architecture (reliability, security, performance, operations). Each finding names its components, why, the fix, the effort, its sources and, for cost findings only, the monthly saving range. Every finding, whatever its category, gets an "effort" of S, M or L.`,
     `Write ${COST_REVIEW_FILE} in your working folder (not inside repos/).`,
   ];
@@ -640,7 +692,9 @@ export function costReviewMarkdown(r: DerivedCostReview, meta: { title: string; 
     [
       `- Estimated monthly cost: ${usdRange(r.totals.monthly)} per month`,
       r.billedOther.length ? `- Other billed: ${usd(r.totals.billedOther)} per month (${r.billedOther.map((b) => `${b.service} ${usd(b.monthly)}`).join(', ')})` : '',
+      r.totals.spent > 0 ? `- Billed (spent): ${usd(r.totals.spent)} per month` : '',
       `- Possible saving: ${usdRange(r.totals.saving)} per month`,
+      r.health?.failed || r.health?.degraded ? `- Failed: ${r.health.failed} components, degraded: ${r.health.degraded}, failed connections: ${r.health.failedConnections}` : '',
       `- Findings: ${r.findings.length}`,
       `- Assumed values: ${r.assumedCount}`,
     ].filter(Boolean).join('\n'),
@@ -659,13 +713,23 @@ export function costReviewMarkdown(r: DerivedCostReview, meta: { title: string; 
     ].join('\n'),
   );
 
+  // Versions stored before the floor plan have no zones, kinds or health.
+  const zones = new Map((r.zones ?? []).map((z) => [z.id, z.name]));
   out.push(
     '## Components',
     table(
-      ['Component', 'Service', 'Layer', 'Count', 'Monthly cost', 'Basis', 'Evidence', 'Status'],
-      r.components.map((c) => [c.name, c.service, c.layer, c.count, usdRange(c.monthlyCost), c.monthlyCost.basis, c.evidence, r.statuses[c.id] ?? 'ok']),
+      ['Component', 'Service', 'Kind', 'Zone', 'Layer', 'Count', 'Monthly cost', 'Basis', 'Evidence', 'Health', 'Status'],
+      r.components.map((c) => [c.name, c.service, c.kind, zones.get(c.zone ?? '') ?? '', c.layer, c.count, usdRange(c.monthlyCost), c.monthlyCost.basis, c.evidence, c.health?.status ?? 'unknown', r.statuses[c.id] ?? 'ok']),
     ),
   );
+  const troubled = r.components.filter((c) => c.health?.status === 'failed' || c.health?.status === 'degraded');
+  const badLinks = r.connections.filter((c) => c.health === 'failed' || c.health === 'degraded');
+  if (troubled.length || badLinks.length) {
+    out.push('## Failed and degraded', [
+      ...troubled.map((c) => `- ${c.name}: ${c.health!.status}${c.health!.detail ? `. ${c.health!.detail}` : ''}`),
+      ...badLinks.map((c) => `- ${names.get(c.from)} → ${names.get(c.to)}${c.label ? ` (${c.label})` : ''}: ${c.health}`),
+    ].join('\n'));
+  }
 
   if (r.findings.length) {
     const ordered = orderFindings(r.findings);
