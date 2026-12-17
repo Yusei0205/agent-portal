@@ -1,0 +1,2 @@
+principle-prove-it-works
+Copied from cursor/plugins (pstack/skills/principle-prove-it-works, commit ab87fbc), by Lauren Tan, under the MIT License (see LICENSE.txt).

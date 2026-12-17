@@ -1,0 +1,2 @@
+principle-fix-root-causes
+Copied from cursor/plugins (pstack/skills/principle-fix-root-causes, commit ab87fbc), by Lauren Tan, under the MIT License (see LICENSE.txt).

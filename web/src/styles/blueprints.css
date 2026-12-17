@@ -1,0 +1,30 @@
+/* Blueprints (Create > Blueprints): the viewer of an agent's structured explanation of a system. Theme tokens only, so it
+   follows every template, light and dark. */
+.blueprint { display: grid; gap: 12px; min-width: 0; }
+.blueprint-panel { display: grid; gap: 12px; min-width: 0; }
+.blueprint-summary { font-size: 1rem; line-height: 1.6; }
+.blueprint-detail { border-top: 1px solid var(--line); padding-top: 12px; }
+.blueprint-detail h3, .blueprint-flow-title { margin: 0 0 6px; }
+.blueprint-cards { display: flex; flex-wrap: wrap; gap: 8px; }
+.blueprint-card { cursor: pointer; font: inherit; color: var(--ink); text-align: left; padding: 10px 14px; }
+.blueprint-components { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.blueprint-component p { margin: 4px 0 0; }
+.blueprint-files { margin: 6px 0 0; padding-left: 18px; font-size: 0.8rem; color: var(--ink-3); }
+.blueprint-files code { word-break: break-all; }
+.blueprint-steps { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
+.blueprint-steps li { line-height: 1.5; }
+.blueprint-hop {
+  display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px;
+  background: var(--info-wash); color: var(--info); font-size: 0.78rem; font-weight: 600;
+}
+.blueprint-compare { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.blueprint-side { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 10px 12px; min-width: 0; }
+.blueprint-side h4 { margin: 0 0 8px; color: var(--ink-2); text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.06em; }
+.blueprint-risks { border-left: 3px solid var(--warn); background: var(--warn-wash); padding: 8px 12px; border-radius: var(--radius); }
+.blueprint-risks ul { margin: 4px 0 0; padding-left: 18px; }
+.blueprint-tasks { display: grid; gap: 8px; margin: 0; padding-left: 22px; }
+.blueprint-tasks li p { margin: 4px 0 0; }
+.blueprint-json { width: 100%; min-height: 220px; font-family: var(--mono); font-size: 0.8rem; }
+@media (max-width: 720px) {
+  .blueprint-compare { grid-template-columns: minmax(0, 1fr); }
+}

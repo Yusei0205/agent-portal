@@ -1,0 +1,2 @@
+principle-type-system-discipline
+Copied from cursor/plugins (pstack/skills/principle-type-system-discipline, commit ab87fbc), by Lauren Tan, under the MIT License (see LICENSE.txt).
