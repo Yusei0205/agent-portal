@@ -28,12 +28,16 @@ npm test                  # the whole backend and web test suite (about 5,400 te
 npm run test:map:check    # every test file belongs to a module in test/test-map.json
 npm run build
 npm run test:ui           # UI smoke suite: builds, starts the portal and drives the pages (needs Chromium)
+npm run test:e2e          # E2E specs in test/e2e: a fresh portal per scenario, artifacts in qa/e2e
 ```
+
+Testing is E2E first and written by a separate tester (AGENTS.md "Testing"): the builder hands over a brief in
+`test/e2e/briefs/`, the `e2e-tester` agent writes the specs. Builders do not add unit tests after the code.
 
 - Fix a failing test at its cause. Never skip, delete or loosen a test to get green, and never add one to
   `test/known-failures.json` without the person's agreement.
 - A test must not depend on the network (AWS, GitHub, Telegram…). Stub the call in the test.
-- New test files go into `test/test-map.json` under their module.
+- New test files go into `test/test-map.json` under their module (`tests` for `test/*.test.ts`, `e2e` for `test/e2e/*.e2e.ts`).
 - While fixing, re-run only the files that failed (`npm run test:file -- test/x.test.ts`), then the whole
   suite once more before you push.
 - Merge a pull request only when the CI workflow (`.github/workflows/ci.yml`: "Types, backend tests,

@@ -4,6 +4,7 @@ import { router, sendJson } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
 import { config } from './config.ts';
 import { getProjectRepository } from './repositories/projects.ts';
+import { getAuthRepository } from './repositories/auth.ts';
 import { getGitReposRepository } from './repositories/git-repos.ts';
 import { readChecklist, writeChecklist, ChecklistConflict } from './repositories/project-checklists.ts';
 import { parseCitation, parseEvidenceLines, formatEvidenceLines } from './evidence.ts';
@@ -146,8 +147,12 @@ const citedBy = (i: ChecklistItem, slot: 'need' | 'done'): Citation[] => (slot =
 async function present(project: { id: string; slug: string }, doc: Checklist | null): Promise<Checklist | null> {
   if (!doc) return doc;
   const ctx = evidenceContext(project);
+  const ids = [...new Set(doc.items.flatMap((i) => [i.reviewedBy, i.signedOff?.by]).filter((id): id is string => !!id))];
+  const names = new Map(await Promise.all(ids.map(async (id) => [id, (await getAuthRepository().getUserById(id))?.name ?? id] as const)));
   const items = await Promise.all(doc.items.map(async (i) => {
     const out: ChecklistItem = { ...i };
+    if (i.reviewedBy) out.reviewedByName = names.get(i.reviewedBy);
+    if (i.signedOff) out.signedOffByName = names.get(i.signedOff.by);
     if (i.verification) {
       out.verification = { ...i.verification };
       for (const slot of ['need', 'done'] as const) if (out.verification[slot]) out.verification[slot] = await checkStale(out.verification[slot]!, citedBy(i, slot), itemContext(ctx, i));

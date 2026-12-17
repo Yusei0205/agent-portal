@@ -3,7 +3,7 @@
  * scripts/test-map-check.mjs
  *
  * Validates test/test-map.json:
- *   1. Every test/*.test.ts file is covered by at least one module.
+ *   1. Every test/*.test.ts file (in `tests`) and test/e2e/*.e2e.ts spec (in `e2e`) is covered by a module.
  *   2. Every mapped source path actually exists (warns for those that do not).
  *   3. Every server/ and web/src/ source file is in a module or the shared
  *      section (warns for unmapped files rather than hard-failing, so adding
@@ -147,13 +147,15 @@ console.log('\n── test-map.json validation ───────────
 console.log('\n1. Backend test file coverage');
 
 const testDir = path.join(ROOT, 'test');
+const e2eDir = path.join(testDir, 'e2e');
 const allTestFiles = fs.readdirSync(testDir)
   .filter(f => f.endsWith('.test.ts'))
-  .map(f => 'test/' + f);
+  .map(f => 'test/' + f)
+  .concat(fs.existsSync(e2eDir) ? fs.readdirSync(e2eDir).filter(f => f.endsWith('.e2e.ts')).map(f => 'test/e2e/' + f) : []);
 
 const mappedTestFiles = new Set();
 for (const [, mod] of Object.entries(map.modules)) {
-  for (const t of (mod.tests ?? [])) {
+  for (const t of [...(mod.tests ?? []), ...(mod.e2e ?? [])]) {
     mappedTestFiles.add(t.replace(/\\/g, '/'));
   }
 }
@@ -256,7 +258,7 @@ console.log('\n4. Mapped test files exist on disk');
 
 let missingTestFiles = 0;
 for (const [id, mod] of Object.entries(map.modules)) {
-  for (const t of (mod.tests ?? [])) {
+  for (const t of [...(mod.tests ?? []), ...(mod.e2e ?? [])]) {
     const abs = path.join(ROOT, t.split('/').join(path.sep));
     if (!fs.existsSync(abs)) {
       error(`Module "${id}": test file not found — "${t}"`);

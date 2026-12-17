@@ -1,0 +1,11 @@
+{
+  "empty": {
+    "error": "name is required"
+  },
+  "missing": {
+    "error": "name is required"
+  },
+  "blank": {
+    "error": "name is required"
+  }
+}

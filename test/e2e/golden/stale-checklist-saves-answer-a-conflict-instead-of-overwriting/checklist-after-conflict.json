@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "revision": 2,
+  "generatedAt": null,
+  "updatedAt": "<time>",
+  "targets": [],
+  "items": [
+    {
+      "id": "first-save",
+      "targetId": "",
+      "kind": "deployment",
+      "category": "Custom",
+      "resource": "Release",
+      "requirement": "First save",
+      "evidence": [],
+      "status": "pending",
+      "notes": "",
+      "reviewedBy": "<id-1>",
+      "reviewedAt": "<time>",
+      "reviewedByName": "E2E Admin",
+      "doneEvidence": ""
+    },
+    {
+      "id": "<id-2>",
+      "targetId": "",
+      "kind": "deployment",
+      "category": "Custom",
+      "resource": "New resource",
+      "requirement": "Saved in tab A",
+      "evidence": [],
+      "status": "pending",
+      "notes": "",
+      "reviewedBy": "<id-1>",
+      "reviewedAt": "<time>",
+      "reviewedByName": "E2E Admin",
+      "doneEvidence": ""
+    }
+  ],
+  "suppressed": [],
+  "analysis": []
+}

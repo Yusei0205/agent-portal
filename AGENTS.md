@@ -34,6 +34,23 @@ and Dashboard display has **not** been demonstrated. That end-to-end feature is
 The current attempt, evidence locations and instrumentation correction are in
 [docs/live-delivery-verification.md](docs/live-delivery-verification.md).
 
+## Testing
+
+- **Prefer end-to-end specs as the testing mechanism.** Drive the real portal (built server, real sign-in,
+  real HTTP, real browser) through the flow a user or caller takes. Every run leaves an artifact a reviewer
+  can diff or replay: `qa/e2e/<scenario>/` holds `transcript.md`, `trace.zip`, screenshots and golden dumps
+  compared with `test/e2e/golden/`. See [docs/testing.md](docs/testing.md).
+- **The builder does not write the tests.** The builder writes a brief (`test/e2e/briefs/<feature>.md`):
+  who uses it, the flow, what they should see, the ways it could go wrong. The `e2e-tester` agent writes the
+  specs from that brief, in its own context. A failing spec is a finding for the builder, not for the tester
+  to soften.
+- **Never write unit tests after writing code.**
+- **If a part must be tested in isolation, first write down the ways it could fail, then write the code.**
+  Isolation earns its place only where E2E can't reach: security and tenant boundaries, money and cost math,
+  concurrency (leases, claims, idempotency), parsers of messy real input, incident regressions.
+- `npm run typecheck` counts as verification. When it is unclear how to verify a change, ask rather than
+  ship it unverified.
+
 ## Portal tutorial and feature changes
 
 The user-facing tutorial is built into **Help**, at `#/help/portal-tutorial`.
