@@ -1080,6 +1080,13 @@ has its own setting. No AgentCore subscription is needed.
    stops new delivery. Switching sharing off pauses collection and recall.
    Neither action erases context already sent to a running agent.
 
+**Project skill** appears when two separate sessions recover the same single
+required check in the same repository scope and agree on a cause and any
+recorded expectation. The cause is an agent assessment. Related turns get a
+short prevention tip automatically. Use **Download SKILL.md** for a snapshot
+with source IDs. A new pending failure or conflicting expectation pauses
+recall. Retiring evidence recalculates the skill. Existing downloads stay unchanged.
+
 Only share check names and review findings suitable for project members. A
 passing retry is evidence of recovery. It does not establish why a failure
 occurred. The portal never runs text from a lesson as a check. Lessons do not

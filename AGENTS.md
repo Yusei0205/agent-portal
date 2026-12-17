@@ -59,6 +59,8 @@ See [project team learning](docs/project-team-learning.md) for the Phase 1
 scope, test evidence and remaining work. Knowledge → Lessons uses per-project
 settings on the portal database. The retrieval hook is in `server/agent/runner.ts`.
 The collection hooks are in `server/workflows/loop.ts` and `server/session-delivery.ts`.
+Runtime skills are derived in `server/project-lessons.ts` from repeated
+recoveries. Test contradictory evidence and retirement before release.
 This feature is separate from AgentCore facts, repository guidance and
 `agent/skills`. Never take a delivery receipt alone as proof that an agent
 applied a lesson. Compare actual first attempts with and without the lesson.

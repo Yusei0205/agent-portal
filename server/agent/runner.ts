@@ -71,7 +71,7 @@ import { readLoopState, loopPrompt, afterRun as loopAfterRun } from '../workflow
 import { eventPrompt, goalPrompt } from '../workflows/session-commands.ts';
 import { interruptionOf, recoverAfterInterruption, engineRetryDelayMs, trailingRecoveries, MAX_AUTO_RECOVERIES } from '../workflows/recovery.ts';
 import { runCheckSteps } from './runner-checks.ts';
-import { activeAdmin, learningEnabled, localChecksEnabled, matchingLessons, lessonContext } from '../project-lessons.ts';
+import { activeAdmin, learningEnabled, localChecksEnabled, matchingLessons, lessonContext, recoveryQuestion } from '../project-lessons.ts';
 
 // ── Dashboard change notifications ────────────────────────────────────────────
 
@@ -706,6 +706,7 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
     const settingsReady = await refreshSnapshotIfStale().then(() => true, () => false);
     if (settingsReady && agentRun.projectId && learningEnabled(agentRun.projectId)) {
       const project = agentRun.projectId;
+      if (loopState?.lastCheck?.ok === false) agentRun.goal += '\n\n' + recoveryQuestion;
       if (!onAgentCore && localChecksEnabled(project) && agentRun.trusted && loopState?.checks?.length && workflow.kind !== 'automation'
           && await activeAdmin(workflow.created_by)) {
         agentRun.runnerChecks = loopState.checks;
@@ -715,7 +716,7 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
       if (lessons.length) {
         agentRun.goal += lessonContext(lessons);
         runContext.emit('status', { text: 'Project lessons supplied: ' + lessons.map(l=>l.topic).join(' · '),
-          lessonIds: lessons.map(l=>l.id) });
+          lessonIds: lessons.map(l=>l.id), projectSkills:lessons.flatMap(l=>l.skill ? [l.skill.name] : []) });
       }
     }
 

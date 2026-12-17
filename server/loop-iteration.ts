@@ -9,6 +9,7 @@
 
 /** What an iteration ends with: WORKFLOW_STATUS {"state":"continue|done|blocked","summary":"..."}. */
 export interface WorkflowStatus {
+  mistake?: string;
   state: 'continue' | 'done' | 'blocked';
   summary: string;
   next: string;
@@ -26,6 +27,7 @@ export function parseStatus(text: string | null | undefined): WorkflowStatus | n
     if (!state) return null;
     return {
       state,
+      ...(typeof j.mistake === 'string' ? {mistake:j.mistake.slice(0,48)} : {}),
       summary: String(j.summary ?? '').slice(0, 2000),
       next: String(j.next ?? '').slice(0, 1000),
       needs: String(j.needs ?? '').slice(0, 1000),

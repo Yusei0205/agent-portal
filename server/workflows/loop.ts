@@ -156,11 +156,11 @@ export async function afterRun(workflowId: string, outcome: IterationOutcome): P
   const check = outcome.failed || outcome.checkPassed !== undefined ? null : await readCheckResult(workflowId, outcome.runId);
   const checkPassed = outcome.checkPassed !== undefined ? outcome.checkPassed : check ? check.ok : null;
   if (check) state.lastCheck = { ok: check.ok, output: formatCheckResult(check) };
+  const status = outcome.failed ? null : parseStatus(outcome.result);
   if (check && outcome.runId && state.checks?.length) {
-    await observeChecks(w, outcome.runId, state.checks, check)
+    await observeChecks(w, outcome.runId, state.checks, check, status?.mistake)
       .catch(() => console.warn('Could not record project check evidence', workflowId));
   }
-  const status = outcome.failed ? null : parseStatus(outcome.result);
   const summary = (status?.summary || outcome.result.replace(/WORKFLOW_STATUS\s*\{[^\n]*\}/g, '').trim().slice(0, 600) || (outcome.failed ? 'The run failed.' : 'No summary.')).slice(0, 2000);
   // A failed run is not counted in iteration_count, but it is an attempt: number it as the next one.
   const iteration = Math.max(1, Number(w.iteration_count ?? 0) + (outcome.failed ? 1 : 0));

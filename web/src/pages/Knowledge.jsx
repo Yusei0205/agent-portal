@@ -537,6 +537,13 @@ function LessonsTab({ projectId }) {
     <div className="decisions-list">{rows.map(row => <article key={row.id} className="card">
       <h3>{row.topic} <span className="badge">{row.state}</span></h3>
       {row.comparison && <p>{row.comparison}</p>}
+      {row.mistake && <p className="muted">Agent assessment · {row.mistake.replaceAll('-', ' ')}</p>}
+      {row.skill && <details>
+        <summary>Project skill · {row.skill.evidence.length} matching recoveries</summary>
+        <p>{row.skill.guidance}</p>
+        <p className="muted">Shared automatically on related turns. Review the evidence before adding this to a repository.</p>
+        <a href={'data:text/markdown;charset=utf-8,' + encodeURIComponent(row.skill.markdown)} download="SKILL.md">Download SKILL.md</a>
+      </details>}
       <p>{row.pr ? 'PR #' + row.pr + ' · merged ' + row.mergeSha.slice(0,8)
         : 'Failed ' + row.failedRun.slice(0,8) + (row.passedRun ? ' → passed ' + row.passedRun.slice(0,8) : '')}</p>
       <a href={'#/p/' + projectId + '/sessions/' + row.sessionId}>View source session</a>

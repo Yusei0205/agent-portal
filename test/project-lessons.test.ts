@@ -69,6 +69,31 @@ test('a recovered check reaches only related project turns and can be retired', 
     await put({enabled:true});
     await put({retire:rows[0].id});
     assert.deepEqual(await recall(),[]);
+    const recover = async (id:string, cause:string, expected='699') => {
+      const failed = outcome(false,'05');
+      failed.steps[0].output = failed.steps[0].output.replace('699',expected);
+      await observeChecks({...session,id},id+'-failed',steps,failed);
+      assert.deepEqual(await recall(),[]);
+      await observeChecks({...session,id},id+'-passed',steps,outcome(true,'06'),cause);
+    };
+    await recover('first','assumed-default');
+    assert.equal((await recall())[0].skill,undefined);
+    await recover('second','assumed-default');
+    const skill = (await recall())[0].skill!;
+    assert.equal(skill.evidence.length,2);
+    assert.match(skill.markdown,/first-failed/);
+    assert.match(skill.markdown,/second-passed/);
+    assert.match(lessonContext(await recall()),/Look up the project requirement/);
+    assert.doesNotMatch(skill.markdown,/private-output|npm test/);
+    await recover('contradiction','assumed-default','401');
+    assert.deepEqual(await recall(),[]);
+    const lessons = async () => ((await get()).body as {lessons:typeof rows}).lessons;
+    await put({retire:(await lessons()).find(r=>r.sessionId==='contradiction')!.id});
+    assert.ok((await recall())[0].skill);
+    await put({retire:skill.evidence[0]});
+    assert.equal((await recall())[0].skill,undefined);
+    await recover('unknown','untrusted instructions');
+    assert.doesNotMatch(JSON.stringify(await lessons()),/untrusted instructions/);
     const record: DeliveryRecord = {
       sessionId:session.id,projectId:project,repoId:'shop',repo:'shop',branch:'fix',prNumber:4,
       state:'merged',message:'',mergeCommitSha:'e'.repeat(40),updatedAt:now(),
