@@ -75,6 +75,45 @@ Live PR correction and merge, DynamoDB, other engines, resumed sessions
 and the full suite remain unverified. No automatic skill authoring, general
 root-cause extraction, rollback detection or team assignment board is claimed.
 
+## Release and follow-up, 17 December 2026
+
+Phase 1 merged in [PR 231](https://github.com/Yusei0205/agent-portal/pull/231)
+at `62a25dae`. [Merge CI](https://github.com/Yusei0205/agent-portal/actions/runs/49967844410)
+passed. The isolated release report is in `qa/lessons-release-report.md`.
+Local deployment checks are in `qa/lessons-deployed.json`. The release
+includes lesson sharing. The following skill pilot is separate.
+
+### Runtime skill pilot
+
+On a retry after a failed required check, the agent can select one of seven
+cause labels or abstain. Only single-check recoveries can contribute a label.
+The check result proves recovery only. A label is a hypothesis. The portal
+uses predefined prevention tips and never copies model-written instructions
+into skills. Two distinct sessions in a project with the same check label,
+repository set, assessment and matching recorded expectation can produce a
+skill. Check names should describe one behavior consistently across sessions.
+
+Knowledge → Lessons and agent recall derive skills from current evidence.
+Pending or contradictory expectations suspend the matching check lesson.
+Disagreement about the cause suppresses the skill. Retiring an incident
+recalculates the result. Downloads are snapshots that must be reviewed
+separately before adding them to a repository.
+
+On the working tree based on `62a25dae`, typechecking and 111 targeted tests
+passed using the command above. The test map reported nine warnings.
+Chrome with preview `main-DVQXAIUH.js` exercised two real Node assertion
+failures and recoveries with fixture session IDs and supplied assessments.
+The skill persisted after reloading settings, downloaded with both source IDs
+and disappeared after retirement. Local evidence is in `qa/skills-browser.mjs`,
+`qa/skills-browser.png`, `qa/skills-browser.md` and `qa/skills-tests.log`.
+
+The first live Kiro pilot hit the five-minute harness limit during the retry.
+The failed assertion (12 instead of 432) stayed pending in
+`qa/skills-live-proof.json`. This run did not establish automatic promotion.
+The retry with Kiro text mode reached the nine-minute limit with no output
+file (`qa/skills-text-proof.json`). Automatic cause assignment, promotion
+and application by a third live session remain unverified.
+
 ## Original design and future work
 
 Baseline on this working tree, 17 December 2026. The command below passed

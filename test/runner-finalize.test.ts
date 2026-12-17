@@ -68,24 +68,30 @@ describe('classifyPushError', () => {
 
 let root: string;
 let seq = 0;
+// Seed once. Each test still owns its bare remote, refs, objects and working clone.
+before(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'finalize-'));
+  const seed = path.join(root, 'seed.git');
+  const work = path.join(root, 'seed-work');
+  git(root, 'init', '--bare', '-b', 'main', seed);
+  git(root, 'clone', '-c', 'core.autocrlf=false', seed, work);
+  fs.writeFileSync(path.join(work, 'a.txt'), 'one\n');
+  git(work, 'add', '-A');
+  git(work, 'commit', '-m', 'init');
+  git(work, 'push', 'origin', 'HEAD:main');
+});
+
 /** A bare remote plus a clone of it with one commit on main pushed. */
 function makeRepo(): { remote: string; work: string } {
   const dir = path.join(root, `r${++seq}`);
   const remote = path.join(dir, 'remote.git');
   const work = path.join(dir, 'work');
   fs.mkdirSync(dir, { recursive: true });
-  execFileSync('git', ['init', '--bare', '-b', 'main', remote], { stdio: 'ignore' });
-  execFileSync('git', ['clone', '-c', 'core.autocrlf=false', remote, work], { stdio: 'ignore' });
-  git(work, 'checkout', '-b', 'main');
-  fs.writeFileSync(path.join(work, 'a.txt'), 'one\n');
-  git(work, 'add', '-A');
-  git(work, 'commit', '-m', 'init');
-  git(work, 'push', 'origin', 'main');
-  git(work, 'fetch', 'origin');
+  fs.cpSync(path.join(root, 'seed.git'), remote, { recursive: true });
+  git(dir, 'clone', '--no-hardlinks', '-c', 'core.autocrlf=false', remote, work);
   return { remote, work };
 }
 
-before(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'finalize-')); });
 after(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
 describe('slugify', () => {

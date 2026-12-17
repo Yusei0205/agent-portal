@@ -16,6 +16,10 @@ const base = (over: Partial<LoopState> = {}): LoopState => ({
 });
 
 describe('parseStatus', () => {
+  it('reads the optional recovery assessment from the final status', () => {
+    assert.equal(parseStatus('WORKFLOW_STATUS {"state":"done","mistake":"wrong-units"}')?.mistake,'wrong-units');
+    assert.equal(parseStatus('WORKFLOW_STATUS {"state":"done","mistake":["wrong-units"]}')?.mistake,undefined);
+  });
   it('reads the last status line', () => {
     const s = parseStatus('work\nWORKFLOW_STATUS {"state":"continue","summary":"a"}\nmore\nWORKFLOW_STATUS {"state":"done","summary":"b"}');
     assert.equal(s?.state, 'done');
