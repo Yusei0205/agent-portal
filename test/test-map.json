@@ -517,6 +517,7 @@
         "server/agentcore-idle.ts",
         "server/agentcore-eval.ts",
         "server/agentcore-memory.ts",
+        "server/project-lessons.ts",
         "web/src/pages/AgentCore.jsx"
       ],
       "tests": [
@@ -524,7 +525,8 @@
         "test/agentcore-idle.test.ts",
         "test/agentcore-one-shot.test.ts",
         "test/agentcore-eval.test.ts",
-        "test/agentcore-memory.test.ts"
+        "test/agentcore-memory.test.ts",
+        "test/project-lessons.test.ts"
       ],
       "smokeIds": []
     },

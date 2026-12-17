@@ -68,7 +68,7 @@ Paths below are relative to `web/src/` unless explicitly prefixed.
 | `agent-setup`, `connections`, lesson 2/9 | `pages/Configuration.jsx`, `pages/ConnectHub.jsx`, `pages/config/`, `pages/Connections.jsx` |
 | `workspaces`, lesson 2 | `pages/Workspaces.jsx`, `pages/sessions/NewSessionDialog.jsx`, `server/workspaces.ts`, `server/repositories/workspaces*.ts`, `pages/hub/ProjectHub.jsx`, `pages/ProjectAws.jsx` |
 | `code-map`, lesson 2 | `pages/CodeMap.jsx` |
-| `knowledge`, `vault`, lesson 3 | `pages/Knowledge.jsx`, `pages/Vault.jsx`; document generation also uses Create |
+| `knowledge`, `vault`, lesson 3 | `pages/Knowledge.jsx`, `pages/Vault.jsx`, `server/project-lessons.ts`, `server/agentcore-memory.ts`, `server/workflows/loop.ts`, `server/session-delivery.ts`, `server/agent/runner.ts`. Document generation also uses Create. |
 | `sessions`, lesson 4/5 | `pages/sessions/NewSessionDialog.jsx` for engine availability; `lib/session-status.js`, `pages/sessions/SessionList.jsx`, `pages/sessions/SessionLive.jsx`, `pages/sessions/IdeWorkspace.jsx` for status and live activity. Upload receipts use `components/AttachmentPicker.jsx`, `pages/sessions/IdeExplorer.jsx`, `server/session-attachments.ts`, `server/session-files.ts` and the workflow transcript in `server/workflows/crud.ts` |
 | Autonomous delivery, lesson 4/6 | `pages/sessions/IdeWorkspace.jsx` mounts `pages/sessions/SessionDelivery.jsx` above the editor. Settings also live in `pages/sessions/IdeSessionPanel.jsx`. See `server/session-delivery.ts`, `server/session-delivery-settings.ts`, `server/session-pr.ts`, `server/pull-requests.ts`, `server/review.ts`, `server/workflows/crud.ts` |
 | `inbox`, lesson 4/10 | `pages/Inbox.jsx` |

@@ -10,6 +10,7 @@
 
 import { getSessionsRepository } from '../repositories/sessions.ts';
 import type { WorkflowRecord } from '../repositories/sessions.ts';
+import { observeChecks } from '../project-lessons.ts';
 import { emit } from '../events.ts';
 import { now } from '../util.ts';
 import { validateCheckSteps, formatCheckResult, type CheckStep, type CheckResult } from '../agent/runner-checks.ts';
@@ -155,6 +156,10 @@ export async function afterRun(workflowId: string, outcome: IterationOutcome): P
   const check = outcome.failed || outcome.checkPassed !== undefined ? null : await readCheckResult(workflowId, outcome.runId);
   const checkPassed = outcome.checkPassed !== undefined ? outcome.checkPassed : check ? check.ok : null;
   if (check) state.lastCheck = { ok: check.ok, output: formatCheckResult(check) };
+  if (check && outcome.runId && state.checks?.length) {
+    await observeChecks(w, outcome.runId, state.checks, check)
+      .catch(() => console.warn('Could not record project check evidence', workflowId));
+  }
   const status = outcome.failed ? null : parseStatus(outcome.result);
   const summary = (status?.summary || outcome.result.replace(/WORKFLOW_STATUS\s*\{[^\n]*\}/g, '').trim().slice(0, 600) || (outcome.failed ? 'The run failed.' : 'No summary.')).slice(0, 2000);
   // A failed run is not counted in iteration_count, but it is an attempt: number it as the next one.

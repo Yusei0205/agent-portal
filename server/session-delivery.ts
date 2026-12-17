@@ -25,6 +25,7 @@ import type { ReviewEngine } from './project-settings-pr.ts';
 import { addRunLifecycleHook } from './agent/runner.ts';
 import { getReviewFixResult } from './review-lifecycle.ts';
 import { isFixModeReview } from './review-fix-mode.ts';
+import { observeMerge } from './project-lessons.ts';
 import type { VerifiedCheck } from './pull-requests.ts';
 
 export interface DeliveryRecord {
@@ -78,6 +79,7 @@ export function _setSessionDeliveryDeps(over: Partial<typeof defaults> = {}): vo
 async function save(record: DeliveryRecord): Promise<void> {
   record.updatedAt = now();
   await setSetting(getDb(), recordKey(record.sessionId, record.repoId), JSON.stringify(record));
+  if (record.state === 'merged') await observeMerge(record).catch(() => console.warn('Could not record project review lessons', record.sessionId));
   if (record.prNumber != null) await setSetting(getDb(), prDeliveryStatusKey(record.repoId, record.prNumber), JSON.stringify({ state: record.state, message: record.message, proof: record.proof ?? null, updatedAt: record.updatedAt }));
   emit(record.projectId, { type: 'delivery.updated', workflowId: record.sessionId });
   emitGlobal({ type: 'dashboard.changed' });

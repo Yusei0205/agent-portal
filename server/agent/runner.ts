@@ -71,6 +71,7 @@ import { readLoopState, loopPrompt, afterRun as loopAfterRun } from '../workflow
 import { eventPrompt, goalPrompt } from '../workflows/session-commands.ts';
 import { interruptionOf, recoverAfterInterruption, engineRetryDelayMs, trailingRecoveries, MAX_AUTO_RECOVERIES } from '../workflows/recovery.ts';
 import { runCheckSteps } from './runner-checks.ts';
+import { activeAdmin, learningEnabled, localChecksEnabled, matchingLessons, lessonContext } from '../project-lessons.ts';
 
 // ── Dashboard change notifications ────────────────────────────────────────────
 
@@ -702,6 +703,22 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
       agentRun.goal = `${reposLine}\n\n${agentRun.goal}`;
     }
 
+    const settingsReady = await refreshSnapshotIfStale().then(() => true, () => false);
+    if (settingsReady && agentRun.projectId && learningEnabled(agentRun.projectId)) {
+      const project = agentRun.projectId;
+      if (!onAgentCore && localChecksEnabled(project) && agentRun.trusted && loopState?.checks?.length && workflow.kind !== 'automation'
+          && await activeAdmin(workflow.created_by)) {
+        agentRun.runnerChecks = loopState.checks;
+      }
+      const lessons = await matchingLessons(project, workflow.created_by, agentRun.repoIds,
+        String(workflow.goal ?? '') + '\n' + prompt).catch(() => []);
+      if (lessons.length) {
+        agentRun.goal += lessonContext(lessons);
+        runContext.emit('status', { text: 'Project lessons supplied: ' + lessons.map(l=>l.topic).join(' · '),
+          lessonIds: lessons.map(l=>l.id) });
+      }
+    }
+
     // What the portal's words mean (vault, knowledge) and which tool to use (web search, an integration, the browser), from what
     // this run really has. After the person's text, so their words stay first.
     agentRun.goal = `${agentRun.goal}
@@ -716,10 +733,6 @@ ${portalToolsBriefing({
     })}`;
 
     if (!onAgentCore) agentRun.goal += `\n${VIDEO_GUIDANCE}`;
-
-    // A run can start on another instance than the request that saved the session's settings (terse replies, ponytail, plan mode):
-    // reload them first, or the first turn misses them.
-    await refreshSnapshotIfStale().catch(() => {});
 
     // ── Run-time limit (FR-GUARD-10) ────────────────────────────────────────
     // Apply the per-workflow override or the global setting. The timer fires on the
@@ -823,6 +836,8 @@ ${portalToolsBriefing({
 
     // A loop session decides here whether to go on: the next run is started, or the session stops with the reason.
     if (runFinished && loopState) {
+      // A cloud check can still be queued behind earlier stream events.
+      if (agentRun.runnerChecks?.length) await _runEventChain.get(runId);
       let decision: Awaited<ReturnType<typeof loopAfterRun>> = null;
       try { decision = await loopAfterRun(workflowId, { result, failed: false, runId }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
       // Without a decision (afterRun failed) no next iteration was started, so the session has ended.

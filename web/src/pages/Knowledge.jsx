@@ -505,11 +505,53 @@ function DecisionsTab({ projectId }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+function LessonsTab({ projectId }) {
+  const url = '/api/projects/' + projectId + '/lessons';
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const load = useCallback(async change => {
+    setBusy(true);
+    setError('');
+    try { setData(await (change ? api.put(url, change) : api.get(url))); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  }, [url]);
+  useEffect(() => { load(); }, [load]);
+  const rows = data?.lessons.filter(row => row.topic.toLowerCase().includes(search.trim().toLowerCase())) || [];
+  return <section aria-label="Project lessons">
+    <h2>Project lessons</h2>
+    <p className="muted">Learn from required checks that failed and later passed, and reviewed fixes merged with passing CI. Relevant lessons appear on the next agent turn.</p>
+    {error && <p role="alert">{error}</p>}
+    {data && <>
+      <label className="choice"><input type="checkbox" disabled={busy || !data.canManage}
+        checked={data.enabled} onChange={e => load({ enabled: e.target.checked })} /> Share lessons with this project’s agents</label>
+      <p className="muted">Turning this off pauses collection and recall. The latest 200 lessons stay here.</p>
+      {data.canRunLocal && <label className="choice"><input type="checkbox" disabled={busy || !data.enabled}
+        checked={data.localChecks} onChange={e => load({localChecks:e.target.checked})} /> Run configured checks on this server for trusted admin loops while sharing is on</label>}
+      <input type="search" aria-label="Search lessons" placeholder="Search lessons" value={search} onChange={e => setSearch(e.target.value)} />
+    </>}
+    <button className="btn" disabled={busy} onClick={() => load()}>Refresh</button>
+    {data && !rows.length && <p className="muted">{search ? 'No matching lessons.' : 'No lessons yet. A failed check stays pending until it passes in the same loop.'}</p>}
+    <div className="decisions-list">{rows.map(row => <article key={row.id} className="card">
+      <h3>{row.topic} <span className="badge">{row.state}</span></h3>
+      {row.comparison && <p>{row.comparison}</p>}
+      <p>{row.pr ? 'PR #' + row.pr + ' · merged ' + row.mergeSha.slice(0,8)
+        : 'Failed ' + row.failedRun.slice(0,8) + (row.passedRun ? ' → passed ' + row.passedRun.slice(0,8) : '')}</p>
+      <a href={'#/p/' + projectId + '/sessions/' + row.sessionId}>View source session</a>
+      {data.canManage && row.state !== 'retired' && <button type="button" className="btn btn-sm" disabled={busy}
+        onClick={() => load({ retire: row.id })}>Retire lesson</button>}
+    </article>)}</div>
+  </section>;
+}
+
 const TABS = [
   { id: 'docs',      label: 'Documents' },
   { id: 'search',    label: 'Search'    },
   { id: 'ask',       label: 'Ask'       },
   { id: 'decisions', label: 'Decisions' },
+  { id: 'lessons',   label: 'Lessons' },
   { id: 'learn',     label: 'Learn'     },
 ];
 
@@ -550,6 +592,7 @@ export function Knowledge({ projectId, initialTab }) {
         {tab === 'search'    && <SearchTab     projectId={projectId} onOpenDoc={setViewer} />}
         {tab === 'ask'       && <AskTab        projectId={projectId} onOpenDoc={setViewer} />}
         {tab === 'decisions' && <DecisionsTab  projectId={projectId} />}
+        {tab === 'lessons'   && <LessonsTab key={projectId} projectId={projectId} />}
         {tab === 'learn'     && <Learn         projectId={projectId} />}
       </div>
     </div>

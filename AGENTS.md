@@ -53,6 +53,16 @@ The user prefers short, interactive, visual teaching over long pages of text.
 Help defaults to one lesson at a time with clickable practice controls; keep
 longer instructions behind the feature guide and optional detail links.
 
+## Project lessons
+
+See [project team learning](docs/project-team-learning.md) for the Phase 1
+scope, test evidence and remaining work. Knowledge → Lessons uses per-project
+settings on the portal database. The retrieval hook is in `server/agent/runner.ts`.
+The collection hooks are in `server/workflows/loop.ts` and `server/session-delivery.ts`.
+This feature is separate from AgentCore facts, repository guidance and
+`agent/skills`. Never take a delivery receipt alone as proof that an agent
+applied a lesson. Compare actual first attempts with and without the lesson.
+
 ## AI Director rendering
 
 Start with [video verification](docs/video-verification.md) for local rendering

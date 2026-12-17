@@ -27,6 +27,7 @@ import { getSetting, setSetting } from './settings.ts';
 import { getSessionsRepository } from './repositories/sessions.ts';
 import { getProjectRepository } from './repositories/projects.ts';
 import { groupTurns, loadTranscriptRows } from './agentcore-eval.ts';
+import { learningEnabled, learningKey, localChecksEnabled, localChecksKey, projectLessons, retireLesson } from './project-lessons.ts';
 
 const QUIET_MIN = 2;
 const MAX_WRITES_PER_PASS = 3;
@@ -222,6 +223,29 @@ async function canManage(req: PortalRequest, projectId: string): Promise<boolean
 }
 
 export function registerAgentCoreMemoryRoutes(): void {
+  const lessonPanel = async (req: PortalRequest, project: string) => ({
+    enabled:learningEnabled(project), canManage:await canManage(req,project),
+    canRunLocal:!!req.user?.is_admin, localChecks:localChecksEnabled(project), lessons:projectLessons(project),
+  });
+  router.get('/api/projects/:id/lessons', requireAuth(async (req: PortalRequest, res: PortalResponse) => {
+    const project = String(req.params.id);
+    if (!(await requireMember(req,res,project))) return;
+    sendJson(res,200,await lessonPanel(req,project));
+  }));
+  router.put('/api/projects/:id/lessons', requireAuth(async (req: PortalRequest, res: PortalResponse) => {
+    const project = String(req.params.id);
+    if (!(await requireMember(req,res,project))) return;
+    if (!(await canManage(req,project))) { sendJson(res,403,{error:'Only project owners and admins can manage lessons.'}); return; }
+    const {enabled,retire,localChecks} = (req.body ?? {}) as {enabled?: unknown; retire?: unknown; localChecks?: unknown};
+    if (typeof enabled === 'boolean') await setSetting(getDb(),learningKey(project),enabled?'1':'0');
+    else if (typeof localChecks === 'boolean') {
+      if (!req.user?.is_admin) { sendJson(res,403,{error:'Only portal admins can authorize local checks.'}); return; }
+      await setSetting(getDb(),localChecksKey(project),localChecks?'1':'0');
+    } else if (typeof retire !== 'string' || !/^[a-f0-9]{32}$/.test(retire) || !await retireLesson(project,retire)) {
+      sendJson(res,400,{error:'Choose a valid lesson or learning setting.'}); return;
+    }
+    sendJson(res,200,await lessonPanel(req,project));
+  }));
   router.get('/api/projects/:id/memory', requireAuth(async (req: PortalRequest, res: PortalResponse) => {
     const projectId = String(req.params.id);
     if (!(await requireMember(req, res, projectId))) return;

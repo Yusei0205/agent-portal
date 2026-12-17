@@ -680,6 +680,7 @@ export const HELP_TOPICS = [
           ['Search', 'Full-text search across documents, with matches highlighted.'],
           ['Ask', 'Ask a question in plain words and get an answer with sources. No answer? Send it to the team decisions list.'],
           ['Decisions', 'Answered team questions, kept as question and answer pairs.'],
+          ['Lessons', 'Owners and admins can enable sharing per project. A required check that fails and later passes in the same admin loop becomes a reminder. Reviewed fixes merged by the portal with passing CI can also appear. Use View source session to inspect the evidence or Retire lesson to stop future recall.'],
           ['Learn', '**Overview** documents (feature guide, glossary, FAQ), **Quizzes** and **Onboarding** paths for new team members.'],
         ],
       },
