@@ -158,6 +158,7 @@ async function openPortal(title: string): Promise<{ portal: Portal; close(passed
     cwd: ROOT,
     env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), PORTAL_SECRET_KEY: '0'.repeat(63) + '1', NODE_ENV: 'test' },
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
   });
   proc.stdout?.on('data', (c) => { serverLog += c; });
   proc.stderr?.on('data', (c) => { serverLog += c; });
@@ -194,10 +195,12 @@ async function openPortal(title: string): Promise<{ portal: Portal; close(passed
     await browser?.close().catch(() => {});
     if (proc.exitCode === null) {
       const exited = new Promise((r) => proc.once('exit', r));
-      proc.kill();
+      // The portal starts git and other children; stop the whole group so none keeps writing to dataDir.
+      if (process.platform === 'win32') proc.kill(); else process.kill(-proc.pid!, 'SIGTERM');
       await exited;
     }
-    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    try { fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+    catch (err) { notes.push(`Could not remove ${dataDir}: ${(err as Error).message}`); }
     fs.writeFileSync(path.join(dir, 'transcript.md'), transcript.join('\n') + '\n');
     fs.writeFileSync(path.join(dir, 'server.log'), serverLog);
     const ok = passed && goldenFailures.length === 0;
