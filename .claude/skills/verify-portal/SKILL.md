@@ -9,7 +9,7 @@ Your job is a true result, not a green one. A missed bug can become a security h
 
 ## Pick the mode
 - `npm run qa`: typecheck, test map, affected tests. For each commit while working.
-- `npm run qa:full`: every step in CLAUDE.md plus the dependency audit. Before push or merge, after a change to a shared core file, or when asked.
+- `npm run qa:full`: every step in CLAUDE.md (including the E2E specs) plus the dependency audit. Before push or merge, after a change to a shared core file, or when asked.
 - Add `--base <ref>` (after `--`) when the branch is not compared with `origin/main_v3`.
 
 ## Checklist PR verification
@@ -19,6 +19,10 @@ Run `npm run verify:checklist` for changes to checklist review or persistence. U
 - **Feature map.** Open the seeded project's Setup → Checklists (`/#/p/<projectId>/setup/checklists`). Add a requirement named “Release verification”, set Review status to approved, enter review notes, and save. After browser reload, the row must retain the approval, notes and reviewer attribution. The UI lives in `web/src/pages/hub/ProjectChecklists.jsx` and the save path is in `server/project-checklists.ts`.
 - **Evidence.** Read `verification.json` in the directory printed by the command. Include its commit, expected and observed behavior, and available artifacts in the PR. A report with a null commit is local feedback. Repeat from a clean checkout of the PR head before handoff. The same scenario runs in the normal UI smoke suite in CI. In a portal session, set `PORTAL_VERIFICATION_OUTPUT_DIR` to an output folder in the session work directory, outside the source checkout. The project dashboard reads `verification.json` and its screenshot from the same run once the portal collects those files.
 - **Handoff.** Resolve routine failures and review findings within scope, then verify the latest PR head and check required CI there. Escalate a product or permission decision, a protected change, or a blocker that remains after the allowed retries. Include the decision, options, recommendation, and evidence. Send one merge summary after CI and review are complete.
+
+## E2E artifacts
+
+Each scenario writes `qa/e2e/<scenario>/run.json` (verdict, commit, golden mismatches), `transcript.md`, `trace.zip` and screenshots. For a failing scenario read `run.json` first. A golden mismatch is an issue until a person or the task accepts the diff; never accept it yourself.
 
 ## Rules
 - The script decides the verdict from exit codes. Never edit `qa/report.md` or `qa/summary.json`, and never state a better verdict than the report's.

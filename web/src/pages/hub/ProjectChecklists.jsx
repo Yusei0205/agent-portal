@@ -131,14 +131,14 @@ export function ProjectChecklists({ projectId, canEdit }) {
       <div className="checklist-grid"><label>Review status<select value={item.status} onChange={(e) => itemChange(item.id, 'status', e.target.value)}>{statuses.map((s) => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}</select></label><label>Review notes<textarea maxLength={4000} rows={2} value={item.notes} onChange={(e) => itemChange(item.id, 'notes', e.target.value)} /></label></div>
       {[['need', 'Why it is needed', item.needCitations], ['done', 'Evidence it is done', item.doneCitations]].map(([slot, label, cites]) => <p className="text-muted" key={slot}>{label}: {cites?.length ? cites.map(citeRef).join('; ') : 'no citation'}{cites?.length ? <> · <span className="checklist-verdict" title={item.verification?.[slot]?.reason}>{item.verification?.[slot]?.status ?? 'not verified'}</span></> : null}</p>)}
       {item.legacyApproved && <p className="text-muted">Approved before verification</p>}
-      {item.signedOff && <p className="text-muted">Signed off by {item.signedOff.by} on {new Date(item.signedOff.at).toLocaleString()}: {item.signedOff.statement}</p>}
+      {item.signedOff && <p className="text-muted">Signed off by {item.signedOffByName ?? item.signedOff.by} on {new Date(item.signedOff.at).toLocaleString()}: {item.signedOff.statement}</p>}
       {canEdit && <div className="checklist-grid">
         <label>Sign-off statement<input type="text" maxLength={1000} value={item.signOffStatement || ''} onChange={(e) => itemChange(item.id, 'signOffStatement', e.target.value)} /></label>
         <button className="btn" disabled={!item.signOffStatement?.trim()} onClick={() => change({ ...doc, items: doc.items.map((i) => i.id === item.id ? { ...i, pendingSignOff: i.signOffStatement.trim() } : i) })}>Sign off</button>
         <button className="btn" disabled={dirty} title={dirty ? 'Save changes first' : undefined} onClick={() => verify(item.id)}>Verify</button>
       </div>}
       {item.pendingSignOff && <p className="text-muted">Sign-off pending: save to record it.</p>}
-      {item.reviewedAt && <p className="text-muted">Last reviewed {new Date(item.reviewedAt).toLocaleString()} by {item.reviewedBy}</p>}
+      {item.reviewedAt && <p className="text-muted">Last reviewed {new Date(item.reviewedAt).toLocaleString()} by {item.reviewedByName ?? item.reviewedBy}</p>}
       {canEdit && <button className="btn" onClick={() => change({ ...doc, items: doc.items.filter((i) => i.id !== item.id) })}>Remove requirement</button>}
     </fieldset>)}
   </section>;

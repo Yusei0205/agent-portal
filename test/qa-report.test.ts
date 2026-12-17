@@ -90,7 +90,7 @@ describe('qa report', () => {
     assert.equal(failing.steps.length, STEPS.full.length);
     const summary = JSON.parse(fs.readFileSync(path.join(outDir, 'summary.json'), 'utf8'));
     const md = renderReport(summary);
-    assert.match(md, /\*\*FAIL\.\*\* 1 issue; 1 of 7 steps failed\./);
+    assert.match(md, new RegExp(`\\*\\*FAIL\\.\\*\\* 1 issue; 1 of ${STEPS.full.length} steps failed\\.`));
     assert.match(md, /\| 1 \| tests \| failure \| test\/a\.test\.ts:5 \| adds numbers/);
     assert.match(md, /qa\/logs\/tests\.log/);
     fs.rmSync(outDir, { recursive: true, force: true });

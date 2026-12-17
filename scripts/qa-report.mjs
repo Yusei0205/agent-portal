@@ -6,7 +6,7 @@
  *   qa/logs/<step>.log  full output of each step (read only when an issue needs it)
  *
  *   npm run qa          quick: typecheck, test map, affected tests (for each commit)
- *   npm run qa:full     full: runner deps, typecheck, every test, test map, build, UI smoke, dependency audit (before push or merge)
+ *   npm run qa:full     full: runner deps, typecheck, every test, test map, build, UI smoke, E2E specs, dependency audit (before push or merge)
  *   --base <ref>        compare against this ref for weakened tests (default origin/main_v3)
  *
  * The verdict is computed here from exit codes, never by an agent: FAIL, PASS WITH GAPS (skipped tests, untested changes)
@@ -35,6 +35,7 @@ export const STEPS = {
     { id: 'test-map', cmd: 'npm run test:map:check' },
     { id: 'build', cmd: 'npm run build' },
     { id: 'ui-smoke', cmd: 'npm run test:ui:fast' },
+    { id: 'e2e', cmd: 'npm run test:e2e:fast' },
     { id: 'dependency-audit', cmd: 'npm run audit:check' },
   ],
 };
