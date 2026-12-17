@@ -72,6 +72,6 @@ test('composer layout and paste', async () => {
     assert.equal(pasted.textPrevented, false, 'pasting text is left to the browser');
     assert.equal(pasted.imagePrevented, true, 'a pasted screenshot is taken as an attachment');
     assert.equal(pasted.mixedPrevented, false, 'text plus an image (copied from Word or a page) is still a text paste');
-    await page.getByText('pasted-image.png').waitFor({ timeout: 10000 });
+    await page.getByText('pasted-image.png', { exact: true }).waitFor({ timeout: 10000 });
   } finally { await browser.close(); await cleanup(); }
 });

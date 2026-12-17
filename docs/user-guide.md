@@ -1056,6 +1056,36 @@ Attach files by dragging and dropping onto the drop zone in the creation form, c
 
 Metrics shown: total cost, total runs, failure rate, average run duration. Charts: daily cost line chart, runs by status pie chart, cost by project bar chart (portal-wide only). Admins also see a cost-by-user table.
 
+### Project lessons
+
+Open **Knowledge → Lessons**. A project owner or portal admin can enable
+**Share lessons with this project’s agents**. The default is off. Each project
+has its own setting. No AgentCore subscription is needed.
+
+1. Give a required loop check a descriptive name such as “Parcel carton limit”.
+   For local checks a portal admin must also select **Run configured checks
+   on this server**. This runs commands in trusted admin loops while sharing
+   is on. The project retains up to 200 recent lessons.
+2. A failed required check in an admin or project owner loop creates a pending lesson. When the
+   same check passes on a later run of the loop with all required checks green,
+   the lesson becomes active. Simple numeric and boolean Node assertion failures
+   can include the expected and observed values. Other checks share their label.
+   The portal also records fixed review findings after autonomous merge with
+   successful CI. A failed check alone never becomes active.
+3. Related agent turns automatically receive up to four matching active lessons.
+   Matching uses words in the goal and current request and requires the source
+   repositories to be selected. A session without repositories produces
+   project-wide lessons. Look for **Project lessons supplied** in run activity.
+4. Use **Refresh** and **View source session** to check the evidence. Retiring
+   stops new delivery. Switching sharing off pauses collection and recall.
+   Neither action erases context already sent to a running agent.
+
+Only share check names and review findings suitable for project members. A
+passing retry is evidence of recovery. It does not establish why a failure
+occurred. The portal never runs text from a lesson as a check. Lessons do not
+rewrite repository skills. Use the repository’s **Sync docs & skills** workflow
+for versioned feature guidance.
+
 ### Project memory
 
 **Project memory** (rail › Portal › AgentCore, the **Project memory** panel; portal admins) keeps what the agents learn about a project (how its tests run, its conventions) so later sessions and the cat can use it. It needs the cloud portal and is off by default for each project.

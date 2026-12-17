@@ -12,7 +12,7 @@ export const TUTORIAL_LESSONS = [
   ] },
   { id: 'context', title: 'Share useful context', icon: 'knowledge', screen: 'Knowledge & files', page: { tab: 'knowledge', project: true }, topics: ['knowledge', 'vault', 'project-memory'], steps: [
     { label: 'Documents', text: 'Upload requirements, or choose Build from repositories in Knowledge.', result: 'The agent can use your requirements and system documentation.', example: 'requirements.md' },
-    { label: 'Ask', text: 'Ask a question about your project and inspect the sources.', result: 'Check that the answer points to the right documents.', example: 'How does sign-in work?' },
+    { label: 'Lessons', text: 'Open Knowledge → Lessons and inspect a check that failed, then passed.', result: 'When sharing is on, related agent turns receive the lesson. View source session shows the evidence.', example: 'Parcel limit · Failed → Passed' },
     { label: 'Vault', text: 'Keep shared files in Vault. Attach task-specific files in the session.', result: 'Reusable files are available to future work in this project.', example: 'Team vault / test-data.csv' },
   ] },
   { id: 'session', title: 'Start a session', icon: 'terminal', screen: 'New session', page: { tab: 'sessions', project: true }, topics: ['sessions', 'inbox'], steps: [
