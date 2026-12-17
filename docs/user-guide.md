@@ -987,6 +987,13 @@ findings that cut cost or improve reliability, security, performance and operati
    outline with the number of issues and the highest severity. The overview and the recap list **Recommendations**, every
    finding ranked by saving, then severity, then effort; click one to jump to its component on the map and open its details,
    which start with the recommended action.
+   The map is a **floor plan**: when the agent knows the VPCs, subnets or accounts, each is a floor area with its components
+   inside; tall blocks are workloads (code that runs), flat ones resources (data and traffic). **Colour by Health** (the default when
+   the review has health) paints failed blocks red and degraded ones amber, failing links as red dashes, and the strip counts the
+   **Failed items** (**Trace failures** opens the step that lists them). Click a block to trace it: only what calls it and what it
+   calls stay lit, and its details list each connection. Costs read **spent** when billed by Cost Explorer, else **~** an estimate.
+   Health comes from the AWS account (alarms, failed stacks, stopped tasks, Lambda errors, unhealthy targets), so it needs
+   **Use the project's AWS account**; without it most blocks say **Not checked**.
 5. Pick a version in the dropdown in the header, download it as **JSON**, **Markdown** or **Word**, press **Re-run** to write a new
    version from the same sources (attached files that are no longer kept are skipped, and the form says so), or press **Correct
    and re-run**: the form opens with the inputs filled in and the assumed values added to the workload text as `label: value` lines

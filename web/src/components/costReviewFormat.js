@@ -20,6 +20,14 @@ export function formatRange(range, currency = 'USD') {
 
 export const STATUS_LABELS = { ok: 'Fine', optimise: 'Could optimise', saving: 'Clear saving' };
 
+export const HEALTH_LABELS = { healthy: 'Healthy', degraded: 'Degraded', failed: 'Failed', unknown: 'Not checked' };
+
+/** A component's monthly cost as the floor plan labels it: what was billed, or the estimate. */
+export function costLabel(component, currency = 'USD') {
+  const range = formatRange(component?.monthlyCost, currency);
+  return component?.monthlyCost?.basis === 'billed' ? `${range}/mo spent` : `~${range}/mo`;
+}
+
 export const CATEGORY_LABELS = {
   cost: 'Cost',
   reliability: 'Reliability',

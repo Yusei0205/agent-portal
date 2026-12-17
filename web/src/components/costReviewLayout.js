@@ -1,6 +1,7 @@
 /**
- * Isometric geometry of the cost review canvas. Layers are columns in LAYERS order (only those with components); a layer
- * with many components wraps into more columns of ROWS_PER_COLUMN. Components sit on a world grid that is projected 2:1.
+ * Isometric floor plan of the cost review canvas. Components are grouped into floor areas: the review's zones (VPCs, subnets,
+ * accounts) when it names any, else its layers. Inside an area each layer is a column in LAYERS order, wrapping into more
+ * columns of rowsPerColumn. Components sit on a world grid that is projected 2:1.
  */
 import { LAYERS, LAYER_LABELS, layerOf } from './costReviewSteps.js';
 
@@ -13,8 +14,12 @@ export const ISO = {
   columnPitch: 2.6,
   rowPitch: 2.2,
   rowsPerColumn: 4,
-  /** How thick a tile is, in pixels. */
+  /** How thick a tile is, in pixels: a resource is a slab, a workload a taller block. */
   depth: 14,
+  workloadDepth: 30,
+  /** Extra room between two floor areas, in world units, and the most columns on one row of areas. */
+  areaGap: 0.5,
+  maxColumns: 6,
   /** Room around the drawing for the chips and labels. */
   margin: 70,
 };
@@ -45,11 +50,15 @@ function halfway(points) {
   return { x: round(points[0].x), y: round(points[0].y) };
 }
 
-/** The faces of a tile whose top face is centred on (cx, cy). */
-export function tileFaces(cx, cy) {
+/** How far a component's block rises above the floor slab of a resource. */
+export function blockLift(component) {
+  return component?.kind === 'workload' ? ISO.workloadDepth - ISO.depth : 0;
+}
+
+/** The faces of a block whose top face is centred on (cx, cy) and whose sides are d pixels tall. */
+export function tileFaces(cx, cy, d = ISO.depth) {
   const a = ISO.tile * ISO.ux; // half width of the top face
   const b = ISO.tile * ISO.uy; // half height
-  const d = ISO.depth;
   const top = { x: cx, y: cy - b };
   const right = { x: cx + a, y: cy };
   const bottom = { x: cx, y: cy + b };
@@ -66,39 +75,74 @@ export function tileFaces(cx, cy) {
   };
 }
 
+export const ZONE_KIND_LABELS = { account: 'Account', region: 'Region', vpc: 'VPC', az: 'AZ', subnet: 'Subnet', group: 'Group' };
+
+/** The floor areas in drawing order: zones (components outside every zone first), or layers when the review has no zones. */
+function floorAreas(review) {
+  const components = review?.components || [];
+  const zones = (review?.zones || []).filter((z) => components.some((c) => c.zone === z.id));
+  if (!zones.length) {
+    return LAYERS.map((layer) => ({ id: layer, kind: 'layer', label: LAYER_LABELS[layer], components: components.filter((c) => layerOf(c) === layer) }));
+  }
+  const known = new Set(zones.map((z) => z.id));
+  return [
+    { id: 'outside', kind: 'outside', label: 'Outside any zone', components: components.filter((c) => !known.has(c.zone)) },
+    ...zones.map((z) => ({ id: z.id, kind: z.kind || 'group', label: `${ZONE_KIND_LABELS[z.kind] ?? 'Group'} · ${z.name}`, components: components.filter((c) => c.zone === z.id) })),
+  ];
+}
+
 /**
  * @returns {{ tiles: Array, bands: Array, edges: Array, viewBox: { x: number, y: number, w: number, h: number } }}
  */
 export function layoutReview(review) {
-  const components = review?.components || [];
   const tiles = [];
   const bands = [];
-  let column = 0;
-  for (const layer of LAYERS) {
-    const mine = components.filter((c) => layerOf(c) === layer);
-    if (!mine.length) continue;
-    const firstColumn = column;
-    let rowsUsed = 0;
-    for (let start = 0; start < mine.length; start += ISO.rowsPerColumn) {
-      const chunk = mine.slice(start, start + ISO.rowsPerColumn);
-      rowsUsed = Math.max(rowsUsed, chunk.length);
-      chunk.forEach((component, i) => {
-        const wx = column * ISO.columnPitch;
-        const wy = (i - (chunk.length - 1) / 2) * ISO.rowPitch;
-        const { x, y } = project(wx, wy);
-        tiles.push({ id: component.id, component, layer, wx, wy, cx: x, cy: y });
-      });
-      column += 1;
+  const pad = ISO.tile * 0.95;
+  // Each area's columns (a layer wrapped every rowsPerColumn) and how many rows its tallest column uses.
+  const areas = floorAreas(review).filter((a) => a.components.length).map((area) => {
+    const columns = [];
+    for (const layer of LAYERS) {
+      const mine = area.components.filter((c) => layerOf(c) === layer);
+      for (let start = 0; start < mine.length; start += ISO.rowsPerColumn) columns.push({ layer, chunk: mine.slice(start, start + ISO.rowsPerColumn) });
     }
-    // The band: a flat rectangle on the floor under the layer's columns.
-    const pad = ISO.tile * 0.95;
-    const halfRows = ((rowsUsed - 1) / 2) * ISO.rowPitch;
-    const x0 = firstColumn * ISO.columnPitch - pad;
-    const x1 = (column - 1) * ISO.columnPitch + pad;
-    const y0 = -halfRows - pad;
-    const y1 = halfRows + pad;
-    const corners = [project(x0, y0), project(x1, y0), project(x1, y1), project(x0, y1)];
-    bands.push({ layer, label: LAYER_LABELS[layer], points: pts(corners), labelAt: corners[0] });
+    return { ...area, columns, rows: Math.max(...columns.map((c) => c.chunk.length)) };
+  });
+  // Areas sit side by side like rooms, wrapping onto a new row of the floor past maxColumns.
+  const floorRows = [];
+  for (const area of areas) {
+    const row = floorRows.at(-1);
+    if (row && row.columns + area.columns.length <= ISO.maxColumns) {
+      row.areas.push(area);
+      row.columns += area.columns.length;
+    } else floorRows.push({ areas: [area], columns: area.columns.length });
+  }
+  let top = 0;
+  for (const row of floorRows) {
+    const half = ((Math.max(...row.areas.map((a) => a.rows)) - 1) / 2) * ISO.rowPitch;
+    const centre = top + half + pad;
+    let column = 0;
+    for (const area of row.areas) {
+      const firstColumn = column;
+      for (const { layer, chunk } of area.columns) {
+        chunk.forEach((component, i) => {
+          const wx = column * ISO.columnPitch;
+          const wy = centre + (i - (chunk.length - 1) / 2) * ISO.rowPitch;
+          const { x, y } = project(wx, wy);
+          tiles.push({ id: component.id, component, layer, area: area.id, wx, wy, cx: x, cy: y });
+        });
+        column += 1;
+      }
+      // The area: a flat rectangle on the floor under its columns, labelled along its front-left edge.
+      const halfRows = ((area.rows - 1) / 2) * ISO.rowPitch;
+      const x0 = firstColumn * ISO.columnPitch - pad;
+      const x1 = (column - 1) * ISO.columnPitch + pad;
+      const y0 = centre - halfRows - pad;
+      const y1 = centre + halfRows + pad;
+      const corners = [project(x0, y0), project(x1, y0), project(x1, y1), project(x0, y1)];
+      bands.push({ id: area.id, kind: area.kind, label: area.label, points: pts(corners), labelAt: project(x0 + 0.2, y1) });
+      column += ISO.areaGap / ISO.columnPitch;
+    }
+    top = centre + half + pad + ISO.areaGap * 2;
   }
 
   const byId = new Map(tiles.map((t) => [t.id, t]));
@@ -110,14 +154,14 @@ export function layoutReview(review) {
     // Along the layer axis first, then across: the path follows the grid as in an isometric drawing.
     const bend = project(b.wx, a.wy);
     const d = `M${round(a.cx)},${round(a.cy)} L${round(bend.x)},${round(bend.y)} L${round(b.cx)},${round(b.cy)}`;
-    edges.push({ id: `e${i}`, from: c.from, to: c.to, label: c.label || '', d, mid: halfway([{ x: a.cx, y: a.cy }, bend, { x: b.cx, y: b.cy }]) });
+    edges.push({ id: `e${i}`, from: c.from, to: c.to, label: c.label || '', health: c.health || '', d, mid: halfway([{ x: a.cx, y: a.cy }, bend, { x: b.cx, y: b.cy }]) });
   });
 
   const xs = [];
   const ys = [];
   for (const t of tiles) {
     xs.push(t.cx - ISO.tile * ISO.ux, t.cx + ISO.tile * ISO.ux);
-    ys.push(t.cy - ISO.tile * ISO.uy, t.cy + ISO.tile * ISO.uy + ISO.depth);
+    ys.push(t.cy - ISO.tile * ISO.uy - blockLift(t.component), t.cy + ISO.tile * ISO.uy + ISO.depth);
   }
   for (const band of bands) {
     for (const p of band.points.split(' ')) {

@@ -12,16 +12,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LAYERS as SERVER_LAYERS, deriveCostReview, validateCostReview, orderFindings as serverOrder } from '../server/cost-review-spec.ts';
 // @ts-expect-error — plain JS module without type declarations
-import { LAYERS, buildSteps, componentAttention, orderFindings, stepRef } from '../web/src/components/costReviewSteps.js';
+import { LAYERS, buildSteps, componentAttention, orderFindings, stepRef, traceFrom, troubles } from '../web/src/components/costReviewSteps.js';
 // @ts-expect-error — plain JS module without type declarations
 import { layoutReview, ISO } from '../web/src/components/costReviewLayout.js';
 // @ts-expect-error — plain JS module without type declarations
-import { money, formatRange, costExplorerLabel, fixExcerpt } from '../web/src/components/costReviewFormat.js';
+import { money, formatRange, costExplorerLabel, costLabel, fixExcerpt } from '../web/src/components/costReviewFormat.js';
 // @ts-expect-error — plain JS module without type declarations
 import { awsAccountBlocker } from '../web/src/components/costReviewAws.js';
 
 interface Step { kind: string; id: string; title: string; componentIds: string[] }
-interface Tile { id: string; layer: string; wx: number; wy: number; cx: number; cy: number }
+interface Tile { id: string; layer: string; area: string; wx: number; wy: number; cx: number; cy: number }
 interface Edge { from: string; to: string; d: string }
 
 const sample = deriveCostReview(validateCostReview(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'cost-review-sample.json'), 'utf8')));
@@ -31,18 +31,37 @@ describe('cost review viewer: steps', () => {
     assert.deepEqual(LAYERS, [...SERVER_LAYERS]);
   });
 
-  it('goes overview, the layers with components in order, findings by saving then severity, recap', () => {
+  it('goes overview, failed items, the layers with components in order, findings by saving then severity, recap', () => {
     const steps: Step[] = buildSteps(sample);
     assert.deepEqual(steps.map((s) => s.id), [
-      'overview', 'layer:edge', 'layer:api', 'layer:compute', 'layer:data',
+      'overview', 'health', 'layer:edge', 'layer:api', 'layer:compute', 'layer:data',
       'finding:f2', 'finding:f3', 'finding:f1', 'recap',
     ]);
-    assert.deepEqual(steps.map((s) => s.kind), ['overview', 'layer', 'layer', 'layer', 'layer', 'finding', 'finding', 'finding', 'recap']);
+    assert.deepEqual(steps.map((s) => s.kind), ['overview', 'health', 'layer', 'layer', 'layer', 'layer', 'finding', 'finding', 'finding', 'recap']);
     assert.equal(steps[0].componentIds.length, 6);
-    assert.deepEqual(steps[3].componentIds, ['c3', 'c4']);
-    assert.equal(steps[5].title, 'Textract reads every page twice');
-    assert.deepEqual(steps[5].componentIds, ['c4']);
-    assert.deepEqual(steps[8].componentIds, ['c4'], 'the recap highlights the components with a saving');
+    assert.deepEqual(steps[1].componentIds.sort(), ['c2', 'c3', 'c4'], 'the failed and degraded blocks and the ends of failing links');
+    assert.deepEqual(steps[4].componentIds, ['c3', 'c4']);
+    assert.equal(steps[6].title, 'Textract reads every page twice');
+    assert.deepEqual(steps[6].componentIds, ['c4']);
+    assert.deepEqual(steps[9].componentIds, ['c4'], 'the recap highlights the components with a saving');
+  });
+
+  it('has no failed-items step when nothing failed', () => {
+    const healthy = { components: [{ id: 'a', layer: 'api', health: { status: 'healthy' } }, { id: 'b', layer: 'data' }], connections: [{ from: 'a', to: 'b', health: 'healthy' }] };
+    assert.deepEqual(buildSteps(healthy).map((s: Step) => s.kind), ['overview', 'layer', 'layer', 'recap']);
+  });
+
+  it('lists failed before degraded, and the failing links', () => {
+    const t = troubles(sample);
+    assert.deepEqual(t.components.map((c: { id: string }) => c.id), ['c3', 'c4']);
+    assert.deepEqual(t.connections.map((c: { from: string; to: string }) => `${c.from}>${c.to}`), ['c2>c3', 'c3>c4']);
+  });
+
+  it('traces a component upstream and downstream along the connections', () => {
+    const ids = (id: string) => [...traceFrom(sample.connections, id)].sort();
+    assert.deepEqual(ids('c6'), ['c1', 'c2', 'c3', 'c6'], 'what calls the bucket, not its siblings');
+    assert.deepEqual(ids('c3'), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']);
+    assert.deepEqual([...traceFrom([{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }], 'a')].sort(), ['a', 'b'], 'a loop ends');
   });
 
   it('orders findings as the server export does', () => {
@@ -95,6 +114,7 @@ describe('cost review viewer: steps', () => {
   });
 
   it('copes with an empty or missing review', () => {
+    assert.deepEqual(troubles(null), { components: [], connections: [] });
     assert.deepEqual(buildSteps(null).map((s: Step) => s.kind), ['overview', 'recap']);
     assert.deepEqual(buildSteps({ components: [{ id: 'x', layer: 'nonsense' }] }).map((s: Step) => s.id), ['overview', 'layer:other', 'recap']);
   });
@@ -107,18 +127,26 @@ describe('cost review viewer: steps', () => {
 });
 
 describe('cost review viewer: layout', () => {
-  it('draws one tile per component, layers as columns in order, and keeps them inside the view box', () => {
-    const { tiles, bands, edges, viewBox } = layoutReview(sample) as { tiles: Tile[]; bands: { layer: string }[]; edges: Edge[]; viewBox: { x: number; y: number; w: number; h: number } };
+  it('draws the zones as floor areas, the layers as columns inside them, and keeps every block inside the view box', () => {
+    const { tiles, bands, edges, viewBox } = layoutReview(sample) as { tiles: Tile[]; bands: { id: string; label: string }[]; edges: (Edge & { health: string })[]; viewBox: { x: number; y: number; w: number; h: number } };
     assert.equal(tiles.length, 6);
-    assert.deepEqual(bands.map((b) => b.layer), ['edge', 'api', 'compute', 'data']);
+    assert.deepEqual(bands.map((b) => b.label), ['Outside any zone', 'VPC · Loan VPC', 'Region · Managed services']);
+    assert.deepEqual(tiles.filter((t) => t.area === 'managed').map((t) => t.id).sort(), ['c2', 'c4', 'c5', 'c6']);
     const columnOf = (id: string) => tiles.find((t) => t.id === id)!.wx;
-    assert.ok(columnOf('c1') < columnOf('c2') && columnOf('c2') < columnOf('c3'));
-    assert.equal(columnOf('c3'), columnOf('c4'), 'components of a layer share a column');
+    assert.ok(columnOf('c1') < columnOf('c3') && columnOf('c3') < columnOf('c2'), 'areas left to right in zone order');
+    assert.ok(columnOf('c2') < columnOf('c4') && columnOf('c4') < columnOf('c5'), 'layers left to right inside an area');
+    assert.equal(columnOf('c5'), columnOf('c6'), 'components of a layer share a column');
     assert.equal(edges.length, 5);
+    assert.deepEqual(edges.map((e) => e.health), ['', 'failed', 'degraded', '', '']);
     for (const t of tiles) {
       assert.ok(t.cx - ISO.tile * ISO.ux >= viewBox.x && t.cx + ISO.tile * ISO.ux <= viewBox.x + viewBox.w, `${t.id} fits across`);
       assert.ok(t.cy - ISO.tile * ISO.uy >= viewBox.y && t.cy + ISO.tile * ISO.uy <= viewBox.y + viewBox.h, `${t.id} fits down`);
     }
+  });
+
+  it('falls back to one area per layer when the review names no zones', () => {
+    const { bands } = layoutReview({ ...sample, zones: [] }) as { bands: { id: string }[] };
+    assert.deepEqual(bands.map((b) => b.id), ['edge', 'api', 'compute', 'data']);
   });
 
   it('wraps a crowded layer into more columns and leaves no two tiles on one spot', () => {
@@ -144,6 +172,11 @@ describe('cost review viewer: money', () => {
     assert.equal(money(12_500, 'USD'), '$12.5k');
     assert.equal(money(1234, 'SGD'), '1,234 SGD');
     assert.equal(formatRange(null), 'n/a');
+  });
+
+  it('labels billed cost as spent and the rest as an estimate', () => {
+    assert.equal(costLabel({ monthlyCost: { low: 42, high: 42, basis: 'billed' } }), '$42/mo spent');
+    assert.equal(costLabel({ monthlyCost: { low: 40, high: 90, basis: 'estimated' } }), '~$40–$90/mo');
   });
 
   it('says what Cost Explorer means for the numbers', () => {
