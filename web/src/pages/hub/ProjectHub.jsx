@@ -1861,7 +1861,7 @@ export function ProjectHub({ projectId, user, initialTab }) {
         {activeTab === 'pull-requests' && (
           <PullRequestsTab projectId={projectId} canEdit={canEditPr} toast={toast} />
         )}
-        {activeTab === 'checklists' && <ProjectChecklists projectId={projectId} canEdit={canEditPr} />}
+        {activeTab === 'checklists' && <ProjectChecklists projectId={projectId} canEdit={canEditPr} repos={repos} onOpenTab={setActiveTab} />}
         {activeTab === 'autofix' && (
           <AutoFix
             projectId={projectId}

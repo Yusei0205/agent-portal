@@ -89,3 +89,59 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     await cleanup();
   }
 });
+
+test('checklist rows show findings and a Fix button', async () => {
+  const { baseUrl } = await createTestServer();
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
+    const cookie = (await fetchJson(baseUrl, '/api/auth/setup', { body: { email: 'check-fix@example.com', name: 'Admin', password: 'password1234', provider: 'demo' } })).cookie!;
+    const id = ((await fetchJson(baseUrl, '/api/projects', { cookie, body: { name: 'Checklist Fix' } })).body as any).project.id;
+    const row = (n: string, extra: object) => ({ id: n, kind: 'infra', targetId: '', category: 'Infra', resource: n, requirement: 'r', evidence: [], status: 'pending', notes: '', ...extra });
+    const items = [
+      row('missing-row', { finding: { state: 'missing', detail: 'cdk deploy --all', evidence: [], fixGoal: 'G' }, fix: { action: 'session', goal: 'G' } }),
+      row('found-row', { finding: { state: 'found', detail: 'has a change set', evidence: [], fixGoal: 'x' } }),
+      row('na-row', { finding: { state: 'not_applicable', detail: 'no CDK here', evidence: [], fixGoal: 'x' } }),
+      row('alerts-row', { finding: { state: 'missing', detail: 'no alerts', evidence: [], fixGoal: 'x' }, fix: { action: 'tab', tab: 'pipelines' } }),
+    ];
+    const bundled = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProjectChecklists} from './web/src/pages/hub/ProjectChecklists.jsx'; import './web/src/styles/tokens.css'; import './web/src/styles/base.css'; import './web/src/styles/components.css'; createRoot(document.getElementById('root')).render(<ProjectChecklists projectId=${JSON.stringify(id)} canEdit={!location.search.includes('viewer')} onOpenTab={(t) => { window.__tab = t; }} />);`, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'checklist-fixture.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const pair = cookie.split(';')[0]; const eq = pair.indexOf('=');
+    await context.addCookies([{ name: pair.slice(0, eq), value: pair.slice(eq + 1), url: baseUrl }]);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route(`**/api/projects/${id}/checklists`, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ checklist: { revision: 1, targets: [], items, analysis: [] }, generation: null }) });
+    });
+    await page.route('**/checklist-fixture*', async (route) => {
+      const url = route.request().url();
+      if (url.endsWith('.js') || url.endsWith('.css')) {
+        const file = bundled.outputFiles.find((f) => f.path.endsWith(url.endsWith('.js') ? '.js' : '.css'))!;
+        await route.fulfill({ contentType: url.endsWith('.js') ? 'text/javascript' : 'text/css', body: file.text });
+      } else await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><link rel="stylesheet" href="/checklist-fixture.css"></head><body><div id="root"></div><script src="/checklist-fixture.js"></script></body></html>' });
+    });
+    await page.goto(`${baseUrl}/checklist-fixture`);
+    const rowOf = (n: string) => page.getByRole('group', { name: new RegExp(n) });
+    await rowOf('missing-row').getByText('Missing', { exact: true }).waitFor();
+    await rowOf('missing-row').getByText('cdk deploy --all').waitFor();
+    await rowOf('found-row').getByText('Found', { exact: true }).waitFor();
+    await rowOf('na-row').getByText('Not applicable', { exact: true }).waitFor();
+    assert.equal(await rowOf('found-row').getByRole('button', { name: 'Fix', exact: true }).count(), 0);
+    assert.equal(await rowOf('na-row').getByRole('button', { name: 'Fix', exact: true }).count(), 0);
+    await rowOf('alerts-row').getByRole('button', { name: 'Fix', exact: true }).click();
+    assert.equal(await page.evaluate(() => (window as any).__tab), 'pipelines');
+    await rowOf('missing-row').getByRole('button', { name: 'Fix', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'New session' });
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('textarea').first().inputValue(), 'G');
+    await page.goto(`${baseUrl}/checklist-fixture?viewer`);
+    await rowOf('missing-row').getByText('Missing', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await cleanup();
+  }
+});

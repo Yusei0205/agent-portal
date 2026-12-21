@@ -3,6 +3,7 @@ import { api } from '../../lib/api.js';
 import { CreateContextPicker } from '../../components/CreateContextPicker.jsx';
 import { AttachmentPicker } from '../../components/AttachmentPicker.jsx';
 import { EvidenceUsage } from '../../components/EvidenceUsage.jsx';
+import { NewSessionDialog } from '../sessions/NewSessionDialog.jsx';
 import './project-checklists.css';
 
 const empty = () => ({ revision: 0, targets: [], items: [], analysis: [] });
@@ -12,7 +13,10 @@ const kindLabel = (k) => kinds.find(([v]) => v === k)?.[1] ?? k;
 const citeRef = (c) => c.kind === 'repo' ? `${c.repo}/${c.path}:${c.lines[0]}-${c.lines[1]}@${c.commit.slice(0, 7)}` : c.kind === 'doc' ? `${c.doc} § ${c.section}` : c.kind === 'attachment' ? `${c.name}:${c.lines[0]}-${c.lines[1]}` : c.kind === 'run' ? `run: ${c.command}` : c.kind;
 const statuses = ['pending', 'in_progress', 'approved', 'blocked', 'not_applicable'];
 
-export function ProjectChecklists({ projectId, canEdit }) {
+const findingBadge = { found: ['Found', 'badge-ok'], missing: ['Missing', 'badge-danger'], not_applicable: ['Not applicable', 'badge-info'] };
+
+export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab }) {
+  const [fixGoal, setFixGoal] = useState(null);
   const [doc, setDoc] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -116,6 +120,10 @@ export function ProjectChecklists({ projectId, canEdit }) {
     {visible.length === 0 && <p>No matching requirements. Generate checklists or add a requirement.</p>}
     {visible.map((item) => <fieldset className="checklist-item" disabled={!canEdit || busy} key={item.id}>
       <legend>{kindLabel(item.kind)} · {item.category} · {item.resource}</legend>
+      {item.finding && <p className="checklist-finding">
+        <span className={`badge ${findingBadge[item.finding.state]?.[1] ?? ''}`}>{findingBadge[item.finding.state]?.[0] ?? item.finding.state}</span> {item.finding.detail}
+        {canEdit && item.fix && <button type="button" className="btn btn-primary" onClick={() => item.fix.action === 'session' ? setFixGoal(item.fix.goal) : onOpenTab?.(item.fix.tab)}>Fix</button>}
+      </p>}
       <div className="checklist-grid">
         <label>Checklist type<select value={item.kind} onChange={(e) => itemChange(item.id, 'kind', e.target.value)}>{kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label>Owner<select value={item.owner || ''} onChange={(e) => itemChange(item.id, 'owner', e.target.value || undefined)}><option value="">Not set</option><option value="team">Team</option><option value="client">Client</option><option value="vendor">Vendor</option></select></label>
@@ -141,5 +149,6 @@ export function ProjectChecklists({ projectId, canEdit }) {
       {item.reviewedAt && <p className="text-muted">Last reviewed {new Date(item.reviewedAt).toLocaleString()} by {item.reviewedBy}</p>}
       {canEdit && <button className="btn" onClick={() => change({ ...doc, items: doc.items.filter((i) => i.id !== item.id) })}>Remove requirement</button>}
     </fieldset>)}
+    {fixGoal !== null && <NewSessionDialog project={{ id: projectId, name: '' }} repos={repos} workspaces={[]} initialGoal={fixGoal} goalAsDraft onClose={() => setFixGoal(null)} />}
   </section>;
 }
