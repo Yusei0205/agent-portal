@@ -6,11 +6,11 @@ const CI_PATH = [/^\.github\/workflows\/[^/]+\.ya?ml$/, /(^|\/)buildspec[^/]*\.y
 const DEPLOY = /\b(cdk deploy|sam deploy|serverless deploy|sls deploy|aws cloudformation deploy|terraform apply|kubectl apply|helm upgrade)\b/;
 const TEST = /\b(npm (run )?test|yarn test|pnpm test|pytest|go test|mvn( \S+)* test|gradlew? test|dotnet test|cargo test)\b/;
 const PROTECTED = /branches:|when\s*\{\s*branch|refs\/heads\/|CODEBUILD_WEBHOOK_HEAD_REF/;
-const ALERT = /failure\(\)|post\s*\{[\s\S]*?failure|on-failure|sns publish|slack|teams/i;
+const ALERT = /failure\(\)|on-failure|sns publish|slack|teams/i;
 const CDK = /aws-cdk-lib|@aws-cdk\/|aws_cdk/;
-const EXPORT = /exportName\s*:|Fn\.importValue|importValue\(|export_name\s*=/;
+const EXPORT = /exportName\s*:|Fn\.importValue|importValue\(|export_name\s*=|Fn\.import_value/;
 const VPC = /ec2\.Vpc|Vpc\.from|aws_ec2\.Vpc/;
-const PARAM = /valueForStringParameter|StringParameter\.(valueFor|fromStringParameter)|valueFromLookup/;
+const PARAM = /valueForStringParameter|StringParameter\.(valueFor|fromStringParameter)|valueFromLookup|value_for_string_parameter|from_string_parameter/;
 const TABLE = /new (dynamodb\.)?TableV?2?\(|dynamodb\.Table\(/;
 const BUCKET = /new (s3\.)?Bucket\(|s3\.Bucket\(/;
 const KEY = /new (kms\.)?Key\(|kms\.Key\(/;
@@ -42,7 +42,10 @@ export function scanFile(scan: ReadinessScan, ref: string, relativePath: string,
   if (cdk) scan.cdk = true;
   const ci = CI_PATH.some(r => r.test(relativePath)) || (/\.(ts|js|py)$/.test(relativePath) && source.includes('CodePipeline'));
   if (ci) {
-    scan.ci.push({ ref, deploy: firstLine(lines, DEPLOY), test: firstLine(lines, TEST), protectedBranch: PROTECTED.test(source), alert: ALERT.test(source) });
+    // Jenkins `post { ... failure`: checked line by line, since a lazy regex over the file is quadratic.
+    const post = lines.findIndex(l => /post\s*\{/i.test(l));
+    const alert = ALERT.test(source) || (post >= 0 && lines.slice(post).some(l => /failure/i.test(l)));
+    scan.ci.push({ ref, deploy: firstLine(lines, DEPLOY), test: firstLine(lines, TEST), protectedBranch: PROTECTED.test(source), alert });
     lines.forEach((l, i) => {
       if (!/cdk deploy/.test(l)) return;
       const bad = /cdk deploy[^\n]*--all/.test(l) || /cdk deploy\s*$/.test(l);
@@ -55,16 +58,17 @@ export function scanFile(scan: ReadinessScan, ref: string, relativePath: string,
   if (PARAM.test(source)) scan.param = true;
   lines.forEach((l, i) => {
     if (EXPORT.test(l)) push(scan.exports, `${ref}:${i + 1}`);
-    if (l.includes('tryGetContext(')) push(scan.contexts, `${ref}:${i + 1}`);
+    if (/tryGetContext\(|try_get_context\(/.test(l)) push(scan.contexts, `${ref}:${i + 1}`);
   });
   if (ENV_CONFIG.test(relativePath)) push(scan.configPaths, ref);
   if (/BackupPlan/.test(source)) scan.backup = true;
-  if (/replicationRegions|replicas\s*:|addReplica|[Rr]eplicationConfiguration/.test(source)) scan.dr = true;
+  if (/replicationRegions|replication_regions|replicas\s*:|addReplica|add_replica|[Rr]eplicationConfiguration/.test(source)) scan.dr = true;
   const table = TABLE.test(source), bucket = BUCKET.test(source);
-  if (table || bucket || KEY.test(source)) {
+  // Only a file that is itself CDK code declares resources; boto3/SDK calls in a handler do not.
+  if (cdk && (table || bucket || KEY.test(source))) {
     scan.stateful.push({
       ref, table, bucket, retain: source.includes('RETAIN'), destroy: source.includes('RemovalPolicy.DESTROY'), lambda: LAMBDA.test(source),
-      pitr: source.includes('pointInTimeRecovery'), versioned: /versioned:\s*true|versioned=True/.test(source),
+      pitr: /pointInTimeRecovery|point_in_time_recovery/.test(source), versioned: /versioned:\s*true|versioned=True/.test(source),
     });
   }
 }
@@ -79,8 +83,7 @@ const verdict = (ok: boolean, good: string, bad: string, ev: string[]): Verdict 
 const deployFiles = (s: ReadinessScan) => s.ci.filter(c => c.deploy);
 const noDeploy = () => na('No deploy command was found in any pipeline file.');
 const notCdk = () => na('This repository does not use the AWS CDK.');
-// Tables, buckets and keys count only in a CDK repo; boto3 calls in a handler are not declarations.
-const stateful = (s: ReadinessScan) => s.cdk ? s.stateful : [];
+const stateful = (s: ReadinessScan) => s.stateful;
 const noStateful = () => na('No table, bucket or key is declared in this repository.');
 
 const RULES: Rule[] = [
