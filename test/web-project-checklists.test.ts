@@ -40,7 +40,7 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     await page.getByLabel('Resource name', { exact: true }).fill('Email service');
     await page.getByLabel('Configuration / review requirement').fill('Verify sender domain');
     await page.getByLabel('Evidence references', { exact: false }).fill('docs/mail.md:4\nhttps://example.com/audit');
-    assert.deepEqual(await page.getByLabel('Checklist type').locator('option').allInnerTexts(), ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go-live']);
+    assert.deepEqual(await page.getByLabel('Checklist type').locator('option').allInnerTexts(), ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go-live', 'Infra', 'Recovery']);
     await page.getByLabel('Owner').selectOption('vendor');
     await page.getByLabel('Waiting for').fill('Mail DNS records');
     await page.getByLabel('Evidence it is done', { exact: false }).fill('doc: mail-1a2b3c.md # Sender domain');

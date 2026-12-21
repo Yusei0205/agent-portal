@@ -170,7 +170,7 @@ describe('project deployment and security checklists', () => {
     const doc = (await get()).checklist;
     const base = { ...doc.items[1], status: 'pending' as const };
     const cite = { kind: 'doc', doc: 'design-1a2b3c.md', section: 'Costs' };
-    const rows = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive'].map((kind, n) => ({ ...base, id: `life-${n}`, kind, owner: 'client', waitingFor: 'IAM role from client', needCitations: [cite], doneCitations: [cite] }));
+    const rows = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive', 'infra', 'recovery'].map((kind, n) => ({ ...base, id: `life-${n}`, kind, owner: 'client', waitingFor: 'IAM role from client', needCitations: [cite], doneCitations: [cite] }));
     doc.items.push(...rows as never[]);
     const ok = await save(doc);
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
@@ -178,6 +178,7 @@ describe('project deployment and security checklists', () => {
     const row = stored.items.find((i) => i.id === 'life-4')!;
     assert.equal(row.kind, 'third_party'); assert.equal(row.owner, 'client'); assert.equal(row.waitingFor, 'IAM role from client');
     assert.deepEqual(row.needCitations, [cite]);
+    assert.deepEqual(['life-6', 'life-7'].map((id) => stored.items.find((i) => i.id === id)!.kind), ['infra', 'recovery']);
     const person = { kind: 'person', by: 'x', at: 'now', statement: 'trust me' };
     const bad = structuredClone(stored); (bad.items.find((i) => i.id === 'life-0') as Json).doneCitations = [person];
     assert.equal((await save(bad)).status, 400);
@@ -266,9 +267,9 @@ describe('project deployment and security checklists', () => {
     assert.equal(json.items.find((i) => i.id === 'life-2')!.legacyApproved, true);
   });
 
-  it('Markdown export lists all six kinds with owner, waiting-for and status', async () => {
+  it('Markdown export lists all eight kinds with owner, waiting-for and status', async () => {
     const md = String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body);
-    for (const heading of ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go\\-live']) assert.match(md, new RegExp(`## ${heading.replace('\\-', '-')}`));
+    for (const heading of ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go\\-live', 'Infra', 'Recovery']) assert.match(md, new RegExp(`## ${heading.replace('\\-', '-')}`));
     assert.match(md, /Owner: client/);
     assert.match(md, /Waiting for: IAM role from client/);
     assert.match(md, /Status: approved/);

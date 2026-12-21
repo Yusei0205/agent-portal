@@ -7,7 +7,7 @@ import './project-checklists.css';
 
 const empty = () => ({ revision: 0, targets: [], items: [], analysis: [] });
 const newId = () => crypto.randomUUID();
-const kinds = [['setup', 'Setup'], ['build', 'Build'], ['deployment', 'Deployment'], ['security', 'Security'], ['third_party', 'Third party'], ['golive', 'Go-live']];
+const kinds = [['setup', 'Setup'], ['build', 'Build'], ['deployment', 'Deployment'], ['security', 'Security'], ['third_party', 'Third party'], ['golive', 'Go-live'], ['infra', 'Infra'], ['recovery', 'Recovery']];
 const kindLabel = (k) => kinds.find(([v]) => v === k)?.[1] ?? k;
 const citeRef = (c) => c.kind === 'repo' ? `${c.repo}/${c.path}:${c.lines[0]}-${c.lines[1]}@${c.commit.slice(0, 7)}` : c.kind === 'doc' ? `${c.doc} § ${c.section}` : c.kind === 'attachment' ? `${c.name}:${c.lines[0]}-${c.lines[1]}` : c.kind === 'run' ? `run: ${c.command}` : c.kind;
 const statuses = ['pending', 'in_progress', 'approved', 'blocked', 'not_applicable'];

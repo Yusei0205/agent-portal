@@ -7,8 +7,8 @@ import type { Verification } from './evidence-verify.ts';
 export const PROVIDERS = ['aws', 'azure', 'gcp', 'custom'] as const;
 export type Provider = typeof PROVIDERS[number];
 export interface ChecklistTarget { id: string; provider: Provider; name: string }
-export const KINDS = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive'] as const;
-export const KIND_LABELS: Record<typeof KINDS[number], string> = { setup: 'Setup', build: 'Build', deployment: 'Deployment', security: 'Security', third_party: 'Third party', golive: 'Go-live' };
+export const KINDS = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive', 'infra', 'recovery'] as const;
+export const KIND_LABELS: Record<typeof KINDS[number], string> = { setup: 'Setup', build: 'Build', deployment: 'Deployment', security: 'Security', third_party: 'Third party', golive: 'Go-live', infra: 'Infra', recovery: 'Recovery' };
 export interface ChecklistItem {
   id: string; kind: typeof KINDS[number]; targetId: string;
   owner?: 'team' | 'client' | 'vendor'; waitingFor?: string;

@@ -88,6 +88,7 @@ describe('agent-generated lifecycle checklist', () => {
     assert.equal(wf!.max_iterations, 3);
     assert.match(String(wf!.goal), /checklist-rows\.json/);
     assert.match(String(wf!.goal), /git rev-parse HEAD/);
+    assert.match(String(wf!.goal), /"infra", "recovery"/);
     assert.ok(fs.existsSync(path.join(g.workDir, 'docs', 'md')));
     assert.equal((await fetchJson(baseUrl, `${url()}/lifecycle`, { cookie: admin, method: 'POST', body: { repoIds: [], docIds: [docId], attachmentIds: [] } })).status, 409);
     assert.equal((await checklist()).generation.workflowId, g.workflowId);
