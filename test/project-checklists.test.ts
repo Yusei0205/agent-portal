@@ -336,6 +336,22 @@ describe('project deployment and security checklists', () => {
       assert.equal(row.fix, undefined);
     });
 
+    it('readiness rows store no evidence; the finding carries current evidence', async () => {
+      const stored = (category: string) => (readChecklist(projectId) as Promise<Json>).then((d) => d.items.find((i: Json) => i.category === category));
+      assert.deepEqual((await stored('Per-stack deploy')).evidence, []);
+      assert.deepEqual((await stored('CI/CD pipeline')).evidence, []);
+      await fs.writeFile(workflow(), 'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: npx cdk deploy --all');
+      assert.equal((await generate((await get()).checklist.revision)).status, 200);
+      assert.deepEqual((await readiness('Per-stack deploy'))!.finding.evidence, ['service/.github/workflows/deploy.yml:7']);
+      assert.match(String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body), /Finding: missing \(.*\); evidence: service\/\.github\/workflows\/deploy\.yml:7/);
+      await fs.writeFile(workflow(), 'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: npx cdk deploy Api --exclusively');
+      assert.equal((await generate((await get()).checklist.revision)).status, 200);
+      const row = (await readiness('Per-stack deploy'))!;
+      assert.equal(row.finding.state, 'found');
+      assert.deepEqual(row.finding.evidence, []);
+      assert.deepEqual(row.evidence, []);
+    });
+
     it('deleted readiness row stays deleted', async () => {
       const doc = (await get()).checklist;
       const gone = doc.items.find((i) => i.category === 'Tests before deploy')!.id;

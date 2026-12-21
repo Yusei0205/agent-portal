@@ -99,12 +99,12 @@ test('checklist rows show findings and a Fix button', async () => {
     const id = ((await fetchJson(baseUrl, '/api/projects', { cookie, body: { name: 'Checklist Fix' } })).body as any).project.id;
     const row = (n: string, extra: object) => ({ id: n, kind: 'infra', targetId: '', category: 'Infra', resource: n, requirement: 'r', evidence: [], status: 'pending', notes: '', ...extra });
     const items = [
-      row('missing-row', { finding: { state: 'missing', detail: 'cdk deploy --all', evidence: [], fixGoal: 'G' }, fix: { action: 'session', goal: 'G' } }),
+      row('missing-row', { finding: { state: 'missing', detail: 'cdk deploy --all', evidence: ['svc/deploy.yml:7'], fixGoal: 'G' }, fix: { action: 'session', goal: 'G' } }),
       row('found-row', { finding: { state: 'found', detail: 'has a change set', evidence: [], fixGoal: 'x' } }),
       row('na-row', { finding: { state: 'not_applicable', detail: 'no CDK here', evidence: [], fixGoal: 'x' } }),
       row('alerts-row', { finding: { state: 'missing', detail: 'no alerts', evidence: [], fixGoal: 'x' }, fix: { action: 'tab', tab: 'pipelines' } }),
     ];
-    const bundled = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProjectChecklists} from './web/src/pages/hub/ProjectChecklists.jsx'; import './web/src/styles/tokens.css'; import './web/src/styles/base.css'; import './web/src/styles/components.css'; createRoot(document.getElementById('root')).render(<ProjectChecklists projectId=${JSON.stringify(id)} canEdit={!location.search.includes('viewer')} onOpenTab={(t) => { window.__tab = t; }} />);`, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'checklist-fixture.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+    const bundled = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProjectChecklists} from './web/src/pages/hub/ProjectChecklists.jsx'; import './web/src/styles/tokens.css'; import './web/src/styles/base.css'; import './web/src/styles/components.css'; createRoot(document.getElementById('root')).render(<ProjectChecklists projectId=${JSON.stringify(id)} canEdit={!location.search.includes('viewer')} repos={[{ id: 'r-other', name: 'other-repo', status: 'ready' }, { id: 'r-missing', name: 'missing-row', status: 'ready' }]} onOpenTab={(t) => { window.__tab = t; }} />);`, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'checklist-fixture.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const pair = cookie.split(';')[0]; const eq = pair.indexOf('=');
     await context.addCookies([{ name: pair.slice(0, eq), value: pair.slice(eq + 1), url: baseUrl }]);
@@ -126,6 +126,7 @@ test('checklist rows show findings and a Fix button', async () => {
     const rowOf = (n: string) => page.getByRole('group', { name: new RegExp(n) });
     await rowOf('missing-row').getByText('Missing', { exact: true }).waitFor();
     await rowOf('missing-row').getByText('cdk deploy --all').waitFor();
+    await rowOf('missing-row').getByText('Evidence: svc/deploy.yml:7').waitFor();
     await rowOf('found-row').getByText('Found', { exact: true }).waitFor();
     await rowOf('na-row').getByText('Not applicable', { exact: true }).waitFor();
     assert.equal(await rowOf('found-row').getByRole('button', { name: 'Fix', exact: true }).count(), 0);
@@ -136,6 +137,8 @@ test('checklist rows show findings and a Fix button', async () => {
     const dialog = page.getByRole('dialog', { name: 'New session' });
     await dialog.waitFor();
     assert.equal(await dialog.locator('textarea').first().inputValue(), 'G');
+    assert.equal(await dialog.getByRole('checkbox', { name: 'missing-row' }).isChecked(), true);
+    assert.equal(await dialog.getByRole('checkbox', { name: 'other-repo' }).isChecked(), false);
     await page.goto(`${baseUrl}/checklist-fixture?viewer`);
     await rowOf('missing-row').getByText('Missing', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);

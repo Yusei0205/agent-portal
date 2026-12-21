@@ -154,7 +154,8 @@ export function generateChecklist(previous: Checklist | null, analysis: RepoAnal
       `Verify the required values, defaults and secret references for configuration keys detected in source: ${repo.configurationKeys.map((key) => key.name).join(', ')}. Confirm which keys are mandatory in each environment.`, repo.configurationKeys.map((key) => key.evidence));
     for (const rule of RULE_INFO) {
       const id = readinessId(repo.repoId, rule.key), finding = repo.findings?.[id];
-      if (finding) generated.push({ id, targetId: '', kind: rule.kind, category: rule.category, resource: repo.name, requirement: rule.requirement, evidence: finding.evidence.slice(0, 80), status: 'pending', notes: '', reviewedBy: null, reviewedAt: null });
+      // Evidence is read from the finding, which regenerate refreshes; a stored copy would go stale.
+      if (finding) generated.push({ id, targetId: '', kind: rule.kind, category: rule.category, resource: repo.name, requirement: rule.requirement, evidence: [], status: 'pending', notes: '', reviewedBy: null, reviewedAt: null });
     }
     for (const target of targets) {
       const resources = repo.resources.filter((r) => r.provider === target.provider);
@@ -187,7 +188,7 @@ export function checklistMarkdown(doc: Checklist): string {
     lines.push(`## ${KIND_LABELS[kind]}`, '');
     for (const item of doc.items.filter((i) => i.kind === kind)) {
       const target = doc.targets.find((t) => t.id === item.targetId);
-      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}${item.legacyApproved ? ' (approved before verification)' : ''}`, `  - Verification: ${item.verification?.done?.status ?? 'not verified'}${item.signedOff ? `; signed off by ${clean(item.signedOff.by)}` : ''}`, `  - Owner: ${item.owner ?? 'Not set'}`, `  - Waiting for: ${clean(item.waitingFor ?? '') || 'Nothing'}`, `  - Notes: ${clean(item.notes)}`, ...(item.finding ? [`  - Finding: ${item.finding.state} (${clean(item.finding.detail)})`] : []), `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
+      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}${item.legacyApproved ? ' (approved before verification)' : ''}`, `  - Verification: ${item.verification?.done?.status ?? 'not verified'}${item.signedOff ? `; signed off by ${clean(item.signedOff.by)}` : ''}`, `  - Owner: ${item.owner ?? 'Not set'}`, `  - Waiting for: ${clean(item.waitingFor ?? '') || 'Nothing'}`, `  - Notes: ${clean(item.notes)}`, ...(item.finding ? [`  - Finding: ${item.finding.state} (${clean(item.finding.detail)})${item.finding.evidence.length ? `; evidence: ${item.finding.evidence.map(clean).join(', ')}` : ''}`] : []), `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
     }
   }
   return lines.join('\n');

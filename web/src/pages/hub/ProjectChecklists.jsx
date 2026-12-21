@@ -16,7 +16,7 @@ const statuses = ['pending', 'in_progress', 'approved', 'blocked', 'not_applicab
 const findingBadge = { found: ['Found', 'badge-ok'], missing: ['Missing', 'badge-danger'], not_applicable: ['Not applicable', 'badge-info'] };
 
 export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab }) {
-  const [fixGoal, setFixGoal] = useState(null);
+  const [fixItem, setFixItem] = useState(null);
   const [doc, setDoc] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -122,7 +122,8 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
       <legend>{kindLabel(item.kind)} · {item.category} · {item.resource}</legend>
       {item.finding && <p className="checklist-finding">
         <span className={`badge ${findingBadge[item.finding.state]?.[1] ?? ''}`}>{findingBadge[item.finding.state]?.[0] ?? item.finding.state}</span> {item.finding.detail}
-        {canEdit && item.fix && <button type="button" className="btn btn-primary" onClick={() => item.fix.action === 'session' ? setFixGoal(item.fix.goal) : onOpenTab?.(item.fix.tab)}>Fix</button>}
+        {item.finding.evidence?.length > 0 && <span className="text-muted small"> Evidence: {item.finding.evidence.join(', ')}</span>}
+        {canEdit && item.fix && <button type="button" className="btn btn-primary" onClick={() => item.fix.action === 'session' ? setFixItem(item) : onOpenTab?.(item.fix.tab)}>Fix</button>}
       </p>}
       <div className="checklist-grid">
         <label>Checklist type<select value={item.kind} onChange={(e) => itemChange(item.id, 'kind', e.target.value)}>{kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -149,6 +150,6 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
       {item.reviewedAt && <p className="text-muted">Last reviewed {new Date(item.reviewedAt).toLocaleString()} by {item.reviewedBy}</p>}
       {canEdit && <button className="btn" onClick={() => change({ ...doc, items: doc.items.filter((i) => i.id !== item.id) })}>Remove requirement</button>}
     </fieldset>)}
-    {fixGoal !== null && <NewSessionDialog project={{ id: projectId, name: '' }} repos={repos} workspaces={[]} initialGoal={fixGoal} goalAsDraft onClose={() => setFixGoal(null)} />}
+    {fixItem && <NewSessionDialog project={{ id: projectId, name: '' }} repos={repos} workspaces={[]} initialGoal={fixItem.fix.goal} initialRepoIds={repos.filter((r) => r.name === fixItem.resource).map((r) => r.id)} goalAsDraft onClose={() => setFixItem(null)} />}
   </section>;
 }
