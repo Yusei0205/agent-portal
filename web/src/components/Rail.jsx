@@ -12,7 +12,6 @@ import { Icon } from './Icon.jsx';
 import { navigate, href } from '../lib/router.js';
 import { useActiveTemplate } from '../lib/theme.js';
 import { UiLevelSwitch, useUiLevel } from './UiLevel.jsx';
-import { useProjectSetup } from '../lib/useProjectSetup.js';
 
 // ── Local storage keys ────────────────────────────────────────────────────────
 
@@ -556,6 +555,7 @@ export function RailSeparator({ railWidth, onWidthChange, onToggleCollapse, coll
  *   onToggleCollapse: () => void,
  *   railWidth:        number,
  *   onRailWidthChange:(w: number, persist: boolean) => void,
+ *   setupProgress?:   object,  // setupProgress() for navProjectId, loaded in App
  * }} props
  */
 export function Rail({
@@ -569,6 +569,7 @@ export function Rail({
   onToggleCollapse,
   railWidth,
   onRailWidthChange,
+  setupProgress,
 }) {
   // Last-selected project persisted in localStorage
   const [lastProjectId, setLastProjectId] = useState(() => {
@@ -577,8 +578,6 @@ export function Rail({
 
   // navProjectId: prefer current route's projectId, fall back to last
   const navProjectId = route.projectId || lastProjectId;
-  // one load for the whole menu; refreshed on every route change
-  const { progress: setupProgress } = useProjectSetup(navProjectId, route.tab);
 
   // On mobile the drawer always renders as expanded regardless of desktop preference.
   const isMobile        = useIsMobile();

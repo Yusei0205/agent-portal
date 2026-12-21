@@ -93,19 +93,22 @@ const requiredDone = {
   '/reviews': { reviews: [{ id: 'v', status: 'done' }] },
 };
 
-async function renderShell(fixtures: Record<string, Record<string, object>>, hash: string, hold?: Promise<void>) {
+async function renderShell(fixtures: Record<string, Record<string, object>>, hash: string, hold?: (pid: string) => Promise<void> | undefined) {
   const bundle = await build({
     stdin: { contents: `
       import { createRoot } from 'react-dom/client';
       import { Rail } from './web/src/components/Rail.jsx';
       import { SetupBanner } from './web/src/components/SetupBanner.jsx';
       import { useRoute } from './web/src/lib/router.js';
+      import { useProjectSetup } from './web/src/lib/useProjectSetup.js';
+      // as App does it: one load for the menu and the banner
       function Shell() {
         const route = useRoute();
+        const { progress } = useProjectSetup(route.projectId, route.tab);
         const banner = route.projectId && (route.tab === 'sessions' || route.tab === 'workspaces');
         return <>
-          <Rail route={route} user={{ name: 'T' }} projects={[{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }]} collapsed={false} />
-          <main key={(route.projectId || '') + ':' + route.tab}>{banner && <SetupBanner projectId={route.projectId} refreshKey={route.tab} />}</main>
+          <Rail route={route} user={{ name: 'T' }} projects={[{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }]} collapsed={false} setupProgress={progress} />
+          <main key={(route.projectId || '') + ':' + route.tab}>{banner && <SetupBanner projectId={route.projectId} progress={progress} />}</main>
         </>;
       }
       createRoot(document.getElementById('root')).render(<Shell />);
@@ -120,8 +123,8 @@ async function renderShell(fixtures: Record<string, Record<string, object>>, has
     const path = new URL(route.request().url()).pathname;
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<div id="root"></div><script src="/app.js"></script>' });
     if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
-    if (hold) await hold;
     const pid = path.match(/^\/api\/projects\/([^/]+)/)?.[1] ?? 'p1';
+    await hold?.(pid);
     const f = fixtures[pid] ?? {};
     const json = f[path.replace(/^\/api\/projects\/[^/]+/, '')] ?? f[path];
     return json ? route.fulfill({ json }) : route.fulfill({ status: 404, json: { error: 'none' } });
@@ -132,14 +135,20 @@ async function renderShell(fixtures: Record<string, Record<string, object>>, has
 
 test('menu shows Setup with a count while required steps are open, and refreshes on navigation and project switch', async () => {
   const fixtures: Record<string, Record<string, object>> = { p1: { ...fourDone }, p2: { ...requiredDone, '/members': { members: [{}] } } };
-  const { browser, page } = await renderShell(fixtures, '#/p/p1/sessions');
+  let releaseP2 = () => {};
+  const p2Held = new Promise<void>((r) => { releaseP2 = r; });
+  const { browser, page } = await renderShell(fixtures, '#/p/p1/sessions', (pid) => (pid === 'p2' ? p2Held : undefined));
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
     const link = nav.getByRole('link', { name: 'Setup 4/7', exact: true });
     await link.waitFor();
     assert.equal(await link.getAttribute('href'), '#/p/p1/setup/overview');
-    // another project: its own count, never the old one
+    // another project: plain Setup while its steps load (never p1's count), then its own count
     await page.evaluate(() => { location.hash = '#/p/p2/sessions'; });
+    await nav.locator('a[href="#/p/p2/setup/overview"]').waitFor();
+    assert.equal(await nav.locator('a[href="#/p/p2/setup/overview"]').getAttribute('aria-label'), 'Setup');
+    assert.equal(await nav.getByRole('link', { name: /^Setup \d/ }).count(), 0);
+    releaseP2();
     await nav.getByRole('link', { name: 'Setup 5/7', exact: true }).waitFor();
     // a step is completed elsewhere; navigating refreshes the count
     fixtures.p1 = { ...requiredDone };
@@ -148,13 +157,13 @@ test('menu shows Setup with a count while required steps are open, and refreshes
     fixtures.p1 = { ...fourDone };
     await page.evaluate(() => { location.hash = '#/p/p1/automations'; });
     await nav.getByRole('link', { name: 'Setup 4/7', exact: true }).waitFor();
-  } finally { await browser.close(); }
+  } finally { releaseP2(); await browser.close(); }
 });
 
 test('menu shows plain Setup while the steps load', async () => {
   let release = () => {};
   const hold = new Promise<void>((r) => { release = r; });
-  const { browser, page } = await renderShell({ p1: fourDone }, '#/p/p1/sessions', hold);
+  const { browser, page } = await renderShell({ p1: fourDone }, '#/p/p1/sessions', () => hold);
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('link', { name: 'Setup', exact: true }).waitFor();
@@ -186,5 +195,19 @@ test('no banner when only the optional AWS step is open', async () => {
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Setup', exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
     assert.equal(await page.getByRole('region', { name: 'Project setup' }).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test('one navigation to Sessions loads the setup data once for the menu and the banner', async () => {
+  const { browser, page } = await renderShell({ p1: fourDone }, '#/p/p1/automations');
+  try {
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Setup 4/7', exact: true }).waitFor();
+    await page.waitForLoadState('networkidle');
+    const members: string[] = [];
+    page.on('request', (r) => { if (new URL(r.url()).pathname === '/api/projects/p1/members') members.push(r.url()); });
+    await page.evaluate(() => { location.hash = '#/p/p1/sessions'; });
+    await page.getByRole('region', { name: 'Project setup' }).waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.equal(members.length, 1);
   } finally { await browser.close(); }
 });

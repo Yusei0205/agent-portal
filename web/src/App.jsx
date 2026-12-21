@@ -46,6 +46,7 @@ import Mail from './pages/Mail.jsx';
 import { ReauthPrompt } from './components/ReauthPrompt.jsx';
 import { AdvancedPageBar } from './components/UiLevel.jsx';
 import { SetupBanner } from './components/SetupBanner.jsx';
+import { useProjectSetup } from './lib/useProjectSetup.js';
 // ── Shortcut definitions (registered once at module load) ─────────────────────
 
 registerShortcuts([
@@ -477,6 +478,8 @@ function Shell({ user, onSignOut }) {
   const navProjectId = route.projectId || (() => {
     try { return localStorage.getItem('rail-last-project') || ''; } catch { return ''; }
   })();
+  // one load of the setup steps for the menu and the banner; refreshed on every route change
+  const { progress: setupProgress } = useProjectSetup(navProjectId, route.tab);
 
   // Decide what to render in the main area
   const isSessionsRoute   = route.projectId && route.tab === 'sessions';
@@ -526,6 +529,7 @@ function Shell({ user, onSignOut }) {
         onToggleCollapse={toggleCollapse}
         railWidth={railWidth}
         onRailWidthChange={handleRailWidthChange}
+        setupProgress={setupProgress}
       />
 
       {/* Mobile drawer backdrop */}
@@ -585,7 +589,7 @@ function Shell({ user, onSignOut }) {
         >
           {/* Simple mode: an advanced page opened from a link still works, with a bar offering to switch */}
           <AdvancedPageBar tab={route.tab} />
-          {(isSessionsRoute || isWorkspacesRoute) && <SetupBanner projectId={route.projectId} refreshKey={route.tab} />}
+          {(isSessionsRoute || isWorkspacesRoute) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
           {isSessionsRoute ? (
             <SessionsShell
               projectId={route.projectId}

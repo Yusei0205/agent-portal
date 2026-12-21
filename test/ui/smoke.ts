@@ -2185,6 +2185,18 @@ async function main() {
       if (await p.locator('.page-head a', { hasText: 'Project setup' }).count() !== 0) throw new Error('Workspaces header still has a Project setup link');
     }, page);
 
+    await test('Going to Sessions loads the setup steps once for the menu and the banner', async (p) => {
+      await goto(p, `/p/${projectId}/workspaces`, 1000);
+      let members = 0;
+      const count = (r: { url(): string }) => { if (new URL(r.url()).pathname === `/api/projects/${projectId}/members`) members++; };
+      p.on('request', count);
+      try {
+        await p.evaluate((h) => { location.hash = h; }, `#/p/${projectId}/sessions`);
+        await pause(p, 1000);
+      } finally { p.off('request', count); }
+      if (members !== 1) throw new Error(`Expected 1 members request on one navigation to Sessions, got ${members}`);
+    }, page);
+
     await test('Workspace form saves session defaults — PUT body includes defaultEngine/Agent/Model', async (p) => {
       // Create a workspace via API so we have one to edit
       const wsData = await apiPost(`/api/projects/${projectId}/workspaces`, {

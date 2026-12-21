@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { useProjectSetup } from '../lib/useProjectSetup.js';
 
 const key = (projectId) => `setup-banner-dismissed:${projectId}`;
 const dismissed = (projectId) => { try { return sessionStorage.getItem(key(projectId)) === '1'; } catch { return false; } };
 
 /** Reminds about open required setup steps on Sessions and Workspaces. Never blocks. */
-export function SetupBanner({ projectId, refreshKey }) {
-  const { progress } = useProjectSetup(projectId, refreshKey);
+/** progress: setupProgress() for this project, loaded once in App and shared with the menu. */
+export function SetupBanner({ projectId, progress }) {
   const [hiddenFor, setHiddenFor] = useState(null);
   if (!projectId || progress.loading || progress.requiredOpen === 0 || !progress.next) return null;
   if (hiddenFor === projectId || dismissed(projectId)) return null;
