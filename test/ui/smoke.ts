@@ -1913,6 +1913,9 @@ async function main() {
         await checklist.getByText('Checklist saved.', { exact: true }).waitFor({ timeout: T.long });
 
         await p.reload({ waitUntil: 'domcontentloaded' });
+        // Approved rows are done, so they are listed under All and open with Details.
+        await checklist.getByRole('button', { name: /^All \d+$/ }).click({ timeout: T.long });
+        await row.getByRole('button', { name: 'Details', exact: true }).click({ timeout: T.long });
         assert.equal(await row.getByLabel('Review status').inputValue({ timeout: T.long }), 'approved');
         assert.equal(await row.getByLabel('Review notes').inputValue(), notes);
         await row.getByText('Last reviewed', { exact: false }).waitFor({ timeout: T.long });

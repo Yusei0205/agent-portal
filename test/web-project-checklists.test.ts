@@ -29,6 +29,7 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
       } else await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/checklist-fixture.css"></head><body><div id="root"></div><script src="/checklist-fixture.js"></script></body></html>' });
     });
     await page.goto(`${baseUrl}/checklist-fixture`);
+    await page.locator('summary', { hasText: 'Settings' }).click();
     await page.getByRole('button', { name: 'Add provider / service' }).click();
     assert.deepEqual(errors, []);
     await page.getByLabel('Provider', { exact: true }).selectOption('azure');
@@ -76,6 +77,8 @@ test('project checklist editor saves, regenerates, exports and fits mobile', asy
     const overflow = await page.evaluate(() => ({ width: innerWidth, scroll: document.documentElement.scrollWidth, elements: [...document.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > innerWidth + 2).map((el) => ({ tag: el.tagName, class: el.className, width: el.getBoundingClientRect().width })).slice(0, 12) }));
     assert.ok(overflow.scroll <= overflow.width + 2, `mobile must not overflow: ${JSON.stringify(overflow)}`);
     await page.goto(`${baseUrl}/checklist-fixture?viewer`);
+    await page.getByRole('button', { name: 'All 1', exact: true }).click();
+    await page.getByRole('button', { name: 'Details', exact: true }).click();
     await page.getByLabel('Review notes').waitFor();
     assert.equal(await page.getByLabel('Review notes').isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'Regenerate', exact: true }).count(), 0);
@@ -124,7 +127,9 @@ test('checklist rows show findings and a Fix button', async () => {
     });
     await page.goto(`${baseUrl}/checklist-fixture`);
     const rowOf = (n: string) => page.getByRole('group', { name: new RegExp(n) });
+    await page.getByRole('button', { name: 'All 4', exact: true }).click();
     await rowOf('missing-row').getByText('Missing', { exact: true }).waitFor();
+    await rowOf('missing-row').getByRole('button', { name: 'Details', exact: true }).click();
     await rowOf('missing-row').getByText('cdk deploy --all').waitFor();
     await rowOf('missing-row').getByText('Evidence: svc/deploy.yml:7').waitFor();
     await rowOf('found-row').getByText('Found', { exact: true }).waitFor();
@@ -142,6 +147,78 @@ test('checklist rows show findings and a Fix button', async () => {
     await page.goto(`${baseUrl}/checklist-fixture?viewer`);
     await rowOf('missing-row').getByText('Missing', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Fix', exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await cleanup();
+  }
+});
+
+test('checklist page shows what is open at a glance', async () => {
+  const { baseUrl } = await createTestServer();
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
+    const cookie = (await fetchJson(baseUrl, '/api/auth/setup', { body: { email: 'check-glance@example.com', name: 'Admin', password: 'password1234', provider: 'demo' } })).cookie!;
+    const id = ((await fetchJson(baseUrl, '/api/projects', { cookie, body: { name: 'Checklist Glance' } })).body as any).project.id;
+    const row = (n: string, kind: string, extra: object) => ({ id: n, kind, targetId: '', category: 'Cat', resource: n, requirement: `Requirement of ${n}`, evidence: [], status: 'pending', notes: '', ...extra });
+    let items: object[] = [
+      row('res-a', 'build', {}),
+      row('res-b', 'build', { finding: { state: 'found', detail: 'ok', evidence: [], fixGoal: 'x' } }),
+      row('res-c', 'build', { status: 'approved' }),
+      row('res-d', 'deployment', { status: 'blocked', owner: 'client' }),
+      row('res-e', 'golive', { status: 'in_progress' }),
+      row('res-f', 'recovery', { status: 'approved' }),
+    ];
+    const bundled = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProjectChecklists} from './web/src/pages/hub/ProjectChecklists.jsx'; import './web/src/styles/tokens.css'; import './web/src/styles/base.css'; import './web/src/styles/components.css'; createRoot(document.getElementById('root')).render(<ProjectChecklists projectId=${JSON.stringify(id)} canEdit={!location.search.includes('viewer')} />);`, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'checklist-fixture.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const pair = cookie.split(';')[0]; const eq = pair.indexOf('=');
+    await context.addCookies([{ name: pair.slice(0, eq), value: pair.slice(eq + 1), url: baseUrl }]);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route(`**/api/projects/${id}/checklists`, async (route) => {
+      if (route.request().method() !== 'GET') return route.continue();
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ checklist: { revision: 1, targets: [], items, analysis: [] }, generation: null }) });
+    });
+    await page.route('**/checklist-fixture*', async (route) => {
+      const url = route.request().url();
+      if (url.endsWith('.js') || url.endsWith('.css')) {
+        const file = bundled.outputFiles.find((f) => f.path.endsWith(url.endsWith('.js') ? '.js' : '.css'))!;
+        await route.fulfill({ contentType: url.endsWith('.js') ? 'text/javascript' : 'text/css', body: file.text });
+      } else await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><link rel="stylesheet" href="/checklist-fixture.css"></head><body><div id="root"></div><script src="/checklist-fixture.js"></script></body></html>' });
+    });
+    await page.goto(`${baseUrl}/checklist-fixture`);
+    const rowOf = (n: string) => page.getByRole('group', { name: new RegExp(n) });
+    const chip = (name: string) => page.getByRole('button', { name, exact: true });
+    await page.getByText('3 of 6 done · 1 blocked · 1 waiting').waitFor();
+    for (const name of ['Open 3', 'Blocked 1', 'Waiting 1', 'Done 3', 'All 6']) assert.equal(await chip(name).count(), 1, name);
+    assert.equal(await chip('Open 3').getAttribute('aria-pressed'), 'true');
+    assert.equal(await chip('All 6').getAttribute('aria-pressed'), 'false');
+    for (const n of ['res-a', 'res-d', 'res-e']) assert.equal(await rowOf(n).count(), 1, `${n} is open`);
+    for (const n of ['res-b', 'res-c', 'res-f']) assert.equal(await rowOf(n).count(), 0, `${n} is done`);
+    await page.getByText('Recovery · done', { exact: true }).waitFor();
+    await rowOf('res-d').getByText('Blocked', { exact: true }).waitFor();
+    await chip('Done 3').click();
+    await rowOf('res-b').getByText('Done (auto)', { exact: true }).waitFor();
+    await rowOf('res-c').getByText('Done', { exact: true }).waitFor();
+    assert.equal(await rowOf('res-a').count(), 0);
+    await chip('Open 3').click();
+    const a = rowOf('res-a');
+    assert.equal(await a.getByLabel('Review status').count(), 0, 'collapsed');
+    await a.getByRole('button', { name: 'Details' }).click();
+    assert.equal(await a.getByRole('button', { name: 'Details' }).getAttribute('aria-expanded'), 'true');
+    await a.getByLabel('Review status').selectOption('approved');
+    assert.equal(await rowOf('res-a').count(), 1, 'an expanded row stays listed');
+    await chip('Open 2').waitFor();
+    await a.getByRole('button', { name: 'Details' }).click();
+    assert.equal(await rowOf('res-a').count(), 0, 'collapsed, it leaves the Open list');
+    await page.goto(`${baseUrl}/checklist-fixture?viewer`);
+    await rowOf('res-a').getByRole('button', { name: 'Details' }).click();
+    assert.equal(await rowOf('res-a').getByLabel('Review status').isDisabled(), true);
+    items = items.map((i) => ({ ...i, status: 'approved' }));
+    await page.goto(`${baseUrl}/checklist-fixture`);
+    await page.getByText('Nothing open.', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
