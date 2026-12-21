@@ -16,6 +16,8 @@ const statuses = ['pending', 'in_progress', 'approved', 'blocked', 'not_applicab
 
 const stateBadge = { open: ['Open', 'badge-neutral'], blocked: ['Blocked', 'badge-danger'], done: ['Done', 'badge-ok'], auto: ['Done (auto)', 'badge-ok'] };
 const chips = [['open', 'Open'], ['blocked', 'Blocked'], ['waiting', 'Waiting'], ['done', 'Done'], ['all', 'All']];
+const owners = [['team', 'Team'], ['client', 'Client'], ['vendor', 'Vendor']];
+const ownerLabel = (o) => owners.find(([v]) => v === o)?.[1] ?? o;
 const findingBadge = { found: ['Found', 'badge-ok'], missing: ['Missing', 'badge-danger'], not_applicable: ['Not applicable', 'badge-info'] };
 
 export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab }) {
@@ -34,6 +36,8 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
   const [verified, setVerified] = useState(0);
   const [expanded, setExpanded] = useState(() => new Set());
   const [filter, setFilter] = useState('open');
+  const [selected, setSelected] = useState(() => new Set());
+  const select = (id, on) => setSelected((sel) => { const next = new Set(sel); if (on) next.add(id); else next.delete(id); return next; });
   const toggle = (id) => setExpanded((open) => { const next = new Set(open); if (!next.delete(id)) next.add(id); return next; });
   const endpoint = `/api/projects/${projectId}/checklists`;
   useEffect(() => {
@@ -48,6 +52,7 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   const change = (next) => { setDoc(next); setDirty(true); setMessage(''); };
+  const bulk = (patch) => change({ ...doc, items: doc.items.map((i) => selected.has(i.id) ? { ...i, ...patch } : i) });
   const itemChange = (id, field, value) => change({ ...doc, items: doc.items.map((i) => i.id === id ? { ...i, [field]: value } : i) });
   async function save() {
     const signOff = doc.items.filter((i) => i.pendingSignOff).map((i) => ({ itemId: i.id, statement: i.pendingSignOff }));
@@ -86,6 +91,7 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
   const counts = { ...summarize(visible), all: visible.length };
   // An expanded row stays listed until collapsed, so editing its status never makes it vanish.
   const shown = visible.filter((i) => matchesFilter(i, filter) || expanded.has(i.id));
+  const selectedCount = doc.items.filter((i) => selected.has(i.id)).length;
   const groupKinds = [...kinds.map(([v]) => v), ...new Set(visible.map((i) => i.kind).filter((k) => !kinds.some(([v]) => v === k)))];
   return <section className="project-checklists" aria-label="Deployment and security checklists">
     <div className="checklist-toolbar">
@@ -130,6 +136,12 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
       <label>Provider filter<select value={provider} onChange={(e) => setProvider(e.target.value)}><option value="all">All providers & shared</option><option value="">Shared requirements</option>{doc.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.provider})</option>)}</select></label>
       {canEdit && <button className="btn" disabled={busy || doc.items.length >= 600} onClick={() => { const id = newId(); setExpanded((open) => new Set(open).add(id)); change({ ...doc, items: [...doc.items, { id, kind: kind === 'all' ? 'deployment' : kind, targetId: provider === 'all' ? '' : provider, category: 'Custom', resource: 'New resource', requirement: 'Describe the required configuration or review.', evidence: [], status: 'pending', notes: '' }] }); }}>Add requirement</button>}
     </div>
+    {canEdit && selectedCount > 0 && <div className="checklist-bulk" role="region" aria-label="Bulk actions">
+      <span>{selectedCount} selected</span>
+      <label>Set owner<select value="" disabled={busy} onChange={(e) => bulk({ owner: e.target.value === 'none' ? undefined : e.target.value })}><option value="" disabled hidden>Choose…</option><option value="none">Not set</option>{owners.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <button type="button" className="btn" disabled={busy} onClick={() => { bulk({ status: 'not_applicable' }); setSelected(new Set()); }}>Mark not applicable</button>
+      <button type="button" className="btn" onClick={() => setSelected(new Set())}>Clear selection</button>
+    </div>}
     {visible.length === 0 && <p>No matching requirements. Generate checklists or add a requirement.</p>}
     {visible.length > 0 && shown.length === 0 && <p>{filter === 'open' ? 'Nothing open.' : 'No matching requirements.'}</p>}
     {groupKinds.map((k) => {
@@ -144,10 +156,11 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
           const isOpen = expanded.has(item.id);
           return <div role="group" aria-label={`${kindLabel(item.kind)} · ${item.category} · ${item.resource}`} className="checklist-item" key={item.id}>
             <div className="checklist-row">
+              {canEdit && <input type="checkbox" aria-label={`Select ${item.resource}`} checked={selected.has(item.id)} onChange={(e) => select(item.id, e.target.checked)} />}
               <span className={`badge ${stateClass}`}>{stateText}</span>
               <span className="checklist-requirement" title={item.requirement}>{item.requirement}</span>
               <span className="checklist-resource">{item.resource}</span>
-              <span className="text-muted">{item.owner || '—'}</span>
+              <span className="text-muted">{item.owner ? ownerLabel(item.owner) : '—'}</span>
               {item.finding && <span className={`badge ${findingBadge[item.finding.state]?.[1] ?? ''}`}>{findingBadge[item.finding.state]?.[0] ?? item.finding.state}</span>}
               {canEdit && item.fix && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => item.fix.action === 'session' ? setFixItem(item) : onOpenTab?.(item.fix.tab)}>Fix</button>}
               <button type="button" className="btn" aria-expanded={isOpen} onClick={() => toggle(item.id)}>Details</button>
@@ -158,7 +171,7 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
             {isOpen && <fieldset className="checklist-form" disabled={!canEdit || busy}>
               <div className="checklist-grid">
                 <label>Checklist type<select value={item.kind} onChange={(e) => itemChange(item.id, 'kind', e.target.value)}>{kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-                <label>Owner<select value={item.owner || ''} onChange={(e) => itemChange(item.id, 'owner', e.target.value || undefined)}><option value="">Not set</option><option value="team">Team</option><option value="client">Client</option><option value="vendor">Vendor</option></select></label>
+                <label>Owner<select value={item.owner || ''} onChange={(e) => itemChange(item.id, 'owner', e.target.value || undefined)}><option value="">Not set</option>{owners.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                 <label>Waiting for<input type="text" maxLength={500} value={item.waitingFor || ''} onChange={(e) => itemChange(item.id, 'waitingFor', e.target.value)} /></label>
                 <label>Provider / service<select value={item.targetId} onChange={(e) => itemChange(item.id, 'targetId', e.target.value)}><option value="">Shared</option>{doc.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.provider})</option>)}</select></label>
                 <label>Category<input type="text" maxLength={120} value={item.category} onChange={(e) => itemChange(item.id, 'category', e.target.value)} /></label>

@@ -17,3 +17,6 @@
 .checklist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
 .checklist-requirement { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checklist-resource { min-width: 0; max-width: 100%; }
+.project-checklists .checklist-row input[type=checkbox] { width: auto; }
+.checklist-bulk { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; position: sticky; top: 0; z-index: 1; background: var(--surface-1); }
+.project-checklists .checklist-bulk label { flex: 0 1 200px; }

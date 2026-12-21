@@ -199,6 +199,8 @@ test('checklist page shows what is open at a glance', async () => {
     for (const n of ['res-b', 'res-c', 'res-f']) assert.equal(await rowOf(n).count(), 0, `${n} is done`);
     await page.getByText('Recovery · done', { exact: true }).waitFor();
     await rowOf('res-d').getByText('Blocked', { exact: true }).waitFor();
+    await rowOf('res-d').getByText('Client', { exact: true }).waitFor();
+    assert.equal(await rowOf('res-d').getByText('client', { exact: true }).count(), 0, 'owner shows its label');
     await chip('Done 3').click();
     await rowOf('res-b').getByText('Done (auto)', { exact: true }).waitFor();
     await rowOf('res-c').getByText('Done', { exact: true }).waitFor();
@@ -219,6 +221,86 @@ test('checklist page shows what is open at a glance', async () => {
     items = items.map((i) => ({ ...i, status: 'approved' }));
     await page.goto(`${baseUrl}/checklist-fixture`);
     await page.getByText('Nothing open.', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await cleanup();
+  }
+});
+
+test('bulk actions set owner and mark not applicable', async () => {
+  const { baseUrl } = await createTestServer();
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
+    const cookie = (await fetchJson(baseUrl, '/api/auth/setup', { body: { email: 'check-bulk@example.com', name: 'Admin', password: 'password1234', provider: 'demo' } })).cookie!;
+    const id = ((await fetchJson(baseUrl, '/api/projects', { cookie, body: { name: 'Checklist Bulk' } })).body as any).project.id;
+    const row = (n: string, kind: string, extra: object) => ({ id: n, kind, targetId: '', category: 'Cat', resource: n, requirement: `Requirement of ${n}`, evidence: [], status: 'pending', notes: '', ...extra });
+    const items: object[] = [
+      row('res-a', 'build', {}),
+      row('res-b', 'build', { finding: { state: 'found', detail: 'ok', evidence: [], fixGoal: 'x' } }),
+      row('res-c', 'build', { status: 'approved' }),
+      row('res-d', 'deployment', { status: 'blocked', owner: 'client' }),
+      row('res-e', 'golive', { status: 'in_progress' }),
+      row('res-f', 'recovery', { status: 'approved' }),
+    ];
+    const bundled = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProjectChecklists} from './web/src/pages/hub/ProjectChecklists.jsx'; import './web/src/styles/tokens.css'; import './web/src/styles/base.css'; import './web/src/styles/components.css'; createRoot(document.getElementById('root')).render(<ProjectChecklists projectId=${JSON.stringify(id)} canEdit={!location.search.includes('viewer')} />);`, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'checklist-fixture.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const pair = cookie.split(';')[0]; const eq = pair.indexOf('=');
+    await context.addCookies([{ name: pair.slice(0, eq), value: pair.slice(eq + 1), url: baseUrl }]);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    let put: any;
+    await page.route(`**/api/projects/${id}/checklists`, async (route) => {
+      if (route.request().method() === 'PUT') {
+        put = route.request().postDataJSON();
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ checklist: { revision: 2, targets: put.targets, items: put.items, analysis: [] } }) });
+      }
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ checklist: { revision: 1, targets: [], items, analysis: [] }, generation: null }) });
+    });
+    await page.route('**/checklist-fixture*', async (route) => {
+      const url = route.request().url();
+      if (url.endsWith('.js') || url.endsWith('.css')) {
+        const file = bundled.outputFiles.find((f) => f.path.endsWith(url.endsWith('.js') ? '.js' : '.css'))!;
+        await route.fulfill({ contentType: url.endsWith('.js') ? 'text/javascript' : 'text/css', body: file.text });
+      } else await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><link rel="stylesheet" href="/checklist-fixture.css"></head><body><div id="root"></div><script src="/checklist-fixture.js"></script></body></html>' });
+    });
+    await page.goto(`${baseUrl}/checklist-fixture`);
+    const rowOf = (n: string) => page.getByRole('group', { name: new RegExp(n) });
+    await page.getByText('3 of 6 done · 1 blocked · 1 waiting').waitFor();
+    assert.equal(await page.getByText(/\d+ selected/).count(), 0, 'no bar before a selection');
+    await page.getByRole('checkbox', { name: 'Select res-a', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Select res-e', exact: true }).check();
+    await page.getByText('2 selected', { exact: true }).waitFor();
+    await page.getByLabel('Set owner').selectOption('vendor');
+    await page.getByText('2 selected', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Mark not applicable', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: 'Save changes', exact: true }).isDisabled(), false);
+    await page.getByText(/Unsaved changes/).waitFor();
+    for (const n of ['res-a', 'res-e']) assert.equal(await rowOf(n).count(), 0, `${n} left the Open list`);
+    await page.getByText('5 of 6 done · 1 blocked · 1 waiting').waitFor();
+    await page.getByRole('button', { name: 'Open 1', exact: true }).waitFor();
+    assert.equal(await page.getByText(/\d+ selected/).count(), 0, 'selection cleared after Mark not applicable');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByText('Checklist saved.', { exact: true }).waitFor();
+    for (const n of ['res-a', 'res-e']) {
+      const saved = put.items.find((i: any) => i.id === n);
+      assert.equal(saved.status, 'not_applicable', n);
+      assert.equal(saved.owner, 'vendor', n);
+    }
+    assert.equal(put.items.find((i: any) => i.id === 'res-d').status, 'blocked', 'unselected rows untouched');
+    await page.goto(`${baseUrl}/checklist-fixture`);
+    await page.getByRole('checkbox', { name: 'Select res-a', exact: true }).check();
+    await page.getByLabel('Set owner').selectOption('team');
+    await page.getByLabel('Set owner').selectOption('Not set');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await page.getByText('Checklist saved.', { exact: true }).waitFor();
+    assert.equal('owner' in put.items.find((i: any) => i.id === 'res-a'), false, 'Not set stores no owner');
+    await page.goto(`${baseUrl}/checklist-fixture?viewer`);
+    await rowOf('res-a').waitFor();
+    assert.equal(await page.getByRole('checkbox', { name: 'Select res-a', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Mark not applicable', exact: true }).count(), 0);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();
