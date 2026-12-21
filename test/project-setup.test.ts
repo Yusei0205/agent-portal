@@ -17,7 +17,7 @@ const all = (over: any = {}) => ({
   members: { data: { members: [{}, {}] } },
   aws: { data: { accounts: [] } },
   pipelineSettings: ok(),
-  checklists: { data: { checklist: { generatedAt: 1 }, generation: null } },
+  checklists: { data: { checklist: { generatedAt: 1, items: [{ id: 'a', reviewedAt: '2026-12-21T00:00:00Z' }] }, generation: null } },
   reviews: { data: { reviews: [{ status: 'done' }] } },
   ...over,
 });
@@ -45,9 +45,15 @@ describe('setupSteps', () => {
     assert.deepEqual(steps.map((s: any) => s.id), ['github', 'repository', 'team', 'aws', 'alerts', 'checklist', 'review']);
     assert.deepEqual(steps.map((s: any) => s.action), [
       'connect GitHub', 'add a repository', 'invite your team', 'link AWS',
-      'add pipeline alerts', 'generate the readiness checklist', 'run a first PR review',
+      'add pipeline alerts', 'review the readiness checklist', 'run a first PR review',
     ]);
     assert.equal(byId(steps, 'team').href, '#/p/p1/setup/team');
+  });
+
+  it('checklist step needs a reviewed row, not just generation', () => {
+    const state = (c: any) => byId(setupSteps('p1', all({ checklists: { data: { checklist: c, generation: null } } })), 'checklist').state;
+    assert.equal(state({ generatedAt: 'x', items: [{ id: 'a', reviewedAt: null }] }), 'open');
+    assert.equal(state({ generatedAt: 'x', items: [{ id: 'a', reviewedAt: 'y' }] }), 'done');
   });
 
   it('pipeline alerts need workflows, a webhook and no failure', () => {

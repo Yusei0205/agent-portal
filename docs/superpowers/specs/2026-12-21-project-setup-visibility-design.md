@@ -40,7 +40,7 @@ AWS is optional; every other step is required. That split is my call: AWS is opt
 | 3 | Team members | the project has more than one member | Setup → Team & members | `GET /api/projects/:id/members` (as ProjectHub loads it) |
 | 4 | AWS (optional) | at least one AWS account is linked | Workspaces → AWS | `GET /api/projects/:id/aws-accounts` |
 | 5 | Pipeline alerts | at least one deploy workflow is selected, a chat webhook is set, and the last alert did not fail (same rule as the checklist's "Pipeline alerts" row) | Setup → Pipelines | `GET /api/projects/:id/pipelines/settings` |
-| 6 | Readiness checklist | the checklist has been generated (`generatedAt` is set) | Setup → Checklists | `GET /api/projects/:id/checklists` |
+| 6 | Readiness checklist | at least one checklist row has been reviewed by a person (`reviewedAt` set on a row in `items`; automatic generation does not count) | Setup → Checklists | `GET /api/projects/:id/checklists` |
 | 7 | First PR review | a review with status `done` exists | Reviews → Code | `GET /api/projects/:id/reviews?type=pr…` |
 
 If a step's data fails to load, it shows "Check" and counts as not done. The page never shows a step as done when it could not check it.

@@ -64,7 +64,7 @@ test('dashboard shows one line when every required step is done', async () => {
     '/reviews': { reviews: [{ id: 'v', status: 'done' }] },
     '/members': { members: [{}, {}] },
     '/pipelines/settings': { settings: { deploy_workflows: ['ci'], alert_branches: [] }, chat: { hint: { host: 'h', last4: '1' }, status: { lastFailureAt: null, lastError: null } } },
-    '/checklists': { checklist: { generatedAt: 1 }, generation: null },
+    '/checklists': { checklist: { generatedAt: 1, items: [{ id: 'a', reviewedAt: '2026-12-21T00:00:00Z' }] }, generation: null },
   });
   try {
     const box = page.getByRole('region', { name: 'Project setup' });
@@ -89,7 +89,7 @@ const requiredDone = {
   ...fourDone,
   '/aws-accounts': { accounts: [] },
   '/pipelines/settings': { settings: { deploy_workflows: ['ci'], alert_branches: [] }, chat: { hint: { host: 'h', last4: '1' }, status: { lastFailureAt: null, lastError: null } } },
-  '/checklists': { checklist: { generatedAt: 1 }, generation: null },
+  '/checklists': { checklist: { generatedAt: 1, items: [{ id: 'a', reviewedAt: '2026-12-21T00:00:00Z' }] }, generation: null },
   '/reviews': { reviews: [{ id: 'v', status: 'done' }] },
 };
 

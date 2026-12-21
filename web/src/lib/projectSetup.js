@@ -21,7 +21,7 @@ export function setupSteps(projectId, sections) {
     : chat.status?.lastError === null ? null
     : chat.status?.lastError ? 'Last alert failed' : 'Alert status unknown';
   const github = Boolean(s.git?.data?.connections?.some((c) => c.provider === 'github'));
-  const generated = Boolean(s.checklists?.data?.checklist?.generatedAt);
+  const reviewedChecklist = Boolean(s.checklists?.data?.checklist?.items?.some((i) => i.reviewedAt));
 
   const step = (id, label, optional, key, done, doneText, openText, action, link) => {
     const sec = s[key];
@@ -40,8 +40,8 @@ export function setupSteps(projectId, sections) {
       'Link AWS if needed', 'link AWS', href(projectId, 'workspaces', 'aws')),
     step('alerts', 'Pipeline alerts', false, 'pipelineSettings', !alertGap, 'Set', alertGap ?? '',
       'add pipeline alerts', href(projectId, 'setup', 'pipelines')),
-    step('checklist', 'Readiness checklist', false, 'checklists', generated, 'Generated',
-      'Generate checklist', 'generate the readiness checklist', href(projectId, 'setup', 'checklists')),
+    step('checklist', 'Readiness checklist', false, 'checklists', reviewedChecklist, 'Reviewed',
+      'Review checklist', 'review the readiness checklist', href(projectId, 'setup', 'checklists')),
     step('review', 'First PR review', false, 'reviews', reviewed, 'First review complete',
       reviews.length ? 'Review started' : 'Start first review', 'run a first PR review', href(projectId, 'reviews', 'code')),
   ];
