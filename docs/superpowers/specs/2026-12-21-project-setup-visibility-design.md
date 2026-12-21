@@ -35,7 +35,7 @@ AWS is optional; every other step is required. That split is my call: AWS is opt
 
 | # | Step | Done when | "Do it" goes to | Data |
 |---|---|---|---|---|
-| 1 | GitHub | a `github` git connection exists | `#/connect/git` | `GET /api/git-connections` |
+| 1 | Git access | the caller has a `github` git connection, or the project has a ready repository whose provider is not `github` or that has a `connection_id` (git connections are per user, so another member's connection counts through the repository) | `#/connect/git` | `GET /api/git-connections`, `GET /api/projects/:id/repos` |
 | 2 | Repository | at least one repository is `ready` | Workspaces → Repositories | `GET /api/projects/:id/repos` |
 | 3 | Team members | the project has more than one member | Setup → Team & members | `GET /api/projects/:id/members` (as ProjectHub loads it) |
 | 4 | AWS (optional) | at least one AWS account is linked | Workspaces → AWS | `GET /api/projects/:id/aws-accounts` |

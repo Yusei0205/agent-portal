@@ -44,10 +44,28 @@ describe('setupSteps', () => {
     assert.equal(p.requiredOpen, 6);
     assert.deepEqual(steps.map((s: any) => s.id), ['github', 'repository', 'team', 'aws', 'alerts', 'checklist', 'review']);
     assert.deepEqual(steps.map((s: any) => s.action), [
-      'connect GitHub', 'add a repository', 'invite your team', 'link AWS',
+      'connect your git host', 'add a repository', 'invite your team', 'link AWS',
       'add pipeline alerts', 'review the readiness checklist', 'run a first PR review',
     ]);
     assert.equal(byId(steps, 'team').href, '#/p/p1/setup/team');
+  });
+
+  it('git access: done by own GitHub connection, a ready repo with a connection, or a ready non-GitHub repo', () => {
+    const git = (connections: any[], repos: any[]) => byId(setupSteps('p1', all({
+      git: { data: { connections } }, repos: { data: { repos } } })), 'github');
+    const own = git([{ provider: 'github' }], []);
+    assert.equal(own.label, 'Git access');
+    assert.equal(own.state, 'done');
+    assert.equal(own.status, 'Connected');
+    // a member without a connection of their own, on a repo another member connected
+    assert.equal(git([], [{ status: 'ready', provider: 'github', connection_id: 'c1' }]).state, 'done');
+    assert.equal(git([], [{ status: 'ready', provider: 'git', connection_id: null }]).state, 'done');
+    const none = git([], [{ status: 'cloning', provider: 'git', connection_id: 'c1' }]);
+    assert.equal(none.state, 'open');
+    assert.equal(none.status, 'Connect your git host');
+    assert.equal(none.action, 'connect your git host');
+    assert.equal(none.href, '#/connect/git');
+    assert.equal(git([], [{ status: 'ready', provider: 'github', connection_id: null }]).state, 'open');
   });
 
   it('checklist step needs a reviewed row, not just generation', () => {

@@ -441,8 +441,9 @@ function NavSection({
           }
 
           const active = isItemActive(item, route, navProjectId, section);
-          const label = item.tab === 'setup' && setup && setup.requiredOpen > 0 && !setup.loading
-            ? `Setup ${setup.done}/${setup.total}` : item.label;
+          const counted = item.tab === 'setup' && setup && setup.requiredOpen > 0 && !setup.loading;
+          const label = counted ? `Setup ${setup.done}/${setup.total}` : item.label;
+          const name = counted ? `Setup, ${setup.done} of ${setup.total} done` : label;
 
           const tooltipText = disabled ? 'Choose a project first' : label;
           const cls = [
@@ -458,7 +459,7 @@ function NavSection({
                 className={cls}
                 aria-current={active ? 'page' : undefined}
                 aria-disabled={disabled ? 'true' : undefined}
-                aria-label={item.badge && inboxCount > 0 ? `${label} (${inboxCount} unread)` : label}
+                aria-label={item.badge && inboxCount > 0 ? `${label} (${inboxCount} unread)` : name}
                 data-tooltip={tooltipText}
                 onClick={disabled ? (e) => e.preventDefault() : onNavigate}
               >

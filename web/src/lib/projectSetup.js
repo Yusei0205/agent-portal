@@ -20,17 +20,19 @@ export function setupSteps(projectId, sections) {
     : !chat?.hint ? 'No chat webhook set'
     : chat.status?.lastError === null ? null
     : chat.status?.lastError ? 'Last alert failed' : 'Alert status unknown';
-  const github = Boolean(s.git?.data?.connections?.some((c) => c.provider === 'github'));
+  // git connections are per user, so a repo someone else connected (or a non-GitHub host) counts too
+  const gitAccess = Boolean(s.git?.data?.connections?.some((c) => c.provider === 'github'))
+    || ready.some((r) => r.provider !== 'github' || r.connection_id);
   const reviewedChecklist = Boolean(s.checklists?.data?.checklist?.items?.some((i) => i.reviewedAt));
 
   const step = (id, label, optional, key, done, doneText, openText, action, link) => {
     const sec = s[key];
     const state = sec && 'error' in sec ? 'check' : !sec ? 'loading' : done ? 'done' : 'open';
     const status = state === 'check' ? 'Check setup' : state === 'loading' ? 'Loading…' : done ? doneText : openText;
-    return { id, label, optional, state, status, action, href: link };
+    return { id, key, label, optional, state, status, action, href: link };
   };
   return [
-    step('github', 'GitHub connection', false, 'git', github, 'Connected', 'Connect GitHub', 'connect GitHub', '#/connect/git'),
+    step('github', 'Git access', false, 'git', gitAccess, 'Connected', 'Connect your git host', 'connect your git host', '#/connect/git'),
     step('repository', 'Repository & target branch', false, 'repos', ready.length > 0,
       branches.length ? branches.join(', ') : 'Branch not recorded',
       'Add or sync a repository', 'add a repository', href(projectId, 'workspaces', 'repositories')),

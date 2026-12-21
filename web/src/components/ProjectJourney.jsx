@@ -4,6 +4,7 @@ import { href } from '../lib/router.js';
 import { setupSteps, setupProgress } from '../lib/projectSetup.js';
 import { InboxItem } from '../pages/Inbox.jsx';
 import { MergeProof } from './MergeProof.jsx';
+import { SetupSteps } from './SetupSteps.jsx';
 
 const decisionTypes = new Set(['approval', 'question', 'push', 'blocked']);
 const reviewStatus = { pending: 'Queued', running: 'Reviewing', done: 'Reviewed by agent', failed: 'Review failed' };
@@ -193,13 +194,7 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
           <h3 id="db-journey-readiness">Project setup</h3>
           {progress.requiredOpen === 0 && !progress.loading
             ? <p>Setup complete · <a href={href(projectId, 'setup')}>Review setup</a></p>
-            : <ul>{steps.map((step) => (
-              <li key={step.id}>
-                <span>{step.label}{step.optional && ' (optional)'}</span>
-                <span className={step.state === 'done' ? 'muted' : undefined}>{step.status}</span>
-                {(step.state === 'open' || step.state === 'check') && <a href={step.href}>Do it</a>}
-              </li>
-            ))}</ul>}
+            : <SetupSteps steps={steps} />}
         </section>
         <section className={`panel db-journey-decisions${decisions.length ? ' db-journey-priority' : ''}`} aria-labelledby="db-journey-decisions">
           <h3 id="db-journey-decisions">Needs your decision</h3>

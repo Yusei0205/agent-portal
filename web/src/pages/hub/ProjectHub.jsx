@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../lib/api.js';
-import { navigate } from '../../lib/router.js';
+import { navigate, navigateReplace, href } from '../../lib/router.js';
 import { formatRelative } from '../../lib/util.js';
 import { Icon } from '../../components/Icon.jsx';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
@@ -13,6 +13,7 @@ import { ProjectChecklists } from './ProjectChecklists.jsx';
 import { GraphExcludes } from './GraphExcludes.jsx';
 import { AutoFix } from './AutoFix.jsx';
 import { Pipelines } from './Pipelines.jsx';
+import { SetupSteps } from '../../components/SetupSteps.jsx';
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
@@ -803,7 +804,7 @@ function AddMemberModal({ projectId, onClose, onAdded }) {
 
 // ── Overview tab ──────────────────────────────────────────────────────────────
 
-function OverviewTab({ projectId, repos, members, onNavigateTab }) {
+function OverviewTab({ projectId, repos, members, setupSteps, onNavigateTab }) {
   const [settings, setSettings] = useState(null);
 
   useEffect(() => {
@@ -843,7 +844,11 @@ function OverviewTab({ projectId, repos, members, onNavigateTab }) {
 
   return (
     <div className="stack">
-      <h2>Readiness checklist</h2>
+      <section aria-labelledby="setup-overview-steps">
+        <h2 id="setup-overview-steps">Project setup</h2>
+        <SetupSteps steps={setupSteps ?? []} />
+      </section>
+      <h2>Before agents can run</h2>
       <ul className="checklist">
         {checks.map((c) => (
           <li key={c.label} className={`checklist-item ${c.ok ? 'ok' : 'pending'}`}>
@@ -1758,13 +1763,12 @@ export function ProjectRepositories({ projectId }) {
 }
 
 /**
- * @param {{ projectId: string, user: object, initialTab?: string }} props
+ * The active tab follows the address (#/p/<id>/setup/<tab>), so the menu and the setup steps see every tab change.
+ * @param {{ projectId: string, user: object, initialTab?: string, setupSteps?: object[] }} props
  */
-export function ProjectHub({ projectId, user, initialTab }) {
-  const validTabIds = TABS.map((t) => t.id);
-  const [activeTab, setActiveTab] = useState(
-    initialTab && validTabIds.includes(initialTab) ? initialTab : 'overview',
-  );
+export function ProjectHub({ projectId, user, initialTab, setupSteps }) {
+  const activeTab = TABS.some((t) => t.id === initialTab) ? initialTab : 'overview';
+  const setActiveTab = (tab) => navigateReplace(href(projectId, 'setup', tab));
   const [project, setProject] = useState(null);
   const [members, setMembers] = useState([]);
   const [repos, setRepos] = useState([]);
@@ -1842,7 +1846,7 @@ export function ProjectHub({ projectId, user, initialTab }) {
       {/* Tab panels */}
       <div role="tabpanel" id={`tabpanel-${activeTab}`} className="tab-panel">
         {activeTab === 'overview' && (
-          <OverviewTab projectId={projectId} repos={repos} members={members} onNavigateTab={(t) => (t === 'repositories' ? navigate(`/p/${projectId}/workspaces/repositories`) : setActiveTab(t))} />
+          <OverviewTab projectId={projectId} repos={repos} members={members} setupSteps={setupSteps} onNavigateTab={(t) => (t === 'repositories' ? navigate(`/p/${projectId}/workspaces/repositories`) : setActiveTab(t))} />
         )}
         {activeTab === 'team' && (
           <TeamTab

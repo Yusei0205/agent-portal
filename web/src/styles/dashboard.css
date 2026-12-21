@@ -865,14 +865,15 @@
 .db-recent-prs { min-width: 0; padding: 14px; }
 .db-recent-prs ul { list-style: none; padding: 0; margin: 8px 0 0; }
 .db-controls select { min-width: 0; max-width: 100%; }
-.db-journey-grid header, .db-journey-readiness li, .db-journey-pr {
+.db-journey-grid header, .setup-steps li, .db-journey-pr {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px 16px;
 }
-.db-journey-readiness li, .db-journey-pr, .db-journey-proof { border-top: 1px solid var(--line); padding: 8px 0; }
-.db-journey-readiness li > span:nth-child(2) { flex: 1 1 8rem; text-align: right; }
+.setup-steps li, .db-journey-pr, .db-journey-proof { border-top: 1px solid var(--line); padding: 8px 0; }
+.setup-steps { list-style: none; padding: 0; margin: 8px 0 0; }
+.setup-steps li > span:nth-child(2) { flex: 1 1 8rem; text-align: right; }
 .db-journey-pr > div { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .db-journey-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .db-journey-proof img { display: block; width: min(100%, 480px); height: auto; margin: 8px 0; border: 1px solid var(--line); }

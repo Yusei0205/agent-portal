@@ -3,8 +3,10 @@ import { useState } from 'react';
 const key = (projectId) => `setup-banner-dismissed:${projectId}`;
 const dismissed = (projectId) => { try { return sessionStorage.getItem(key(projectId)) === '1'; } catch { return false; } };
 
-/** Reminds about open required setup steps on Sessions and Workspaces. Never blocks. */
-/** progress: setupProgress() for this project, loaded once in App and shared with the menu. */
+/**
+ * Reminds about open required setup steps on Sessions and Workspaces. Never blocks.
+ * progress: setupProgress() for this project, loaded once in App and shared with the menu.
+ */
 export function SetupBanner({ projectId, progress }) {
   const [hiddenFor, setHiddenFor] = useState(null);
   if (!projectId || progress.loading || progress.requiredOpen === 0 || !progress.next) return null;

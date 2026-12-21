@@ -479,7 +479,7 @@ function Shell({ user, onSignOut }) {
     try { return localStorage.getItem('rail-last-project') || ''; } catch { return ''; }
   })();
   // one load of the setup steps for the menu and the banner; refreshed on every route change
-  const { progress: setupProgress } = useProjectSetup(navProjectId, route.tab);
+  const { steps: setupSteps, progress: setupProgress } = useProjectSetup(navProjectId, `${route.tab}/${(route.rest || []).join('/')}`);
 
   // Decide what to render in the main area
   const isSessionsRoute   = route.projectId && route.tab === 'sessions';
@@ -607,7 +607,7 @@ function Shell({ user, onSignOut }) {
           ) : isAgentCoreRoute ? (
             <AgentCore projects={projects} />
           ) : isSetupRoute ? (
-            <ProjectHub projectId={route.projectId} user={user} initialTab={route.rest?.[0]} />
+            <ProjectHub projectId={route.projectId} user={user} initialTab={route.rest?.[0]} setupSteps={setupSteps} />
           ) : isSettingsRoute ? (
             <Settings user={user} />
           ) : isInboxRoute ? (

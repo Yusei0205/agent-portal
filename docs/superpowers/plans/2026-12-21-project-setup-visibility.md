@@ -24,14 +24,14 @@
   - `GET /api/projects/:id/pipelines/settings`
   - `GET /api/projects/:id/checklists`
   - `GET /api/projects/:id/reviews?type=pr&view=pull-requests&limit=6`
-- The steps, in this order: GitHub, Repository, Team members, AWS (optional), Pipeline alerts, Readiness checklist, First PR review. AWS is the only optional step.
+- The steps, in this order: Git access, Repository, Team members, AWS (optional), Pipeline alerts, Readiness checklist, First PR review. AWS is the only optional step.
 - When each step counts as done:
-  - GitHub: a git connection with `provider === 'github'`.
+  - Git access: a git connection with `provider === 'github'`, or a ready repository whose `provider` is not `github` or that has a `connection_id`.
   - Repository: at least one repo with `status === 'ready'`.
   - Team members: `members.length > 1`.
   - AWS: at least one account.
   - Pipeline alerts: `settings.deploy_workflows.length > 0`, and `chat.hint !== null`, and `chat.status.lastError === null`.
-  - Readiness checklist: `checklist?.generatedAt` is set.
+  - Readiness checklist: a row in `checklist.items` has `reviewedAt` set (generation alone does not count).
   - First PR review: some review has `status === 'done'`.
 - A step whose request failed is in state `check`, never done. A step still loading is in state `loading`.
 - Setup reminds and never blocks. Optional steps never trigger the banner.
@@ -69,7 +69,7 @@
     - `Step = { id, label, optional, state: 'done'|'open'|'check'|'loading', status, action, href }`.
     - The ids are `github`, `repository`, `team`, `aws`, `alerts`, `checklist`, `review`.
     - `status` is the short text shown beside the step.
-    - `action` is the "Next:" text. The exact values are `connect GitHub`, `add a repository`, `invite your team`, `link AWS`, `add pipeline alerts`, `generate the readiness checklist`, `run a first PR review`.
+    - `action` is the "Next:" text. The exact values are `connect your git host`, `add a repository`, `invite your team`, `link AWS`, `add pipeline alerts`, `review the readiness checklist`, `run a first PR review`.
     - The `href` values reuse what `ProjectJourney.jsx` links to today. Team links to `href(projectId,'setup','team')`, alerts to `href(projectId,'setup','pipelines')`, and the checklist to `href(projectId,'setup','checklists')`.
   - `setupProgress(steps) -> { done, total, requiredOpen, next, loading }`.
     - `next` is the first required step that is not done, or `null`.
@@ -97,7 +97,8 @@
   - The status texts for github, repository, review and aws follow `ProjectJourney.jsx`'s `readiness` array.
   - Team: `<n> members` when done, `Invite your team` when not.
   - Alerts: `Set` when done; otherwise the first gap of `No deploy workflows selected`, `No chat webhook set` and `Last alert failed`.
-  - Checklist: `Generated` when done, `Generate checklist` when not.
+  - Checklist: `Reviewed` when done, `Review checklist` when not.
+  - Git access: `Connected` when done, `Connect your git host` when not.
 - [ ] **Step 4:** Implement `useProjectSetup` in `useProjectSetup.js`.
   - Use the `api.get` calls with a `current` guard, as `ProjectJourney.jsx` does.
   - Add a comment on the hook: `// shortcut: seven requests per project change; move to one server endpoint if the menu feels slow`.

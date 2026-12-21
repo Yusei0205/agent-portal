@@ -2187,14 +2187,18 @@ async function main() {
 
     await test('Going to Sessions loads the setup steps once for the menu and the banner', async (p) => {
       await goto(p, `/p/${projectId}/workspaces`, 1000);
-      let members = 0;
-      const count = (r: { url(): string }) => { if (new URL(r.url()).pathname === `/api/projects/${projectId}/members`) members++; };
+      // steps already done are not reloaded, so count every setup source: each at most once, and some reloaded
+      // (repos is left out: the Sessions page loads it for itself)
+      const base = `/api/projects/${projectId}`;
+      const sources = ['/api/git-connections', ...['members', 'aws-accounts', 'pipelines/settings', 'checklists', 'reviews'].map((s) => `${base}/${s}`)];
+      const seen: Record<string, number> = {};
+      const count = (r: { url(): string }) => { const path = new URL(r.url()).pathname; if (sources.includes(path)) seen[path] = (seen[path] ?? 0) + 1; };
       p.on('request', count);
       try {
         await p.evaluate((h) => { location.hash = h; }, `#/p/${projectId}/sessions`);
         await pause(p, 1000);
       } finally { p.off('request', count); }
-      if (members !== 1) throw new Error(`Expected 1 members request on one navigation to Sessions, got ${members}`);
+      if (!Object.keys(seen).length || Object.values(seen).some((n) => n !== 1)) throw new Error(`Expected each setup request at most once on one navigation to Sessions, got ${JSON.stringify(seen)}`);
     }, page);
 
     await test('Workspace form saves session defaults — PUT body includes defaultEngine/Agent/Model', async (p) => {

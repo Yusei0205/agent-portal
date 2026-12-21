@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { setupSteps, setupProgress } from './projectSetup.js';
 
@@ -13,13 +13,19 @@ const sources = (id) => ({
 });
 
 // shortcut: seven requests per project change; move to one server endpoint if the menu feels slow
-/** refreshKey: pass the route tab so the steps reload when the user moves on. */
+/** refreshKey: pass the route (tab and sub-path) so the steps reload when the user moves on. */
 export function useProjectSetup(projectId, refreshKey) {
   const [loaded, setLoaded] = useState({ id: null, sections: {} });
+  const latest = useRef(loaded);
+  latest.current = loaded;
   useEffect(() => {
     if (!projectId) return undefined;
     let current = true;
+    // shortcut: done sections are not refetched until the project changes; a step that regresses shows done until then
+    const prev = latest.current.id === projectId ? latest.current.sections : {};
+    const done = new Set(setupSteps(projectId, prev).filter((x) => x.state === 'done').map((x) => x.key));
     for (const [key, url] of Object.entries(sources(encodeURIComponent(projectId)))) {
+      if (done.has(key)) continue;
       api.get(url).then(
         (data) => { if (current) setLoaded((o) => ({ id: projectId, sections: { ...(o.id === projectId ? o.sections : {}), [key]: { data } } })); },
         (error) => { if (current) setLoaded((o) => ({ id: projectId, sections: { ...(o.id === projectId ? o.sections : {}), [key]: { error: error?.message || String(error) } } })); },
