@@ -9,7 +9,8 @@ import { readChecklist, writeChecklist, ChecklistConflict } from './repositories
 import { parseCitation, parseEvidenceLines, formatEvidenceLines } from './evidence.ts';
 import type { Citation, ResolveContext } from './evidence.ts';
 import { verifyClaims, checkStale, repinStale, evidenceUsage, setEvidenceCap } from './evidence-verify.ts';
-import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown, claimText } from './project-checklist-analysis.ts';
+import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown, claimText, ALERTS_ID } from './project-checklist-analysis.ts';
+import { alertFinding } from './readiness-live.ts';
 import { startChecklistGeneration, readGeneration, settleGeneration } from './checklist-generation.ts';
 import type { Checklist, ChecklistItem, ChecklistTarget, RepoAnalysis } from './project-checklist-analysis.ts';
 
@@ -146,6 +147,8 @@ const citedBy = (i: ChecklistItem, slot: 'need' | 'done'): Citation[] => (slot =
 async function present(project: { id: string; slug: string }, doc: Checklist | null): Promise<Checklist | null> {
   if (!doc) return doc;
   const ctx = evidenceContext(project);
+  const findings = new Map(doc.analysis.flatMap((a) => Object.entries(a.findings ?? {})));
+  const alerts = doc.items.some((i) => i.id === ALERTS_ID) ? await alertFinding(project.id) : null;
   const items = await Promise.all(doc.items.map(async (i) => {
     const out: ChecklistItem = { ...i };
     if (i.verification) {
@@ -154,6 +157,11 @@ async function present(project: { id: string; slug: string }, doc: Checklist | n
     }
     if (i.status === 'approved' && !i.verification?.done && !i.signedOff) out.legacyApproved = true;
     out.doneEvidence = formatEvidenceLines(i.doneCitations);
+    const finding = i.id === ALERTS_ID ? alerts : findings.get(i.id);
+    if (finding) {
+      out.finding = finding;
+      if (finding.state === 'missing') out.fix = i.id === ALERTS_ID ? { action: 'tab', tab: 'pipelines' } : { action: 'session', goal: finding.fixGoal };
+    }
     return out;
   }));
   return { ...doc, items };

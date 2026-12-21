@@ -245,6 +245,7 @@
         "server/project-checklists.ts",
         "server/project-checklist-analysis.ts",
         "server/readiness-rules.ts",
+        "server/readiness-live.ts",
         "server/checklist-generation.ts",
         "server/checklist-turns.ts",
         "server/repositories/project-checklists.ts",
@@ -258,7 +259,8 @@
         "test/project-checklists.test.ts",
         "test/web-project-checklists.test.ts",
         "test/checklist-generation.test.ts",
-        "test/readiness-rules.test.ts"
+        "test/readiness-rules.test.ts",
+        "test/readiness-live.test.ts"
       ],
       "smokeIds": [
         "project-checklists"

@@ -79,13 +79,15 @@ const verdict = (ok: boolean, good: string, bad: string, ev: string[]): Verdict 
 const deployFiles = (s: ReadinessScan) => s.ci.filter(c => c.deploy);
 const noDeploy = () => na('No deploy command was found in any pipeline file.');
 const notCdk = () => na('This repository does not use the AWS CDK.');
+// Tables, buckets and keys count only in a CDK repo; boto3 calls in a handler are not declarations.
+const stateful = (s: ReadinessScan) => s.cdk ? s.stateful : [];
 const noStateful = () => na('No table, bucket or key is declared in this repository.');
 
 const RULES: Rule[] = [
   { key: 'ci-pipeline', kind: 'build', category: 'CI/CD pipeline', requirement: 'A pipeline file builds and deploys this repository (GitHub Actions, CodeBuild buildspec, Jenkinsfile or CDK CodePipeline).',
     check: s => verdict(s.ci.length > 0, 'A pipeline file was found.', 'No pipeline file was found.', s.ci.map(c => c.ref)) },
   { key: 'ci-tests-before-deploy', kind: 'build', category: 'Tests before deploy', requirement: 'Tests run before the deploy step.',
-    check: s => { const d = deployFiles(s); if (!d.length) return noDeploy(); const bad = d.filter(c => !(c.test && c.test < c.deploy));
+    check: s => { const d = deployFiles(s); if (!d.length) return noDeploy(); const bad = d.filter(c => !(c.test && c.test <= c.deploy));
       return verdict(!bad.length, 'Every deploying pipeline file runs tests first.', 'Some deploying pipeline files have no test command before the deploy command.', (bad.length ? bad : d).map(c => c.ref)); } },
   { key: 'ci-protected-branch', kind: 'deployment', category: 'Deploy branches', requirement: 'Deploys run only from protected branches.',
     check: s => { const d = deployFiles(s); if (!d.length) return noDeploy(); const bad = d.filter(c => !c.protectedBranch);
@@ -103,21 +105,24 @@ const RULES: Rule[] = [
   { key: 'infra-network-contract', kind: 'infra', category: 'Network contract', requirement: 'The app reads its network (VPC, subnets, security group) from the network contract in Parameter Store.',
     check: s => !s.cdk ? notCdk() : !s.vpc ? na('No VPC is used.') : verdict(s.param, 'The network is read from Parameter Store.', 'The network is not read from Parameter Store.', []) },
   { key: 'infra-stateful-retained', kind: 'infra', category: 'Stateful resources', requirement: 'Tables, buckets and keys are kept on stack deletion (RemovalPolicy.RETAIN) and live in a stack without Lambda functions.',
-    check: s => { if (!s.stateful.length) return noStateful(); const bad = s.stateful.filter(f => !f.retain || f.destroy || f.lambda);
-      return verdict(!bad.length, 'Stateful resources are retained and kept apart from Lambda functions.', 'Some stateful resources are not retained, are destroyed on deletion, or share a file with Lambda functions.', (bad.length ? bad : s.stateful).map(f => f.ref)); } },
+    check: s => { const st = stateful(s); if (!st.length) return noStateful(); const bad = st.filter(f => !f.retain || f.destroy || f.lambda);
+      return verdict(!bad.length, 'Stateful resources are retained and kept apart from Lambda functions.', 'Some stateful resources are not retained, are destroyed on deletion, or share a file with Lambda functions.', (bad.length ? bad : st).map(f => f.ref)); } },
   { key: 'infra-env-config', kind: 'infra', category: 'Environment settings', requirement: 'Environment switches live in a settings file per environment (e.g. infra/config/dev.ts), not loose -c flags.',
     check: s => !s.cdk ? notCdk() : verdict(s.configPaths.length > 0, 'A settings file per environment was found.', 'No settings file per environment was found.', s.configPaths.length ? s.configPaths : s.contexts) },
   { key: 'recovery-pitr', kind: 'recovery', category: 'Point-in-time recovery', requirement: 'Point-in-time recovery is on for every DynamoDB table.',
-    check: s => { const t = s.stateful.filter(f => f.table); if (!t.length) return na('No DynamoDB table is declared.'); const bad = t.filter(f => !f.pitr);
+    check: s => { const t = stateful(s).filter(f => f.table); if (!t.length) return na('No DynamoDB table is declared.'); const bad = t.filter(f => !f.pitr);
       return verdict(!bad.length, 'Point-in-time recovery is on for every table.', 'Some tables do not enable point-in-time recovery.', (bad.length ? bad : t).map(f => f.ref)); } },
   { key: 'recovery-s3-versioning', kind: 'recovery', category: 'S3 versioning', requirement: 'Versioning is on for every S3 bucket that holds data.',
-    check: s => { const b = s.stateful.filter(f => f.bucket); if (!b.length) return na('No S3 bucket is declared.'); const bad = b.filter(f => !f.versioned);
+    check: s => { const b = stateful(s).filter(f => f.bucket); if (!b.length) return na('No S3 bucket is declared.'); const bad = b.filter(f => !f.versioned);
       return verdict(!bad.length, 'Versioning is on for every bucket.', 'Some buckets do not enable versioning.', (bad.length ? bad : b).map(f => f.ref)); } },
   { key: 'recovery-backup-plan', kind: 'recovery', category: 'Backup plan', requirement: 'An AWS Backup plan covers the stateful resources.',
-    check: s => !s.stateful.length ? noStateful() : verdict(s.backup, 'An AWS Backup plan was found.', 'No AWS Backup plan was found.', []) },
+    check: s => !stateful(s).length ? noStateful() : verdict(s.backup, 'An AWS Backup plan was found.', 'No AWS Backup plan was found.', []) },
   { key: 'recovery-dr-copy', kind: 'recovery', category: 'Second-region copy', requirement: 'A copy of the data is kept in a second region for production (DynamoDB replica, S3 replication).',
-    check: s => !s.stateful.length ? noStateful() : verdict(s.dr, 'A second-region copy was found.', 'No second-region copy was found.', []) },
+    check: s => !stateful(s).length ? noStateful() : verdict(s.dr, 'A second-region copy was found.', 'No second-region copy was found.', []) },
 ];
+
+/** Rule text for a row: the same rules `evaluate` runs. */
+export const RULE_INFO = RULES.map(({ check, ...rule }) => rule);
 
 const CUT = ' (analysis was cut short; some files were not scanned)';
 

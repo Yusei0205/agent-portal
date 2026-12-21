@@ -68,4 +68,14 @@ describe('readiness rules', () => {
     assert.ok(r['ci-per-stack'].finding.fixGoal.startsWith(r['ci-per-stack'].requirement));
     assert.ok(r['ci-per-stack'].finding.fixGoal.includes('svc'));
   });
+
+  it('stateful files count only in a CDK repo', () => {
+    const r = run([['handler.py', "table = dynamodb.Table('orders')"]]);
+    for (const k of ['infra-stateful-retained', 'recovery-pitr', 'recovery-backup-plan', 'recovery-dr-copy']) assert.equal(state(r, k), 'not_applicable', k);
+  });
+
+  it('a test on the same line as the deploy counts as before it', () => {
+    const r = run([['.github/workflows/d.yml', 'steps:\n  - run: npm test && npx cdk deploy Api --exclusively']]);
+    assert.equal(state(r, 'ci-tests-before-deploy'), 'found');
+  });
 });
