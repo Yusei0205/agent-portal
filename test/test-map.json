@@ -492,6 +492,8 @@
         "server/repositories/stats-dynamodb.ts",
         "web/src/pages/Dashboard.jsx",
         "web/src/components/ProjectJourney.jsx",
+        "web/src/lib/projectSetup.js",
+        "web/src/lib/useProjectSetup.js",
         "web/src/components/DashboardInsights.jsx",
         "web/src/components/DashboardDetails.jsx",
         "web/src/components/MissionControl.jsx",
@@ -508,6 +510,7 @@
         "test/dashboard.test.ts",
         "test/stats-repo.test.ts",
         "test/dashboard-attention.test.ts",
+        "test/project-setup.test.ts",
         "test/web-dashboard-insights.test.ts",
         "test/web-mission-control.test.ts",
         "test/web-portal-interactions.test.ts"

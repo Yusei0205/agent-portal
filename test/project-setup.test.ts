@@ -1,0 +1,80 @@
+/** web/src/lib/projectSetup.js — the seven setup steps and their progress. */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+// @ts-expect-error — plain JS module without type declarations
+import { setupSteps, setupProgress } from '../web/src/lib/projectSetup.js';
+
+const ok = (settings: any = {}, chat: any = {}) => ({
+  data: {
+    settings: { deploy_workflows: ['ci'], alert_branches: [], ...settings },
+    chat: { hint: { host: 'h', last4: '1234' }, status: { lastFailureAt: null, lastError: null }, ...chat },
+  },
+});
+const all = (over: any = {}) => ({
+  git: { data: { connections: [{ provider: 'github' }] } },
+  repos: { data: { repos: [{ status: 'ready', default_branch: 'main_v3' }] } },
+  members: { data: { members: [{}, {}] } },
+  aws: { data: { accounts: [] } },
+  pipelineSettings: ok(),
+  checklists: { data: { checklist: { generatedAt: 1 }, generation: null } },
+  reviews: { data: { reviews: [{ status: 'done' }] } },
+  ...over,
+});
+const empty = {
+  git: { data: { connections: [] } }, repos: { data: { repos: [] } }, members: { data: { members: [{}] } },
+  aws: { data: { accounts: [] } },
+  pipelineSettings: { data: { settings: { deploy_workflows: [], alert_branches: [] }, chat: { hint: null, status: { lastFailureAt: null, lastError: null } } } },
+  checklists: { data: { checklist: null, generation: null } }, reviews: { data: { reviews: [] } },
+};
+const byId = (steps: any[], id: string) => steps.find((s) => s.id === id);
+
+describe('setupSteps', () => {
+  it('everything done except optional AWS', () => {
+    const steps = setupSteps('p1', all());
+    assert.deepEqual(setupProgress(steps), { done: 6, total: 7, requiredOpen: 0, next: null, loading: false });
+    assert.equal(byId(steps, 'aws').state, 'open');
+    assert.equal(byId(steps, 'aws').optional, true);
+  });
+
+  it('nothing done', () => {
+    const steps = setupSteps('p1', empty);
+    const p = setupProgress(steps);
+    assert.equal(p.next.id, 'github');
+    assert.equal(p.requiredOpen, 6);
+    assert.deepEqual(steps.map((s: any) => s.id), ['github', 'repository', 'team', 'aws', 'alerts', 'checklist', 'review']);
+    assert.deepEqual(steps.map((s: any) => s.action), [
+      'connect GitHub', 'add a repository', 'invite your team', 'link AWS',
+      'add pipeline alerts', 'generate the readiness checklist', 'run a first PR review',
+    ]);
+    assert.equal(byId(steps, 'team').href, '#/p/p1/setup/team');
+  });
+
+  it('pipeline alerts need workflows, a webhook and no failure', () => {
+    const state = (s: any) => byId(setupSteps('p1', all({ pipelineSettings: s })), 'alerts').state;
+    assert.equal(state(ok()), 'done');
+    assert.equal(state(ok({}, { hint: null })), 'open');
+    assert.equal(state(ok({}, { status: { lastFailureAt: 1, lastError: 'boom' } })), 'open');
+    assert.equal(state(ok({ deploy_workflows: [] })), 'open');
+  });
+
+  it('a failed request is Check, never done', () => {
+    const steps = setupSteps('p1', all({ members: { error: '403' } }));
+    const team = byId(steps, 'team');
+    assert.equal(team.state, 'check');
+    assert.equal(team.status, 'Check setup');
+    assert.equal(setupProgress(steps).done, 5);
+  });
+
+  it('a missing section is loading', () => {
+    const steps = setupSteps('p1', all({ reviews: undefined }));
+    assert.equal(byId(steps, 'review').state, 'loading');
+    assert.equal(setupProgress(steps).loading, true);
+  });
+
+  it('repository status keeps the branch names', () => {
+    const repo = byId(setupSteps('p1', all()), 'repository');
+    assert.equal(repo.state, 'done');
+    assert.equal(repo.status, 'main_v3');
+  });
+});
