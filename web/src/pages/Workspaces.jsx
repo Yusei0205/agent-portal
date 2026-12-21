@@ -475,9 +475,7 @@ export function Workspaces({ projectId, tab }) {
   const current = WORKSPACE_TABS.find((t) => t.id === tab) ?? WORKSPACE_TABS[0];
   return (
     <div className="page connect-hub">
-      <PageHeader title="Workspaces" description="What agents work on in this project: its repositories, named groups of them, and the AWS account they use.">
-        <a className="btn btn-sm" href={`#/p/${projectId}/setup/overview`}>Project setup</a>
-      </PageHeader>
+      <PageHeader title="Workspaces" description="What agents work on in this project: its repositories, named groups of them, and the AWS account they use." />
       <div className="tab-bar" role="tablist" aria-label="Workspaces sections">
         {WORKSPACE_TABS.map((t) => (
           <button

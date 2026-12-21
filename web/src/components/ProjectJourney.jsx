@@ -183,7 +183,7 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
   const pipelines = sections.pipelines?.data?.repos ?? [];
   const steps = setupSteps(projectId, sections);
   const progress = setupProgress(steps);
-  const setupFirst = !decisions.length && progress.requiredOpen > 0;
+  const setupFirst = !decisions.length && !progress.loading && progress.requiredOpen > 0;
 
   return (
     <section className="db-journey" aria-label="Project dashboard">

@@ -45,6 +45,7 @@ import Mail from './pages/Mail.jsx';
 
 import { ReauthPrompt } from './components/ReauthPrompt.jsx';
 import { AdvancedPageBar } from './components/UiLevel.jsx';
+import { SetupBanner } from './components/SetupBanner.jsx';
 // ── Shortcut definitions (registered once at module load) ─────────────────────
 
 registerShortcuts([
@@ -584,6 +585,7 @@ function Shell({ user, onSignOut }) {
         >
           {/* Simple mode: an advanced page opened from a link still works, with a bar offering to switch */}
           <AdvancedPageBar tab={route.tab} />
+          {(isSessionsRoute || isWorkspacesRoute) && <SetupBanner projectId={route.projectId} refreshKey={route.tab} />}
           {isSessionsRoute ? (
             <SessionsShell
               projectId={route.projectId}

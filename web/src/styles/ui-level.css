@@ -98,5 +98,5 @@
 
 /* Collapsed rail: every pixel counts so all links fit without a scrollbar at 800 px. */
 .rail-collapsed .ui-level-mini {
-  margin: 2px auto;
+  margin: 0 auto;
 }

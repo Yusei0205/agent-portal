@@ -13,7 +13,8 @@ const sources = (id) => ({
 });
 
 // shortcut: seven requests per project change; move to one server endpoint if the menu feels slow
-export function useProjectSetup(projectId) {
+/** refreshKey: pass the route tab so the steps reload when the user moves on. */
+export function useProjectSetup(projectId, refreshKey) {
   const [loaded, setLoaded] = useState({ id: null, sections: {} });
   useEffect(() => {
     if (!projectId) return undefined;
@@ -25,7 +26,7 @@ export function useProjectSetup(projectId) {
       );
     }
     return () => { current = false; };
-  }, [projectId]);
+  }, [projectId, refreshKey]);
   return useMemo(() => {
     // a stale project's sections never show for the new one
     const steps = projectId ? setupSteps(projectId, loaded.id === projectId ? loaded.sections : {}) : [];

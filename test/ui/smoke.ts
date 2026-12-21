@@ -2181,6 +2181,8 @@ async function main() {
     await test('Workspaces page renders', async (p) => {
       await goto(p, `/p/${projectId}/workspaces`);
       await assertHeading(p, 'Workspaces');
+      // project setup is reached from the menu's Setup entry, not a header button
+      if (await p.locator('.page-head a', { hasText: 'Project setup' }).count() !== 0) throw new Error('Workspaces header still has a Project setup link');
     }, page);
 
     await test('Workspace form saves session defaults — PUT body includes defaultEngine/Agent/Model', async (p) => {
@@ -5215,9 +5217,11 @@ async function main() {
         }
         // "Users" visible for admin (we're logged in as admin)
         if (!railText?.includes('Users')) throw new Error('"Users" not in rail for admin user');
-        // "Setup" NOT in rail (in project picker popover)
-        const setupLinks = await p.locator('.rail .rail-link').filter({ hasText: /^Setup$/i }).count();
-        if (setupLinks > 0) throw new Error('Setup should NOT be in the rail (moved to project picker)');
+        // "Setup" is a Work item in the rail, with its progress while required steps are open
+        const setupLinks = p.locator('.rail .rail-link').filter({ hasText: /^Setup( \d+\/\d+)?$/ });
+        if ((await setupLinks.count()) !== 1) throw new Error('Expected exactly one Setup link in the rail');
+        const setupHref = await setupLinks.first().getAttribute('href');
+        if (!setupHref?.endsWith('/setup/overview')) throw new Error(`Setup rail link should open /setup/overview, got: ${setupHref}`);
       }, page);
 
       await test('Connections rail item links to /connect/code-hosts', async (p) => {

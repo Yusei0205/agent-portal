@@ -12,6 +12,7 @@ import { Icon } from './Icon.jsx';
 import { navigate, href } from '../lib/router.js';
 import { useActiveTemplate } from '../lib/theme.js';
 import { UiLevelSwitch, useUiLevel } from './UiLevel.jsx';
+import { useProjectSetup } from '../lib/useProjectSetup.js';
 
 // ── Local storage keys ────────────────────────────────────────────────────────
 
@@ -52,8 +53,10 @@ const NAV_SECTIONS = [
     items: [
       { tab: 'sessions',   label: 'Sessions',   icon: 'terminal'  },
       { tab: 'automations', label: 'Workflows', icon: 'workflow' },
-      // repositories are a tab of Workspaces; project setup (team, permissions) is reached from there
-      { tab: 'workspaces', label: 'Workspaces', icon: 'projects', activeFor: ['setup'], advanced: true },
+      // repositories are a tab of Workspaces
+      { tab: 'workspaces', label: 'Workspaces', icon: 'projects', advanced: true },
+      // shows "Setup <done>/<total>" while required setup steps are open
+      { tab: 'setup',      label: 'Setup',      icon: 'sliders', subTab: 'overview' },
       // defaults to /p/:pid/reviews/code; also highlights for the legacy 'review' and 'branchscans' tabs
       { tab: 'reviews',    label: 'Reviews',    icon: 'git-pull-request', subTab: 'code', activeFor: ['review', 'branchscans'] },
     ],
@@ -388,7 +391,7 @@ function ProjectPicker({ projects, currentProjectId, onSelect, collapsed }) {
 // ── NavSection ────────────────────────────────────────────────────────────────
 
 function NavSection({
-  section, route, navProjectId, user, inboxCount, onNavigate, collapsed,
+  section, route, navProjectId, user, inboxCount, onNavigate, collapsed, setup,
 }) {
   const containsRoute = section.items.some((item) => [item.tab, ...(item.activeFor || [])].includes(route.tab));
   const [expanded, setExpanded] = useState(containsRoute);
@@ -439,8 +442,10 @@ function NavSection({
           }
 
           const active = isItemActive(item, route, navProjectId, section);
+          const label = item.tab === 'setup' && setup && setup.requiredOpen > 0 && !setup.loading
+            ? `Setup ${setup.done}/${setup.total}` : item.label;
 
-          const tooltipText = disabled ? 'Choose a project first' : item.label;
+          const tooltipText = disabled ? 'Choose a project first' : label;
           const cls = [
             'rail-link',
             active   ? 'is-active'   : '',
@@ -454,7 +459,7 @@ function NavSection({
                 className={cls}
                 aria-current={active ? 'page' : undefined}
                 aria-disabled={disabled ? 'true' : undefined}
-                aria-label={item.badge && inboxCount > 0 ? `${item.label} (${inboxCount} unread)` : item.label}
+                aria-label={item.badge && inboxCount > 0 ? `${label} (${inboxCount} unread)` : label}
                 data-tooltip={tooltipText}
                 onClick={disabled ? (e) => e.preventDefault() : onNavigate}
               >
@@ -467,7 +472,7 @@ function NavSection({
                   />
                 )}
                 <Icon name={item.icon} size={16} aria-hidden="true" />
-                <span>{item.label}</span>
+                <span>{label}</span>
                 {item.badge && inboxCount > 0 && <span className="rail-inbox-count" aria-hidden="true">{inboxCount > 99 ? '99+' : inboxCount}</span>}
               </a>
             </li>
@@ -572,6 +577,8 @@ export function Rail({
 
   // navProjectId: prefer current route's projectId, fall back to last
   const navProjectId = route.projectId || lastProjectId;
+  // one load for the whole menu; refreshed on every route change
+  const { progress: setupProgress } = useProjectSetup(navProjectId, route.tab);
 
   // On mobile the drawer always renders as expanded regardless of desktop preference.
   const isMobile        = useIsMobile();
@@ -755,6 +762,7 @@ export function Rail({
                   inboxCount={inboxCount}
                   onNavigate={onNavigate}
                   collapsed={effectiveCollapsed}
+                  setup={setupProgress}
                 />
               ))}
             </nav>
