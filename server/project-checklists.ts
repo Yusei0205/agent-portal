@@ -10,6 +10,7 @@ import { parseCitation, parseEvidenceLines, formatEvidenceLines } from './eviden
 import type { Citation, ResolveContext } from './evidence.ts';
 import { verifyClaims, checkStale, repinStale, evidenceUsage, setEvidenceCap } from './evidence-verify.ts';
 import { PROVIDERS, KINDS, analyzeRepository, generateChecklist, checklistMarkdown, claimText, ALERTS_ID } from './project-checklist-analysis.ts';
+import type { Finding } from './readiness-rules.ts';
 import { alertFinding } from './readiness-live.ts';
 import { startChecklistGeneration, readGeneration, settleGeneration } from './checklist-generation.ts';
 import type { Checklist, ChecklistItem, ChecklistTarget, RepoAnalysis } from './project-checklist-analysis.ts';
@@ -148,7 +149,7 @@ async function present(project: { id: string; slug: string }, doc: Checklist | n
   if (!doc) return doc;
   const ctx = evidenceContext(project);
   const findings = new Map(doc.analysis.flatMap((a) => Object.entries(a.findings ?? {})));
-  const alerts = doc.items.some((i) => i.id === ALERTS_ID) ? await alertFinding(project.id) : null;
+  const alerts = doc.items.some((i) => i.id === ALERTS_ID) ? await alertFinding(project.id).catch((): Finding => { const detail = 'Alert settings could not be read'; return { state: 'missing', detail, evidence: [], fixGoal: `Set up pipeline alerts for this project: ${detail}` }; }) : null;
   const items = await Promise.all(doc.items.map(async (i) => {
     const out: ChecklistItem = { ...i };
     if (i.verification) {

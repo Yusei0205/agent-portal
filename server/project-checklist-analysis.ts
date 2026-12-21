@@ -58,7 +58,7 @@ export async function analyzeRepository(root: string, repo: { id: string; name: 
   if (repo.status !== 'ready') { result.warnings.push(`Repository is ${repo.status}; sync it and regenerate to analyze source.`); return result; }
   const foundLanguages = new Set<string>();
   const providers = new Set<Provider>();
-  let bytes = 0, entries = 0, truncated = false;
+  let bytes = 0, entries = 0, truncated = false, unreadable = false;
   const scan = newScan(repo.name);
   const rootPath = path.resolve(root);
   const identify = (provider: Provider, reference: string) => {
@@ -111,11 +111,12 @@ export async function analyzeRepository(root: string, repo: { id: string; name: 
     const stat = await fs.lstat(rootPath);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Unsafe clone root');
     await walk(rootPath, 0);
-  } catch { result.warnings.push('Source could not be fully read on this server. Sync the repository here and regenerate.'); }
+  } catch { unreadable = true; result.warnings.push('Source could not be fully read on this server. Sync the repository here and regenerate.'); }
   if (truncated) result.warnings.push('Analysis limits reached (12,000 entries, 24 levels, 128 KB per file, 4 MB total). Review unscanned files manually.');
   result.languages = [...foundLanguages].sort();
   result.providers = [...providers].sort();
-  result.findings = Object.fromEntries(evaluate(scan, truncated).map((r) => [readinessId(repo.id, r.key), r.finding]));
+  // An unreadable clone gives no findings: an empty scan would report everything missing.
+  if (!unreadable) result.findings = Object.fromEntries(evaluate(scan, truncated).map((r) => [readinessId(repo.id, r.key), r.finding]));
   return result;
 }
 

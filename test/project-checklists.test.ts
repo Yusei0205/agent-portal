@@ -371,6 +371,29 @@ describe('project deployment and security checklists', () => {
       assert.equal(a.findings, undefined);
     });
 
+    it('a clone that is missing on this server gives no findings and no rows', async () => {
+      const a = await analyzeRepository(path.join(root, 'nowhere'), { id: 'nowhere', name: 'nowhere', status: 'ready' });
+      assert.ok(a.warnings.length);
+      assert.equal(a.findings, undefined);
+      const rows = generateChecklist(null, [a]).items.filter((i) => i.resource === 'nowhere' && i.category === 'CI/CD pipeline');
+      assert.equal(rows.length, 0);
+    });
+
+    it('a failure reading the alert settings does not fail the read', async () => {
+      const { setSettingsRepository, clearSettingsRepository, getSettingsRepository } = await import('../server/repositories/settings.ts');
+      const prior = getSettingsRepository();
+      const { SqliteSettingsRepository } = await import('../server/repositories/settings-sqlite.ts');
+      const real = new SqliteSettingsRepository();
+      setSettingsRepository(new Proxy(real, { get: (t, k) => { const v = (t as any)[k]; return k === 'getSecret' ? async () => { throw new Error('dynamo down'); } : typeof v === 'function' ? v.bind(t) : v; } }) as never);
+      try {
+        const r = await fetchJson(baseUrl, url(), { cookie });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        const row = ((r.body as Json).checklist.items as Json[]).find((i) => i.category === 'Pipeline alerts')!;
+        assert.equal(row.finding.detail, 'Alert settings could not be read');
+        assert.deepEqual(row.fix, { action: 'tab', tab: 'pipelines' });
+      } finally { if (prior) setSettingsRepository(prior); else clearSettingsRepository(); }
+    });
+
     it('export shows findings', async () => {
       const md = String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body);
       assert.match(md, /Finding: missing/);
