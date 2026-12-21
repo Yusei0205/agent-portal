@@ -270,8 +270,8 @@ test('bulk actions set owner and mark not applicable', async () => {
     const rowOf = (n: string) => page.getByRole('group', { name: new RegExp(n) });
     await page.getByText('3 of 6 done · 1 blocked · 1 waiting').waitFor();
     assert.equal(await page.getByText(/\d+ selected/).count(), 0, 'no bar before a selection');
-    await page.getByRole('checkbox', { name: 'Select res-a', exact: true }).check();
-    await page.getByRole('checkbox', { name: 'Select res-e', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Select Requirement of res-a', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Select Requirement of res-e', exact: true }).check();
     await page.getByText('2 selected', { exact: true }).waitFor();
     await page.getByLabel('Set owner').selectOption('vendor');
     await page.getByText('2 selected', { exact: true }).waitFor();
@@ -291,7 +291,7 @@ test('bulk actions set owner and mark not applicable', async () => {
     }
     assert.equal(put.items.find((i: any) => i.id === 'res-d').status, 'blocked', 'unselected rows untouched');
     await page.goto(`${baseUrl}/checklist-fixture`);
-    await page.getByRole('checkbox', { name: 'Select res-a', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Select Requirement of res-a', exact: true }).check();
     await page.getByLabel('Set owner').selectOption('team');
     await page.getByLabel('Set owner').selectOption('Not set');
     await page.getByRole('button', { name: 'Save changes', exact: true }).click();
@@ -299,8 +299,95 @@ test('bulk actions set owner and mark not applicable', async () => {
     assert.equal('owner' in put.items.find((i: any) => i.id === 'res-a'), false, 'Not set stores no owner');
     await page.goto(`${baseUrl}/checklist-fixture?viewer`);
     await rowOf('res-a').waitFor();
-    assert.equal(await page.getByRole('checkbox', { name: 'Select res-a', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('checkbox', { name: 'Select Requirement of res-a', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Mark not applicable', exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await cleanup();
+  }
+});
+
+test('checklist selection, focus, waiting reason and empty groups', async () => {
+  const { baseUrl } = await createTestServer();
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) });
+    const cookie = (await fetchJson(baseUrl, '/api/auth/setup', { body: { email: 'check-sel@example.com', name: 'Admin', password: 'password1234', provider: 'demo' } })).cookie!;
+    const id = ((await fetchJson(baseUrl, '/api/projects', { cookie, body: { name: 'Checklist Selection' } })).body as any).project.id;
+    const row = (n: string, kind: string, extra: object) => ({ id: n, kind, targetId: '', category: 'Cat', resource: 'svc', requirement: `Req ${n}`, evidence: [], status: 'pending', notes: '', ...extra });
+    const items: object[] = [
+      row('g1', 'build', {}),
+      row('g2', 'build', { waitingFor: 'DNS records' }),
+      row('g3', 'deployment', { status: 'blocked', owner: 'client' }),
+      row('g4', 'recovery', { status: 'approved' }),
+    ];
+    const bundled = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {ProjectChecklists} from './web/src/pages/hub/ProjectChecklists.jsx'; import './web/src/styles/tokens.css'; import './web/src/styles/base.css'; import './web/src/styles/components.css'; createRoot(document.getElementById('root')).render(<ProjectChecklists projectId=${JSON.stringify(id)} canEdit />);`, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'checklist-fixture.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const pair = cookie.split(';')[0]; const eq = pair.indexOf('=');
+    await context.addCookies([{ name: pair.slice(0, eq), value: pair.slice(eq + 1), url: baseUrl }]);
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.route(`**/api/projects/${id}/checklists`, async (route) => {
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ checklist: { revision: 1, targets: [], items, analysis: [] }, generation: null }) });
+    });
+    await page.route('**/checklist-fixture*', async (route) => {
+      const url = route.request().url();
+      if (url.endsWith('.js') || url.endsWith('.css')) {
+        const file = bundled.outputFiles.find((f) => f.path.endsWith(url.endsWith('.js') ? '.js' : '.css'))!;
+        await route.fulfill({ contentType: url.endsWith('.js') ? 'text/javascript' : 'text/css', body: file.text });
+      } else await route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><link rel="stylesheet" href="/checklist-fixture.css"></head><body><div id="root"></div><script src="/checklist-fixture.js"></script></body></html>' });
+    });
+    await page.goto(`${baseUrl}/checklist-fixture`);
+    const chip = (name: string) => page.getByRole('button', { name, exact: true });
+    const box = (n: string) => page.getByRole('checkbox', { name: `Select Req ${n}`, exact: true });
+    const bar = page.getByText(/\d+ selected/);
+    const focusedClass = () => page.evaluate(() => document.activeElement?.className ?? '');
+    await chip('Open 3').waitFor();
+    // I1: rows sharing a resource still get distinct checkbox names.
+    assert.equal(await box('g1').count(), 1);
+    assert.equal(await box('g2').count(), 1);
+    // m5: a waiting row says why.
+    await page.locator('.checklist-item', { hasText: 'Req g2' }).getByText('waiting for DNS records', { exact: true }).waitFor();
+    // m7: empty groups are skipped outside Open; Open keeps the done heading.
+    await page.getByText('Recovery · done', { exact: true }).waitFor();
+    await chip('Blocked 1').click();
+    assert.equal(await page.getByText(/^Recovery ·/).count(), 0, 'no empty Recovery group under Blocked');
+    assert.equal(await page.getByText(/^Build ·/).count(), 0, 'no empty Build group under Blocked');
+    await page.getByText(/^Deployment ·/).waitFor();
+    // m3: changing the chip clears the selection.
+    await chip('Open 3').click();
+    await box('g1').check();
+    await bar.waitFor();
+    await chip('Blocked 1').click();
+    assert.equal(await bar.count(), 0, 'selection cleared on chip change');
+    await chip('Open 3').click();
+    await box('g1').check();
+    await page.locator('select:has(option[value=deployment])').first().selectOption('deployment');
+    assert.equal(await bar.count(), 0, 'selection cleared on Checklist change');
+    await page.locator('select:has(option[value=deployment])').first().selectOption('all');
+    await box('g1').check();
+    await page.getByLabel('Provider filter').selectOption('');
+    assert.equal(await bar.count(), 0, 'selection cleared on Provider change');
+    await page.getByLabel('Provider filter').selectOption('all');
+    // m4: Reload clears the selection.
+    await box('g1').check();
+    await bar.waitFor();
+    await page.getByRole('button', { name: 'Reload', exact: true }).click();
+    await chip('Open 3').waitFor();
+    assert.equal(await bar.count(), 0, 'selection cleared on Reload');
+    // m2: focus lands on the summary when the bar goes away or a pinned row leaves.
+    await box('g1').check();
+    await page.getByRole('button', { name: 'Mark not applicable', exact: true }).click();
+    assert.equal(await bar.count(), 0);
+    assert.match(await focusedClass(), /checklist-summary/, 'focus on summary after Mark not applicable');
+    const g2 = page.locator('.checklist-item', { hasText: 'Req g2' });
+    await g2.getByRole('button', { name: 'Details' }).click();
+    await g2.getByLabel('Review status').selectOption('approved');
+    await g2.getByRole('button', { name: 'Details' }).click();
+    assert.equal(await page.locator('.checklist-item', { hasText: 'Req g2' }).count(), 0);
+    assert.match(await focusedClass(), /checklist-summary/, 'focus on summary after a pinned row leaves');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

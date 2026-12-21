@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
 import { CreateContextPicker } from '../../components/CreateContextPicker.jsx';
 import { AttachmentPicker } from '../../components/AttachmentPicker.jsx';
@@ -37,6 +37,7 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
   const [expanded, setExpanded] = useState(() => new Set());
   const [filter, setFilter] = useState('open');
   const [selected, setSelected] = useState(() => new Set());
+  const summaryRef = useRef(null);
   const select = (id, on) => setSelected((sel) => { const next = new Set(sel); if (on) next.add(id); else next.delete(id); return next; });
   const toggle = (id) => setExpanded((open) => { const next = new Set(open); if (!next.delete(id)) next.add(id); return next; });
   const endpoint = `/api/projects/${projectId}/checklists`;
@@ -69,6 +70,7 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
   async function run(action) {
     setBusy(true); setError(''); setMessage('');
     try {
+      setSelected(new Set());
       if (action === 'reload') {
         const result = await api.get(endpoint); setDoc(result.checklist || empty()); setGeneration(result.generation || null); setDirty(false);
       } else if (action === 'save') { await save(); setMessage('Checklist saved.'); }
@@ -112,7 +114,7 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
       <AttachmentPicker projectId={projectId} onAttachmentsChange={(ids, up) => { setAttachmentIds(ids); setUploading(up); }} disabled={busy || generating} />
       <button className="btn btn-primary" disabled={busy || generating || uploading || !(sources.repoIds.length || sources.docIds.length || attachmentIds.length)} onClick={() => run('lifecycle')}>Generate lifecycle checklist</button>
     </details>}
-    <p className="text-muted">{totals.done} of {totals.total} done · {totals.blocked} blocked · {totals.waiting} waiting · Revision {doc.revision}{dirty ? ' · Unsaved changes (save to export)' : ''}{doc.generatedAt ? ` · Generated ${new Date(doc.generatedAt).toLocaleString()}` : ''}</p>
+    <p className="text-muted checklist-summary" tabIndex={-1} ref={summaryRef}>{totals.done} of {totals.total} done · {totals.blocked} blocked · {totals.waiting} waiting · Revision {doc.revision}{dirty ? ' · Unsaved changes (save to export)' : ''}{doc.generatedAt ? ` · Generated ${new Date(doc.generatedAt).toLocaleString()}` : ''}</p>
     <details className="checklist-settings"><summary>Settings</summary>
       <p className="text-muted">Review repository requirements, deployment resources and security controls before release. Static analysis supplies review prompts and file references. Approval requires a human review. Regeneration saves current changes first and keeps existing rows, notes, reviews and deletions.</p>
       <fieldset disabled={!canEdit || busy} className="checklist-providers">
@@ -130,16 +132,16 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
       </details>
       <EvidenceUsage projectId={projectId} refresh={verified} />
     </details>
-    <div className="checklist-chips">{chips.map(([value, label]) => <button type="button" key={value} className={`btn${filter === value ? ' btn-primary' : ''}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label} {counts[value]}</button>)}</div>
+    <div className="checklist-chips">{chips.map(([value, label]) => <button type="button" key={value} className={`btn${filter === value ? ' btn-primary' : ''}`} aria-pressed={filter === value} onClick={() => { setFilter(value); setSelected(new Set()); }}>{label} {counts[value]}</button>)}</div>
     <div className="checklist-toolbar">
-      <label>Checklist<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="all">All checklists</option>{kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <label>Provider filter<select value={provider} onChange={(e) => setProvider(e.target.value)}><option value="all">All providers & shared</option><option value="">Shared requirements</option>{doc.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.provider})</option>)}</select></label>
+      <label>Checklist<select value={kind} onChange={(e) => { setKind(e.target.value); setSelected(new Set()); }}><option value="all">All checklists</option>{kinds.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label>Provider filter<select value={provider} onChange={(e) => { setProvider(e.target.value); setSelected(new Set()); }}><option value="all">All providers & shared</option><option value="">Shared requirements</option>{doc.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.provider})</option>)}</select></label>
       {canEdit && <button className="btn" disabled={busy || doc.items.length >= 600} onClick={() => { const id = newId(); setExpanded((open) => new Set(open).add(id)); change({ ...doc, items: [...doc.items, { id, kind: kind === 'all' ? 'deployment' : kind, targetId: provider === 'all' ? '' : provider, category: 'Custom', resource: 'New resource', requirement: 'Describe the required configuration or review.', evidence: [], status: 'pending', notes: '' }] }); }}>Add requirement</button>}
     </div>
     {canEdit && selectedCount > 0 && <div className="checklist-bulk" role="region" aria-label="Bulk actions">
       <span>{selectedCount} selected</span>
       <label>Set owner<select value="" disabled={busy} onChange={(e) => bulk({ owner: e.target.value === 'none' ? undefined : e.target.value })}><option value="" disabled hidden>Choose…</option><option value="none">Not set</option>{owners.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <button type="button" className="btn" disabled={busy} onClick={() => { bulk({ status: 'not_applicable' }); setSelected(new Set()); }}>Mark not applicable</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => { bulk({ status: 'not_applicable' }); setSelected(new Set()); summaryRef.current?.focus(); }}>Mark not applicable</button>
       <button type="button" className="btn" onClick={() => setSelected(new Set())}>Clear selection</button>
     </div>}
     {visible.length === 0 && <p>No matching requirements. Generate checklists or add a requirement.</p>}
@@ -149,6 +151,7 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
       if (!inKind.length) return null;
       const open = inKind.filter((i) => matchesFilter(i, 'open')).length;
       const rows = shown.filter((i) => i.kind === k);
+      if (!rows.length && filter !== 'open') return null;
       return <details className="checklist-group" key={k} open={rows.length > 0}>
         <summary>{kindLabel(k)} · {open ? `${open} open` : 'done'}</summary>
         {rows.map((item) => {
@@ -156,14 +159,14 @@ export function ProjectChecklists({ projectId, canEdit, repos = [], onOpenTab })
           const isOpen = expanded.has(item.id);
           return <div role="group" aria-label={`${kindLabel(item.kind)} · ${item.category} · ${item.resource}`} className="checklist-item" key={item.id}>
             <div className="checklist-row">
-              {canEdit && <input type="checkbox" aria-label={`Select ${item.resource}`} checked={selected.has(item.id)} onChange={(e) => select(item.id, e.target.checked)} />}
+              {canEdit && <input type="checkbox" aria-label={`Select ${item.requirement.slice(0, 80)}`} checked={selected.has(item.id)} onChange={(e) => select(item.id, e.target.checked)} />}
               <span className={`badge ${stateClass}`}>{stateText}</span>
               <span className="checklist-requirement" title={item.requirement}>{item.requirement}</span>
               <span className="checklist-resource">{item.resource}</span>
-              <span className="text-muted">{item.owner ? ownerLabel(item.owner) : '—'}</span>
+              {item.owner || !item.waitingFor?.trim() ? <span className="text-muted">{item.owner ? ownerLabel(item.owner) : '—'}</span> : <span className="text-muted checklist-waiting" title={item.waitingFor}>waiting for {item.waitingFor.trim()}</span>}
               {item.finding && <span className={`badge ${findingBadge[item.finding.state]?.[1] ?? ''}`}>{findingBadge[item.finding.state]?.[0] ?? item.finding.state}</span>}
               {canEdit && item.fix && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => item.fix.action === 'session' ? setFixItem(item) : onOpenTab?.(item.fix.tab)}>Fix</button>}
-              <button type="button" className="btn" aria-expanded={isOpen} onClick={() => toggle(item.id)}>Details</button>
+              <button type="button" className="btn" aria-expanded={isOpen} onClick={() => { if (isOpen && !matchesFilter(item, filter)) summaryRef.current?.focus(); toggle(item.id); }}>Details</button>
             </div>
             {isOpen && item.finding && <p className="checklist-finding">{item.finding.detail}
               {item.finding.evidence?.length > 0 && <span className="text-muted small"> Evidence: {item.finding.evidence.join(', ')}</span>}
