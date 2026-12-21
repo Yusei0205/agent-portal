@@ -18,13 +18,14 @@ export function setupSteps(projectId, sections) {
   const chat = s.pipelineSettings?.data?.chat;
   const alertGap = !settings?.deploy_workflows?.length ? 'No deploy workflows selected'
     : !chat?.hint ? 'No chat webhook set'
-    : chat.status?.lastError ? 'Last alert failed' : null;
+    : chat.status?.lastError === null ? null
+    : chat.status?.lastError ? 'Last alert failed' : 'Alert status unknown';
   const github = Boolean(s.git?.data?.connections?.some((c) => c.provider === 'github'));
   const generated = Boolean(s.checklists?.data?.checklist?.generatedAt);
 
   const step = (id, label, optional, key, done, doneText, openText, action, link) => {
     const sec = s[key];
-    const state = sec?.error ? 'check' : !sec ? 'loading' : done ? 'done' : 'open';
+    const state = sec && 'error' in sec ? 'check' : !sec ? 'loading' : done ? 'done' : 'open';
     const status = state === 'check' ? 'Check setup' : state === 'loading' ? 'Loading…' : done ? doneText : openText;
     return { id, label, optional, state, status, action, href: link };
   };

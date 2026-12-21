@@ -66,6 +66,16 @@ describe('setupSteps', () => {
     assert.equal(setupProgress(steps).done, 5);
   });
 
+  it('absent alert status or lastError is open, not done', () => {
+    const state = (s: any) => byId(setupSteps('p1', all({ pipelineSettings: s })), 'alerts').state;
+    assert.equal(state(ok({}, { status: undefined })), 'open');
+    assert.equal(state(ok({}, { status: {} })), 'open');
+  });
+
+  it('an empty-string error is still Check', () => {
+    assert.equal(byId(setupSteps('p1', all({ members: { error: '' } })), 'team').state, 'check');
+  });
+
   it('a missing section is loading', () => {
     const steps = setupSteps('p1', all({ reviews: undefined }));
     assert.equal(byId(steps, 'review').state, 'loading');
