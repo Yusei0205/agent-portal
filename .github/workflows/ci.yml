@@ -121,6 +121,19 @@ jobs:
         run: npm run test:ui
         timeout-minutes: 30
 
+      - name: E2E specs (fresh portal per scenario, artifacts in qa/e2e)
+        run: npm run test:e2e:fast
+        timeout-minutes: 20
+
+      - name: Keep the E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: e2e-artifacts
+          path: qa/e2e
+          if-no-files-found: ignore
+          retention-days: 14
+
   repo-contracts:
     name: Repository contract tests (DynamoDB Local)
     runs-on: ubuntu-24.04

@@ -28,6 +28,9 @@ export interface ChecklistItem {
   finding?: Finding; fix?: ChecklistFix;
   /** Computed on read, never stored: `doneCitations` in the short form the page edits (evidence.ts parseEvidenceLines). */
   doneEvidence?: string;
+  /** Computed on read, never stored: display names for `reviewedBy` and `signedOff.by`. */
+  reviewedByName?: string;
+  signedOffByName?: string;
   category: string; resource: string; requirement: string;
   evidence: string[]; status: 'pending' | 'in_progress' | 'approved' | 'blocked' | 'not_applicable';
   notes: string; reviewedBy: string | null; reviewedAt: string | null;

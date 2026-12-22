@@ -22,6 +22,8 @@ Never merge or re-rank the axes; a change can pass one and fail the other.
 ## 3. Tests
 
 - Tests must strictly target the module's interface.
+- The builder's commits must not add unit tests written after the code. Flag any outside the isolation list in `code_standard.md` (security, money, concurrency, parsers, incident regressions) and any isolated test without its failure list.
+- Every behaviour in the brief has an E2E scenario, and every golden change in the diff matches the task. Do not edit the tester's specs to pass; report a gap instead.
 - Remove immediately every test that merely duplicates the internal implementation; add an interface test where that leaves behaviour uncovered.
 - Never weaken, skip or delete a test that checks real behaviour to get green.
 

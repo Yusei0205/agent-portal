@@ -235,6 +235,9 @@
         "test/projects-repo.test.ts",
         "test/project-pr-settings.test.ts"
       ],
+      "e2e": [
+        "test/e2e/sign-in-and-projects.e2e.ts"
+      ],
       "smokeIds": [
         "projects"
       ]
@@ -263,6 +266,9 @@
         "test/checklist-generation.test.ts",
         "test/readiness-rules.test.ts",
         "test/readiness-live.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/checklist-review.e2e.ts"
       ],
       "smokeIds": [
         "project-checklists"

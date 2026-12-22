@@ -1,0 +1,11 @@
+{
+  "wrong": {
+    "error": "Email or password is incorrect"
+  },
+  "unknown": {
+    "error": "Email or password is incorrect"
+  },
+  "right": {
+    "ok": true
+  }
+}

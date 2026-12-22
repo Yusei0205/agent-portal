@@ -8,6 +8,7 @@ inclusion: always
 
 - While working and for each commit: `npm run qa` (typecheck, test map, `test:affected`).
 - Before push, pull request or merge: `npm run qa:full` (every step in CLAUDE.md).
+- Testing is E2E first, and specs are written by the `e2e-tester` agent from the builder's brief (AGENTS.md "Testing", docs/testing.md).
 - Both write `qa/report.md`; the `qa-tester` agent and `.claude/skills/verify-portal/SKILL.md` explain the report.
 
 ---
