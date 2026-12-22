@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { VideoStudio } from './VideoStudio.jsx';
 import { Diagrams } from './Diagrams.jsx';
 import { GeneratedDocs } from './GeneratedDocs.jsx';
@@ -7,49 +8,55 @@ import { CostReviews } from './CostReviews.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
 import { CreateActivity } from '../components/CreateActivity.jsx';
 import { usePageState } from '../lib/page-context.js';
+import { navigate } from '../lib/router.js';
 
-const TABS = [
-  { id: 'diagrams',  label: 'Diagrams' },
-  { id: 'documents', label: 'Documents' },
-  { id: 'decks',     label: 'Decks' },
+const TABS = ['diagrams', 'documents', 'decks', 'video', 'blueprints', 'cost-reviews'];
+// One section of the menu, "Decks and video", with two pages
+const MEDIA_TABS = [
+  { id: 'decks', label: 'Decks' },
   { id: 'video', label: 'Video' },
-  { id: 'blueprints', label: 'Blueprints' },
-  { id: 'cost-reviews', label: 'Cost review' },
 ];
 
 /**
- * Create hub — tabs for Diagrams, Documents, Decks, Blueprints, Cost review.
+ * Create pages: Diagrams, Documents, Decks, Video, Blueprints, Cost review. The page is in the address.
  *
- * @param {{ projectId: string }} props
+ * @param {{ projectId: string, tab?: string }} props
  */
-export function Create({ projectId }) {
-  const [activeTab, setActiveTab] = usePageState(`create-tab:${projectId}`, 'diagrams', (value) => TABS.some((tab) => tab.id === value));
+export function Create({ projectId, tab: wanted }) {
+  const known = (value) => TABS.includes(value);
+  const activeTab = known(wanted) ? wanted : 'diagrams';
+  // remembered so that an address without a tab opens the last one used
+  const [, setLastTab] = usePageState(`create-tab:${projectId}`, 'diagrams', known);
+  useEffect(() => { if (known(wanted)) setLastTab(wanted); }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+  const media = MEDIA_TABS.some((tab) => tab.id === activeTab);
 
   return (
     <div className="page create-hub">
       <PageHeader title="Create" description="Generate architecture diagrams, Word documents, slide decks, videos, blueprints and cost reviews from your repositories and knowledge." />
       <CreateActivity projectId={projectId} />
-      <div className="tab-bar" role="tablist" aria-label="Create">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`create-tab-${tab.id}`}
-            aria-selected={activeTab === tab.id}
-            aria-controls={`create-panel-${tab.id}`}
-            className={`tab-btn${activeTab === tab.id ? ' is-active' : ''}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {media && (
+        <div className="tab-bar" role="tablist" aria-label="Decks and video">
+          {MEDIA_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`create-tab-${tab.id}`}
+              aria-selected={activeTab === tab.id}
+              aria-controls={`create-panel-${tab.id}`}
+              className={`tab-btn${activeTab === tab.id ? ' is-active' : ''}`}
+              onClick={() => navigate(`/p/${projectId}/create/${tab.id}`)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div
-        role="tabpanel"
+        role={media ? 'tabpanel' : undefined}
         id={`create-panel-${activeTab}`}
-        aria-labelledby={`create-tab-${activeTab}`}
+        aria-labelledby={media ? `create-tab-${activeTab}` : undefined}
       >
         {activeTab === 'diagrams' ? (
           <Diagrams projectId={projectId} />

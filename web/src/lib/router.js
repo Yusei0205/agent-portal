@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
  * Supports:
  *   #/p/<projectId>/<tab>/<rest...>  — project routes
  *   #/<tab>                          — global routes
- *   #/                               — home (tab: 'projects')
+ *   #/p/<projectId>                  — the project's Overview
+ *   #/                               — home (App picks the landing page)
  *
  * @param {string} [hash]
  * @returns {{ tab: string, projectId: string | null, rest: string[] }}
@@ -19,7 +20,7 @@ export function parseRoute(hash = window.location.hash) {
   if (parts[0] === 'p' && parts[1]) {
     return {
       projectId: parts[1],
-      tab: parts[2] || 'sessions',
+      tab: parts[2] || 'overview',
       rest: parts.slice(3),
     };
   }
@@ -28,7 +29,14 @@ export function parseRoute(hash = window.location.hash) {
     return { projectId: null, tab: parts[0], rest: parts.slice(1) };
   }
 
-  return { projectId: null, tab: 'dashboard', rest: [] };
+  return { projectId: null, tab: 'home', rest: [] };
+}
+
+/** The hash's query, the text after `?`, or ''. */
+export function hashQuery() {
+  const hash = window.location.hash;
+  const at = hash.indexOf('?');
+  return at < 0 ? '' : hash.slice(at + 1);
 }
 
 /**

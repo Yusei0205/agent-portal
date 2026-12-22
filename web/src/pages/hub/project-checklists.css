@@ -3,9 +3,21 @@
 .checklist-toolbar, .checklist-actions, .checklist-provider { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .checklist-toolbar { justify-content: space-between; }
 .checklist-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
-.project-checklists .checklist-item, .checklist-providers { border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.checklist-providers, .project-checklists .checklist-form { border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .project-checklists label { display: grid; gap: 5px; flex: 1; min-width: 180px; }
 .project-checklists input, .project-checklists select, .project-checklists textarea { width: 100%; box-sizing: border-box; }
 .project-checklists textarea { resize: vertical; }
 .project-checklists legend { padding: 0 6px; font-weight: 600; overflow-wrap: anywhere; max-width: 100%; }
 .project-checklists fieldset:disabled { opacity: .85; }
+.checklist-finding { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.project-checklists .checklist-form { border: 0; padding: 0; margin: 0; }
+.checklist-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.checklist-group > summary { font-weight: 600; cursor: pointer; padding: 6px 0; }
+.project-checklists .checklist-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-top: 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.checklist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.checklist-requirement { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checklist-waiting { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checklist-resource { min-width: 0; max-width: 100%; }
+.project-checklists .checklist-row input[type=checkbox] { width: auto; }
+.checklist-bulk { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; position: sticky; top: 0; z-index: 1; background: var(--surface-1); }
+.project-checklists .checklist-bulk label { flex: 0 1 200px; }

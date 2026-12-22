@@ -11,7 +11,7 @@ async function newProject(api: Api, name: string): Promise<string> {
 }
 
 async function openChecklists(p: Page, id: string): Promise<void> {
-  await p.goto(`/#/p/${id}/setup/checklists`);
+  await p.goto(`/#/p/${id}/readiness`);
   await p.getByRole('heading', { name: 'Deployment & security' }).waitFor();
 }
 
@@ -27,7 +27,7 @@ e2e('checklist approval and notes survive a reload', async ({ api, page, artifac
   const p = await page();
   await openChecklists(p, id);
   await p.getByRole('button', { name: 'Add requirement' }).click();
-  const row = p.locator('fieldset.checklist-item');
+  const row = p.locator('fieldset.checklist-form');
   await row.waitFor();
   assert.equal(await row.count(), 1);
   await row.getByLabel('Configuration / review requirement').fill('Release verification');
@@ -42,7 +42,10 @@ e2e('checklist approval and notes survive a reload', async ({ api, page, artifac
 
   await p.reload();
   await p.getByRole('heading', { name: 'Deployment & security' }).waitFor();
-  const reloaded = p.locator('fieldset.checklist-item');
+  artifacts.note('The page opens on Open items and one-line rows: the approved row is under All, and Details opens its form.');
+  await p.getByRole('button', { name: /^All \d+$/ }).click();
+  await p.getByRole('button', { name: 'Details', exact: true }).click();
+  const reloaded = p.locator('fieldset.checklist-form');
   await reloaded.first().waitFor();
   await artifacts.screenshot(p, 'after reload');
 
@@ -99,12 +102,12 @@ e2e('stale checklist saves answer a conflict instead of overwriting', async ({ a
   await openChecklists(a, id);
   await openChecklists(b, id);
   await a.getByRole('button', { name: 'Add requirement' }).click();
-  await a.locator('fieldset.checklist-item').last().getByLabel('Configuration / review requirement').fill('Saved in tab A');
+  await a.locator('fieldset.checklist-form').last().getByLabel('Configuration / review requirement').fill('Saved in tab A');
   await a.getByRole('button', { name: 'Save changes' }).click();
   await a.getByRole('status').filter({ hasText: 'Checklist saved.' }).waitFor();
 
   await b.getByRole('button', { name: 'Add requirement' }).click();
-  await b.locator('fieldset.checklist-item').last().getByLabel('Configuration / review requirement').fill('Saved in tab B');
+  await b.locator('fieldset.checklist-form').last().getByLabel('Configuration / review requirement').fill('Saved in tab B');
   await b.getByRole('button', { name: 'Save changes' }).click();
   const alert = b.getByRole('alert');
   await alert.waitFor();

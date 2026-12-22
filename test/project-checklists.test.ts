@@ -37,6 +37,7 @@ describe('project deployment and security checklists', () => {
       fs.writeFile(path.join(root, 'app.cs'), 'class App {}'),
       fs.writeFile(path.join(root, 'unknown.xyz'), 'arbitrary language'),
       fs.writeFile(path.join(root, 'infra', 'main.tf'), 'resource "aws_s3_bucket" "assets" {}\nresource "azurerm_storage_account" "archive" {}\nresource "google_storage_bucket" "backup" {}'),
+      fs.mkdir(path.join(root, '.github', 'workflows'), { recursive: true }).then(() => fs.writeFile(path.join(root, '.github', 'workflows', 'deploy.yml'), 'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: npx cdk deploy --all')),
       fs.writeFile(path.join(root, '.env'), 'DO_NOT_EXPORT=super-secret-value\nAWS_ACCESS_KEY_ID=secret'),
     ]);
     for (const [role, email] of [['viewer', 'check-view@example.com'], ['outsider', 'check-out@example.com'], ['editor', 'check-edit@example.com']]) {
@@ -66,7 +67,7 @@ describe('project deployment and security checklists', () => {
     assert.ok(doc.items.every((i) => i.status === 'pending'));
     assert.ok(doc.items.some((i) => i.requirement.includes('DATABASE_URL') && i.evidence.includes('service/main.py:2')));
     assert.doesNotMatch(JSON.stringify(doc), /super-secret-value|AWS_ACCESS_KEY_ID|DO_NOT_EXPORT/);
-    assert.equal(doc.analysis[0].files, 6);
+    assert.equal(doc.analysis[0].files, 7);
   });
 
   it('saves categories, resources, requirements, evidence, custom providers and review status', async () => {
@@ -170,7 +171,7 @@ describe('project deployment and security checklists', () => {
     const doc = (await get()).checklist;
     const base = { ...doc.items[1], status: 'pending' as const };
     const cite = { kind: 'doc', doc: 'design-1a2b3c.md', section: 'Costs' };
-    const rows = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive'].map((kind, n) => ({ ...base, id: `life-${n}`, kind, owner: 'client', waitingFor: 'IAM role from client', needCitations: [cite], doneCitations: [cite] }));
+    const rows = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive', 'infra', 'recovery'].map((kind, n) => ({ ...base, id: `life-${n}`, kind, owner: 'client', waitingFor: 'IAM role from client', needCitations: [cite], doneCitations: [cite] }));
     doc.items.push(...rows as never[]);
     const ok = await save(doc);
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
@@ -178,6 +179,7 @@ describe('project deployment and security checklists', () => {
     const row = stored.items.find((i) => i.id === 'life-4')!;
     assert.equal(row.kind, 'third_party'); assert.equal(row.owner, 'client'); assert.equal(row.waitingFor, 'IAM role from client');
     assert.deepEqual(row.needCitations, [cite]);
+    assert.deepEqual(['life-6', 'life-7'].map((id) => stored.items.find((i) => i.id === id)!.kind), ['infra', 'recovery']);
     const person = { kind: 'person', by: 'x', at: 'now', statement: 'trust me' };
     const bad = structuredClone(stored); (bad.items.find((i) => i.id === 'life-0') as Json).doneCitations = [person];
     assert.equal((await save(bad)).status, 400);
@@ -266,9 +268,9 @@ describe('project deployment and security checklists', () => {
     assert.equal(json.items.find((i) => i.id === 'life-2')!.legacyApproved, true);
   });
 
-  it('Markdown export lists all six kinds with owner, waiting-for and status', async () => {
+  it('Markdown export lists all eight kinds with owner, waiting-for and status', async () => {
     const md = String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body);
-    for (const heading of ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go\\-live']) assert.match(md, new RegExp(`## ${heading.replace('\\-', '-')}`));
+    for (const heading of ['Setup', 'Build', 'Deployment', 'Security', 'Third party', 'Go\\-live', 'Infra', 'Recovery']) assert.match(md, new RegExp(`## ${heading.replace('\\-', '-')}`));
     assert.match(md, /Owner: client/);
     assert.match(md, /Waiting for: IAM role from client/);
     assert.match(md, /Status: approved/);
@@ -301,6 +303,117 @@ describe('project deployment and security checklists', () => {
     assert.deepEqual(analysis.providers, []);
     assert.equal(analysis.files, 2);
     assert.ok(analysis.warnings.some((w) => w.includes('limits')));
+  });
+  describe('readiness rows', () => {
+    const readiness = async (category: string) => (await get()).checklist.items.find((i) => i.category === category) as Json | undefined;
+    const workflow = () => path.join(root, '.github', 'workflows', 'deploy.yml');
+
+    it('readiness rows are generated with findings', async () => {
+      const row = (await readiness('Per-stack deploy'))!;
+      assert.equal(row.finding.state, 'missing');
+      assert.equal(row.fix.action, 'session');
+      assert.match(row.fix.goal, /service/);
+      assert.equal(row.resource, 'service');
+    });
+
+    it('alerts row', async () => {
+      const row = (await readiness('Pipeline alerts'))!;
+      assert.equal(row.kind, 'deployment'); assert.equal(row.resource, 'Project');
+      assert.equal(row.finding.state, 'missing');
+      assert.equal(row.finding.detail, 'No deploy workflows selected');
+      assert.deepEqual(row.fix, { action: 'tab', tab: 'pipelines' });
+    });
+
+    it('regenerate keeps edits, refreshes finding', async () => {
+      const doc = (await get()).checklist;
+      doc.items.find((i) => i.category === 'Per-stack deploy')!.notes = 'my note';
+      assert.equal((await save(doc)).status, 200);
+      await fs.writeFile(workflow(), 'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: npx cdk deploy Api --exclusively');
+      assert.equal((await generate((await get()).checklist.revision)).status, 200);
+      const row = (await readiness('Per-stack deploy'))!;
+      assert.equal(row.notes, 'my note');
+      assert.equal(row.finding.state, 'found');
+      assert.equal(row.fix, undefined);
+    });
+
+    it('readiness rows store no evidence; the finding carries current evidence', async () => {
+      const stored = (category: string) => (readChecklist(projectId) as Promise<Json>).then((d) => d.items.find((i: Json) => i.category === category));
+      assert.deepEqual((await stored('Per-stack deploy')).evidence, []);
+      assert.deepEqual((await stored('CI/CD pipeline')).evidence, []);
+      await fs.writeFile(workflow(), 'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: npx cdk deploy --all');
+      assert.equal((await generate((await get()).checklist.revision)).status, 200);
+      assert.deepEqual((await readiness('Per-stack deploy'))!.finding.evidence, ['service/.github/workflows/deploy.yml:7']);
+      assert.match(String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body), /Finding: missing \(.*\); evidence: service\/\.github\/workflows\/deploy\.yml:7/);
+      await fs.writeFile(workflow(), 'on:\n  push:\n    branches: [main]\njobs:\n  d:\n    steps:\n      - run: npx cdk deploy Api --exclusively');
+      assert.equal((await generate((await get()).checklist.revision)).status, 200);
+      const row = (await readiness('Per-stack deploy'))!;
+      assert.equal(row.finding.state, 'found');
+      assert.deepEqual(row.finding.evidence, []);
+      assert.deepEqual(row.evidence, []);
+    });
+
+    it('deleted readiness row stays deleted', async () => {
+      const doc = (await get()).checklist;
+      const gone = doc.items.find((i) => i.category === 'Tests before deploy')!.id;
+      doc.items = doc.items.filter((i) => i.id !== gone);
+      assert.equal((await save(doc)).status, 200);
+      assert.equal((await generate((await get()).checklist.revision)).status, 200);
+      const next = (await get()).checklist;
+      assert.ok(!next.items.some((i) => i.id === gone));
+      assert.ok(next.suppressed.includes(gone));
+    });
+
+    it('client-sent finding is dropped', async () => {
+      const doc = (await get()).checklist;
+      const row = doc.items.find((i) => i.category === 'Per-stack deploy') as Json;
+      row.finding = { state: 'found', detail: 'forged', evidence: [], fixGoal: '' };
+      row.fix = { action: 'tab', tab: 'pipelines' };
+      assert.equal((await save(doc)).status, 200);
+      const stored = (await readChecklist(projectId))!.items.find((i) => i.id === row.id) as Json;
+      assert.equal(stored.finding, undefined); assert.equal(stored.fix, undefined);
+    });
+
+    it('truncated scan', async () => {
+      const big = path.join(root, 'trunc');
+      await fs.mkdir(big, { recursive: true });
+      await fs.writeFile(path.join(big, 'large.txt'), 'x'.repeat(130000));
+      const a = await analyzeRepository(big, { id: 'trunc', name: 'trunc', status: 'ready' });
+      const f = Object.values(a.findings!).find((x) => x.state === 'missing')!;
+      assert.match(f.detail, /analysis was cut short/);
+    });
+
+    it('a repo that is not ready has no findings', async () => {
+      const a = await analyzeRepository(root, { id: 'c', name: 'c', status: 'cloning' });
+      assert.equal(a.findings, undefined);
+    });
+
+    it('a clone that is missing on this server gives no findings and no rows', async () => {
+      const a = await analyzeRepository(path.join(root, 'nowhere'), { id: 'nowhere', name: 'nowhere', status: 'ready' });
+      assert.ok(a.warnings.length);
+      assert.equal(a.findings, undefined);
+      const rows = generateChecklist(null, [a]).items.filter((i) => i.resource === 'nowhere' && i.category === 'CI/CD pipeline');
+      assert.equal(rows.length, 0);
+    });
+
+    it('a failure reading the alert settings does not fail the read', async () => {
+      const { setSettingsRepository, clearSettingsRepository, getSettingsRepository } = await import('../server/repositories/settings.ts');
+      const prior = getSettingsRepository();
+      const { SqliteSettingsRepository } = await import('../server/repositories/settings-sqlite.ts');
+      const real = new SqliteSettingsRepository();
+      setSettingsRepository(new Proxy(real, { get: (t, k) => { const v = (t as any)[k]; return k === 'getSecret' ? async () => { throw new Error('dynamo down'); } : typeof v === 'function' ? v.bind(t) : v; } }) as never);
+      try {
+        const r = await fetchJson(baseUrl, url(), { cookie });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        const row = ((r.body as Json).checklist.items as Json[]).find((i) => i.category === 'Pipeline alerts')!;
+        assert.equal(row.finding.detail, 'Alert settings could not be read');
+        assert.deepEqual(row.fix, { action: 'tab', tab: 'pipelines' });
+      } finally { if (prior) setSettingsRepository(prior); else clearSettingsRepository(); }
+    });
+
+    it('export shows findings', async () => {
+      const md = String((await fetchJson(baseUrl, `${url()}/export?format=markdown`, { cookie })).body);
+      assert.match(md, /Finding: missing/);
+    });
   });
   describe('final review fixes', () => {
     const model = { engine: 'claude-code' as const, credentialId: null, model: 'haiku-x', label: 'x' };

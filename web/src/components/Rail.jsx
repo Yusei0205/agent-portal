@@ -1,7 +1,7 @@
 /**
- * Rail — sectioned navigation sidebar.
+ * Rail — the places of the portal (lib/places.js), in two groups.
  *
- * Flat sections (no dropdowns), project picker card, draggable resize
+ * A project picker card, draggable resize
  * separator, collapsed icon-only mode with portal-rendered tooltips,
  * and mobile off-canvas drawer support.
  */
@@ -11,7 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Icon } from './Icon.jsx';
 import { navigate, href } from '../lib/router.js';
 import { useActiveTemplate } from '../lib/theme.js';
-import { UiLevelSwitch, useUiLevel } from './UiLevel.jsx';
+import { PLACES, placeOf, sectionsFor, sectionHref } from '../lib/places.js';
 
 // ── Local storage keys ────────────────────────────────────────────────────────
 
@@ -24,94 +24,9 @@ export const MIN_RAIL_W       = 200;
 export const MAX_RAIL_W       = 320;
 export const COLLAPSED_RAIL_W = 56;
 
-// ── Nav sections config ───────────────────────────────────────────────────────
-// projectScoped (section): ALL items in the section need an active project.
-// projectScoped (item):    Only this item needs an active project (section may be mixed).
-// dualScope: item links to /p/:pid/tab when a project exists, else to /:tab.
-// badge:     show inboxCount badge / dot  (only used via top-bar now).
-// adminOnly: hide from non-admin users.
-// subTab:    default sub-route appended to the nav link (e.g. 'git' for connections).
-// activeFor: extra tab names that should also highlight this rail item.
-// advanced:  only shown in Advanced mode (keep in sync with ADVANCED_TABS in lib/uiLevel.js).
-
-const NAV_SECTIONS = [
-  {
-    id: 'portal',
-    label: '',
-    items: [
-      { tab: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
-      { tab: 'inbox', label: 'Inbox', icon: 'inbox', badge: true },
-      { tab: 'usage', label: 'Usage', icon: 'chart', advanced: true },
-    ],
-  },
-  {
-    // Where the day's work happens.
-    id: 'work',
-    label: 'Work',
-    projectScoped: true,
-    items: [
-      { tab: 'sessions',   label: 'Sessions',   icon: 'terminal'  },
-      { tab: 'automations', label: 'Workflows', icon: 'workflow' },
-      // repositories are a tab of Workspaces; project setup (team, permissions) is reached from there
-      { tab: 'workspaces', label: 'Workspaces', icon: 'projects', activeFor: ['setup'], advanced: true },
-      // defaults to /p/:pid/reviews/code; also highlights for the legacy 'review' and 'branchscans' tabs
-      { tab: 'reviews',    label: 'Reviews',    icon: 'git-pull-request', subTab: 'code', activeFor: ['review', 'branchscans'] },
-    ],
-  },
-  {
-    id: 'project-tools',
-    label: 'Project tools',
-    projectScoped: true,
-    secondary: true,
-    items: [
-      { tab: 'tests',      label: 'Tests',      icon: 'flask',  advanced: true },
-      { tab: 'tickets',    label: 'Tickets',    icon: 'ticket', advanced: true },
-      { tab: 'mail',       label: 'Mail',       icon: 'inbox',  advanced: true },
-    ],
-  },
-  {
-    // What agents read and produce.
-    id: 'knowledge',
-    label: 'Knowledge',
-    projectScoped: true,
-    items: [
-      { tab: 'knowledge', label: 'Knowledge', icon: 'knowledge' },
-      { tab: 'create',    label: 'Create',    icon: 'sparkles'  },
-      { tab: 'vault',     label: 'Vault',     icon: 'archive'   },
-    ],
-  },
-  {
-    // What the portal signs in to: code hosts, model providers and AWS, tools. One page with tabs.
-    id: 'connect',
-    label: 'Connect',
-    secondary: true,
-    items: [
-      { tab: 'connect', label: 'Connections', icon: 'plug', subTab: 'code-hosts', activeFor: ['connect'], advanced: true },
-    ],
-  },
-  {
-    // How the agent behaves: your own .kiro, .claude and .aws folders.
-    id: 'agents',
-    label: 'Agents',
-    secondary: true,
-    items: [
-      { tab: 'config', label: 'Agent setup', icon: 'file-cog', advanced: true },
-    ],
-  },
-  {
-    // Portal-wide policy and access.
-    id: 'portal-admin',
-    label: 'Portal',
-    secondary: true,
-    items: [
-      { tab: 'settings', label: 'Settings',   icon: 'settings' },
-      { tab: 'users',    label: 'Users',      icon: 'shield-user', adminOnly: true, advanced: true },
-      { tab: 'agentcore', label: 'AgentCore', icon: 'chart', adminOnly: true, advanced: true },
-      { tab: 'api',      label: 'API access', icon: 'code-2', advanced: true },
-      { tab: 'feedback', label: 'Feedback',   icon: 'inbox', advanced: true },
-      { tab: 'help',     label: 'Help',       icon: 'help', activeFor: ['onboarding'] },
-    ],
-  },
+const GROUPS = [
+  { scope: 'project', label: 'Project' },
+  { scope: 'portal', label: 'Portal' },
 ];
 
 // ── Mobile breakpoint hook ────────────────────────────────────────────────────
@@ -134,29 +49,6 @@ function useIsMobile(breakpoint = 900) {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function getItemHref(item, navProjectId) {
-  if (item.dualScope) {
-    return navProjectId ? href(navProjectId, item.tab) : `#/${item.tab}`;
-  }
-  if (item.subTab) {
-    return `#/${item.tab}/${item.subTab}`;
-  }
-  return `#/${item.tab}`;
-}
-
-function isItemActive(item, route, navProjectId, section) {
-  const isProjectScoped = section.projectScoped || item.projectScoped;
-
-  if (isProjectScoped) {
-    const tabMatches = [item.tab, ...(item.activeFor || [])];
-    return route.projectId === navProjectId && tabMatches.includes(route.tab);
-  }
-  if (item.dualScope) {
-    return route.tab === item.tab;
-  }
-  return !route.projectId && [item.tab, ...(item.activeFor || [])].includes(route.tab);
-}
 
 function initials(name) {
   if (!name) return '?';
@@ -362,9 +254,9 @@ function ProjectPicker({ projects, currentProjectId, onSelect, collapsed }) {
           </a>
           {currentProject && (
             <a
-              href={`#/p/${encodeURIComponent(currentProject.id)}/setup`}
+              href={`#/p/${encodeURIComponent(currentProject.id)}/settings/repositories`}
               className="picker-footer-link"
-              onClick={() => { setOpen(false); navigate(`/p/${currentProject.id}/setup`); }}
+              onClick={() => { setOpen(false); navigate(`/p/${currentProject.id}/settings/repositories`); }}
               aria-label={`Project settings for ${currentProject.name}`}
             >
               <Icon name="sliders" size={13} />
@@ -385,77 +277,47 @@ function ProjectPicker({ projects, currentProjectId, onSelect, collapsed }) {
   );
 }
 
-// ── NavSection ────────────────────────────────────────────────────────────────
+// ── NavGroup ──────────────────────────────────────────────────────────────────
 
-function NavSection({
-  section, route, navProjectId, user, inboxCount, onNavigate, collapsed,
+function NavGroup({
+  group, route, navProjectId, user, inboxCount, onNavigate, collapsed, setup,
 }) {
-  const containsRoute = section.items.some((item) => [item.tab, ...(item.activeFor || [])].includes(route.tab));
-  const [expanded, setExpanded] = useState(containsRoute);
-  useEffect(() => { if (containsRoute) setExpanded(true); }, [containsRoute, route.tab]);
-  const disclosure = section.secondary && !collapsed;
-  const uiLevel = useUiLevel();
-  const visibleItems = section.items.filter(
-    (item) => (!item.adminOnly || user?.is_admin) && (!item.advanced || uiLevel === 'advanced'),
-  );
-
-  if (visibleItems.length === 0) return null;
-
-  const sectionId = `nav-section-${section.id}`;
+  const current = placeOf(route)?.place.id;
+  const labelId = `nav-group-${group.scope}`;
 
   return (
-    <div role="group" aria-labelledby={collapsed || !section.label ? undefined : sectionId} className="rail-section">
-      {/* Section heading — visible when expanded; thin divider when collapsed */}
+    <div role="group" aria-labelledby={collapsed ? undefined : labelId} className="rail-section">
+      {/* Group heading — visible when expanded; thin divider when collapsed */}
       {collapsed ? (
         <div className="rail-section-divider" aria-hidden="true" />
-      ) : disclosure ? (
-        <button type="button" id={sectionId} className="rail-section-toggle" aria-expanded={expanded} aria-controls={`${sectionId}-items`} onClick={() => setExpanded((value) => !value)}>
-          {section.label}<Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} aria-hidden="true" />
-        </button>
-      ) : section.label ? (
-        <div id={sectionId} className="rail-section-label" aria-hidden="true">
-          {section.label}
-        </div>
-      ) : null}
+      ) : (
+        <div id={labelId} className="rail-section-label" aria-hidden="true">{group.label}</div>
+      )}
 
-      <ul id={`${sectionId}-items`} className="rail-section-list" aria-label={section.label} hidden={disclosure && !expanded}>
-        {visibleItems.map((item) => {
-          // Item is disabled when it requires a project but none is selected
-          const isProjectScoped = section.projectScoped || item.projectScoped;
-          const disabled = isProjectScoped && !navProjectId;
+      {/* why the places are disabled, for screen readers */}
+      {group.scope === 'project' && !navProjectId && <span id="rail-need-project" hidden>Choose a project first</span>}
 
-          // Build the href
-          let linkHref;
-          if (isProjectScoped) {
-            if (navProjectId) {
-              linkHref = item.subTab
-                ? href(navProjectId, item.tab, item.subTab)
-                : href(navProjectId, item.tab);
-            } else {
-              linkHref = '#';
-            }
-          } else {
-            linkHref = getItemHref(item, navProjectId);
-          }
-
-          const active = isItemActive(item, route, navProjectId, section);
-
-          const tooltipText = disabled ? 'Choose a project first' : item.label;
-          const cls = [
-            'rail-link',
-            active   ? 'is-active'   : '',
-            disabled ? 'is-disabled' : '',
-          ].filter(Boolean).join(' ');
+      <ul className="rail-section-list" aria-label={group.label}>
+        {PLACES.filter((p) => p.scope === group.scope).map((p) => {
+          // A project place cannot open without a project
+          const disabled = p.scope === 'project' && !navProjectId;
+          const active = current === p.id;
+          const counted = p.id === 'overview' && setup && setup.requiredOpen > 0 && !setup.loading;
+          const label = counted ? `${p.label} ${setup.done}/${setup.total}` : p.label;
+          const name = counted ? `${p.label}, ${setup.done} of ${setup.total} done` : label;
+          const unread = p.id === 'inbox' && inboxCount > 0;
 
           return (
-            <li key={item.tab}>
+            <li key={p.id}>
               <a
-                href={disabled ? '#' : linkHref}
-                className={cls}
+                href={disabled ? '#' : sectionHref(sectionsFor(p, user)[0], navProjectId)}
+                className={['rail-link', active && 'is-active', disabled && 'is-disabled'].filter(Boolean).join(' ')}
                 aria-current={active ? 'page' : undefined}
                 aria-disabled={disabled ? 'true' : undefined}
-                aria-label={item.badge && inboxCount > 0 ? `${item.label} (${inboxCount} unread)` : item.label}
-                data-tooltip={tooltipText}
+                aria-describedby={disabled ? 'rail-need-project' : undefined}
+                aria-label={unread ? `${label} (${inboxCount} unread)` : name}
+                title={disabled && !collapsed ? 'Choose a project first' : undefined}
+                data-tooltip={disabled ? 'Choose a project first' : label}
                 onClick={disabled ? (e) => e.preventDefault() : onNavigate}
               >
                 {active && (
@@ -466,9 +328,9 @@ function NavSection({
                     transition={{ type: 'spring', stiffness: 500, damping: 38 }}
                   />
                 )}
-                <Icon name={item.icon} size={16} aria-hidden="true" />
-                <span>{item.label}</span>
-                {item.badge && inboxCount > 0 && <span className="rail-inbox-count" aria-hidden="true">{inboxCount > 99 ? '99+' : inboxCount}</span>}
+                <Icon name={p.icon} size={16} aria-hidden="true" />
+                <span>{label}</span>
+                {unread && <span className="rail-inbox-count" aria-hidden="true">{inboxCount > 99 ? '99+' : inboxCount}</span>}
               </a>
             </li>
           );
@@ -551,6 +413,7 @@ export function RailSeparator({ railWidth, onWidthChange, onToggleCollapse, coll
  *   onToggleCollapse: () => void,
  *   railWidth:        number,
  *   onRailWidthChange:(w: number, persist: boolean) => void,
+ *   setupProgress?:   object,  // setupProgress() for navProjectId, loaded in App
  * }} props
  */
 export function Rail({
@@ -564,6 +427,7 @@ export function Rail({
   onToggleCollapse,
   railWidth,
   onRailWidthChange,
+  setupProgress,
 }) {
   // Last-selected project persisted in localStorage
   const [lastProjectId, setLastProjectId] = useState(() => {
@@ -649,7 +513,7 @@ export function Rail({
     setLastProjectId(pid || '');
     try { localStorage.setItem(LS_LAST_PID, pid || ''); } catch {}
     if (pid) {
-      navigate(`/p/${pid}/sessions`);
+      navigate(`/p/${pid}/overview`);
     } else {
       navigate('/projects');
     }
@@ -738,23 +602,21 @@ export function Rail({
           />
         </div>
 
-        {/* Simple / Advanced: Simple shows the core pages only */}
-        <UiLevelSwitch collapsed={effectiveCollapsed} />
-
-        {/* Sectioned nav — only this region scrolls */}
+        {/* Places — only this region scrolls */}
         <div className="rail-nav-outer" ref={navOuterRef}>
           <div className="rail-nav-wrap" ref={navWrapRef}>
             <nav aria-label="Main">
-              {NAV_SECTIONS.map((section) => (
-                <NavSection
-                  key={section.id}
-                  section={section}
+              {GROUPS.map((group) => (
+                <NavGroup
+                  key={group.scope}
+                  group={group}
                   route={route}
                   navProjectId={navProjectId}
                   user={user}
                   inboxCount={inboxCount}
                   onNavigate={onNavigate}
                   collapsed={effectiveCollapsed}
+                  setup={setupProgress}
                 />
               ))}
             </nav>

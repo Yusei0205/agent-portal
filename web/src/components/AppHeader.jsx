@@ -1,61 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { Breadcrumb } from './Breadcrumb.jsx';
 import { Icon } from './Icon.jsx';
+import { placeOf, sectionsFor, sectionHref } from '../lib/places.js';
 import { href } from '../lib/router.js';
 import { getTheme, setTheme } from '../lib/theme.js';
 
 // ── Breadcrumb derivation ─────────────────────────────────────────────────────
 
-const PAGE_NAMES = {
-  dashboard:    'Dashboard',
-  usage:        'Usage',
-  sessions:     'Sessions',
-  workspaces:   'Workspaces',
-  reviews:      'Reviews',
-  knowledge:    'Knowledge',
-  vault:        'Vault',
-  create:       'Create',
-  integrations: 'Integrations',
-  setup:        'Setup',
-  projects:     'Projects',
-  inbox:        'Inbox',
-  feedback:     'Feedback',
-  help:         'Help',
-  onboarding:   'Dev onboarding',
-  connections:  'Connections',
-  api:          'API access',
-  users:        'Users',
-  settings:     'Settings',
-  tests:        'Tests',
-  tickets:      'Tickets',
-  credentials:  'Credentials',
-  config:       'Configuration',
-  'loop-specs': 'Loop specs',
-};
-
-/** Converts a route tab slug to title case: "loop-specs" → "Loop specs" */
-function toTitleCase(str) {
-  if (!str) return '';
-  const s = str.replace(/-/g, ' ');
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function deriveBreadcrumb(route, projects) {
+/** project › place › section, from lib/places.js. */
+function deriveBreadcrumb(route, projects, user) {
   const parts = [];
-
-  if (route.projectId) {
-    const project = projects?.find(p => p.id === route.projectId);
-    parts.push({
-      label: project?.name ?? 'Project',
-      href: href(route.projectId, 'sessions'),
-    });
-    if (route.tab) {
-      parts.push({ label: PAGE_NAMES[route.tab] ?? toTitleCase(route.tab) });
-    }
-  } else if (route.tab) {
-    parts.push({ label: PAGE_NAMES[route.tab] ?? toTitleCase(route.tab) });
+  const { projectId } = route;
+  if (projectId) {
+    const project = projects?.find(p => p.id === projectId);
+    parts.push({ label: project?.name ?? 'Project', href: href(projectId, 'overview') });
   }
-
+  const at = placeOf(route);
+  if (!at) {
+    // an address outside the menu (Page not found)
+    const word = (route.tab || '').replace(/-/g, ' ');
+    if (word) parts.push({ label: word.charAt(0).toUpperCase() + word.slice(1) });
+    return parts;
+  }
+  parts.push({ label: at.place.label, href: sectionHref(sectionsFor(at.place, user)[0], projectId) });
+  if (at.section.label !== at.place.label) parts.push({ label: at.section.label });
   return parts;
 }
 
@@ -240,7 +208,7 @@ function ThemeToggle() {
  * }} props
  */
 export function AppHeader({ route, user, projects, inboxCount, onOpenPalette, onOpenShortcuts, onSignOut }) {
-  const breadcrumbParts = deriveBreadcrumb(route, projects);
+  const breadcrumbParts = deriveBreadcrumb(route, projects, user);
 
   return (
     <header className="app-header" role="banner">

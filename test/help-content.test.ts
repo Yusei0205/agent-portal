@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 // @ts-expect-error — plain JS module without type declarations
 import { HELP_GROUPS, HELP_TOPICS, searchHelp, pageHref, plainText } from '../web/src/lib/help-content.js';
 // @ts-expect-error — plain JS module without type declarations
+import { PLACES } from '../web/src/lib/places.js';
+// @ts-expect-error — plain JS module without type declarations
 import { TUTORIAL_LESSONS } from '../web/src/lib/portal-tutorial.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,19 +41,21 @@ describe('help content', () => {
     }
   });
 
-  it('covers every page in the rail', () => {
-    const rail = read('web/src/components/Rail.jsx');
-    const railTabs = [...rail.matchAll(/\{ tab: '([a-z-]+)'/g)].map((m) => m[1]).filter((t) => t !== 'help');
-    const linked = new Set(HELP_TOPICS.filter((t: any) => t.page).map((t: any) => t.page.tab));
-    for (const tab of railTabs) assert.ok(linked.has(tab), `rail page "${tab}" has no help topic`);
+  it('covers every section of every place in the menu', () => {
+    const address = (p: any) => `${p.project || p.scope === 'project' ? 'project' : 'portal'} ${[p.tab, p.sub].filter(Boolean).join('/')}`;
+    const linked = new Set(HELP_TOPICS.flatMap((t: any) => [t.page, ...(t.morePages || [])]).filter(Boolean).map(address));
+    const sections = PLACES.flatMap((p: any) => p.sections.map((s: any) => ({ ...s, scope: p.scope }))).filter((s: any) => s.id !== 'help');
+    assert.ok(sections.length > 40, `the menu has ${sections.length} sections`);
+    assert.deepEqual(sections.map(address).filter((a: string) => !linked.has(a)), [], 'sections without a help topic');
   });
 
   it('links only to routes the app renders', () => {
     const app = read('web/src/App.jsx');
     for (const t of HELP_TOPICS) {
-      if (!t.page) continue;
-      const scope = t.page.project ? 'route.projectId &&' : '!route.projectId &&';
-      assert.ok(app.includes(`${scope} route.tab === '${t.page.tab}'`), `${t.id}: no ${t.page.project ? 'project' : 'portal'} route "${t.page.tab}"`);
+      for (const page of [t.page, ...(t.morePages || [])].filter(Boolean)) {
+        const scope = page.project ? 'route.projectId &&' : '!route.projectId &&';
+        assert.ok(app.includes(`${scope} route.tab === '${page.tab}'`), `${t.id}: no ${page.project ? 'project' : 'portal'} route "${page.tab}"`);
+      }
     }
   });
 

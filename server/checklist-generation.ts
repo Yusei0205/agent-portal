@@ -81,7 +81,7 @@ function prompt(o: { project: string; repos: { name: string; slug: string; branc
     o.docs ? 'Project documents (solution design, FSD, notes) are in docs/md/ in your working folder.' : '',
     'Attached files, if any, are in your working folder.',
     o.targets.length ? `Deployment targets already listed: ${o.targets.join(', ')}.` : '',
-    `Give rows of six kinds: "setup", "build", "deployment", "security", "third_party" and "golive". A row is one thing to do that the sources show is needed; leave out what they do not support.`,
+    `Give rows of ${KINDS.length} kinds: ${KINDS.map((k) => `"${k}"`).join(', ')}. A row is one thing to do that the sources show is needed; leave out what they do not support.`,
     `Every row cites why it is needed in "needCitations", with sources the portal can open and check (at most 5 per row; a row with none is sent back): ${CITATION_SHAPES}`,
     `"owner" is "team" (us), "client" or "vendor". Third-party rows name who must act, and every row we are waiting on says what we wait for and from whom in "waitingFor".`,
     `Write ${ROWS_FILE} in your working folder (not inside repos/), at most ${MAX_ROWS} rows, in exactly this shape:`,

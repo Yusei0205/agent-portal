@@ -57,7 +57,7 @@
   color: var(--ink-3);
 }
 
-.help-topic { scroll-margin-top: 12px; gap: 14px; }
+.help-topic { scroll-margin-top: 12px; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .help-topic-head {
   display: flex;
   gap: 12px;

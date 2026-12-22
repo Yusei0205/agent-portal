@@ -42,12 +42,6 @@
     mode       = localStorage.getItem('portal-mode')        || mode;
   } catch (e) { /* storage blocked */ }
 
-  /* ── Simple / Advanced interface level (see web/src/lib/uiLevel.js) ── */
-  try {
-    var uiLevel = localStorage.getItem('portal-ui-level');
-    document.documentElement.setAttribute('data-ui-level', uiLevel === 'advanced' ? 'advanced' : 'simple');
-  } catch (e) { document.documentElement.setAttribute('data-ui-level', 'simple'); }
-
   /* ── Resolve effective mode ───────────────────────────────────────── */
   var effective = mode;
   if (mode === 'system') {

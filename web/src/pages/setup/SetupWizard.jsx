@@ -3,20 +3,13 @@ import { api } from '../../lib/api.js';
 import { WizardProgress } from '../../components/WizardProgress.jsx';
 import { DeployTarget } from './DeployTarget.jsx';
 import { AdminAccount } from './AdminAccount.jsx';
-import { ModelProvider } from './ModelProvider.jsx';
-import { CloudSecurity } from './CloudSecurity.jsx';
-import { CloudStorage } from './CloudStorage.jsx';
 import { ConfirmStep } from './ConfirmStep.jsx';
 
-const CLOUD_STEPS = ['target', 'account', 'provider', 'security', 'storage', 'confirm'];
-const LOCAL_STEPS = ['target', 'account', 'provider', 'confirm'];
+const STEPS = ['target', 'account', 'confirm'];
 
 const STEP_LABELS = {
   target:   'Deploy',
   account:  'Account',
-  provider: 'Provider',
-  security: 'Security',
-  storage:  'Storage',
   confirm:  'Confirm',
 };
 
@@ -30,15 +23,6 @@ export default function SetupWizard({ onDone }) {
     name: '',
     email: '',
     password: '',
-    provider: 'demo',
-    apiKey: '',
-    region: '',
-    authMethod: 'instance',
-    secretsArn: '',
-    s3Enabled: false,
-    s3Bucket: '',
-    s3Region: '',
-    s3Prefix: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -55,18 +39,16 @@ export default function SetupWizard({ onDone }) {
       .catch(() => {});
   }, []);
 
-  const steps = data.target === 'cloud' ? CLOUD_STEPS : LOCAL_STEPS;
-
   const update = (patch) => setData((d) => ({ ...d, ...patch }));
 
   const next = () => {
-    const idx = steps.indexOf(step);
-    if (idx < steps.length - 1) setStep(steps[idx + 1]);
+    const idx = STEPS.indexOf(step);
+    if (idx < STEPS.length - 1) setStep(STEPS[idx + 1]);
   };
 
   const back = () => {
-    const idx = steps.indexOf(step);
-    if (idx > 0) setStep(steps[idx - 1]);
+    const idx = STEPS.indexOf(step);
+    if (idx > 0) setStep(STEPS[idx - 1]);
   };
 
   const finish = async (finalData) => {
@@ -77,11 +59,8 @@ export default function SetupWizard({ onDone }) {
         name: finalData.name,
         email: finalData.email,
         password: finalData.password,
-        provider: finalData.provider,
-        apiKey: finalData.apiKey || undefined,
-        region: finalData.region || undefined,
-        authMethod: finalData.authMethod || undefined,
       });
+      window.location.hash = '#/settings?tab=provider&welcome=1';
       onDone();
     } catch (err) {
       setError(err.message || 'Setup failed');
@@ -97,7 +76,7 @@ export default function SetupWizard({ onDone }) {
           <span>Kyuubit Setup</span>
         </div>
 
-        <WizardProgress steps={steps} current={step} labels={STEP_LABELS} />
+        <WizardProgress steps={STEPS} current={step} labels={STEP_LABELS} />
 
         {error && (
           <div className="error-note" role="alert" style={{ marginBottom: '16px' }}>
@@ -117,33 +96,6 @@ export default function SetupWizard({ onDone }) {
 
         {step === 'account' && (
           <AdminAccount
-            data={data}
-            onChange={update}
-            onNext={next}
-            onBack={back}
-          />
-        )}
-
-        {step === 'provider' && (
-          <ModelProvider
-            data={data}
-            onChange={update}
-            onNext={next}
-            onBack={back}
-          />
-        )}
-
-        {step === 'security' && (
-          <CloudSecurity
-            data={data}
-            onChange={update}
-            onNext={next}
-            onBack={back}
-          />
-        )}
-
-        {step === 'storage' && (
-          <CloudStorage
             data={data}
             onChange={update}
             onNext={next}

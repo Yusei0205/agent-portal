@@ -16,7 +16,6 @@ import '@fontsource/ibm-plex-sans/600.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { applyTheme, fetchAndApplyTheme } from './lib/theme.js';
-import { applyUiLevel } from './lib/uiLevel.js';
 import { App } from './App.jsx';
 import { MotionRoot } from './components/MotionRoot.jsx';
 import './styles.css';
@@ -24,7 +23,6 @@ import './styles.css';
 // Apply saved template + mode before React renders (second application in case
 // theme-init.js missed something — inline styles win over CSS vars from init).
 applyTheme();
-applyUiLevel();
 
 const root = document.getElementById('root');
 if (root) {

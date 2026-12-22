@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 
-function read(key, fallback) {
+export function readPageState(key, fallback) {
   try { return JSON.parse(sessionStorage.getItem(`portal:page:${key}`)) ?? fallback; } catch { return fallback; }
 }
 function write(key, value) {
@@ -10,7 +10,7 @@ function write(key, value) {
 /** Small, tab-local preferences. Call from a component keyed by its page/project. */
 export function usePageState(key, fallback, validate = () => true) {
   const [value, setValue] = useState(() => {
-    const saved = read(key, fallback);
+    const saved = readPageState(key, fallback);
     return validate(saved) ? saved : fallback;
   });
   useEffect(() => { write(key, value); }, [key, value]);
@@ -22,7 +22,7 @@ export function usePageScroll(key, ref) {
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const positions = read('scroll', {});
+    const positions = readPageState('scroll', {});
     const wanted = Number(positions[key]) || 0;
     let observer;
     let timer;
@@ -51,7 +51,7 @@ export function usePageScroll(key, ref) {
       stop();
       events.forEach((event) => element.removeEventListener(event, stop));
       element.removeEventListener('scroll', capture);
-      const latest = read('scroll', {});
+      const latest = readPageState('scroll', {});
       delete latest[key];
       const bounded = Object.fromEntries(Object.entries(latest).slice(-39));
       // React may already have detached the keyed main node; its scrollTop then reads as zero.

@@ -5,9 +5,7 @@ import { Icon } from '../components/Icon.jsx';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useSort } from '../lib/useSort.jsx';
-import { HubContext, PageHeader, SectionHead } from '../components/PageHeader.jsx';
-import { navigate } from '../lib/router.js';
-import { ProjectRepositories } from './hub/ProjectHub.jsx';
+import { HubContext, PageHeader } from '../components/PageHeader.jsx';
 import { ProjectAws } from './ProjectAws.jsx';
 import { CodeMap } from './CodeMap.jsx';
 
@@ -154,7 +152,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
                 <label>Repositories</label>
                 <p className="field-hint">
                   This project has no repositories yet.{' '}
-                  <a href={`#/p/${projectId}/workspaces/repositories`} onClick={onClose}>
+                  <a href={`#/p/${projectId}/settings/repositories`} onClick={onClose}>
                     Add repositories
                   </a>{' '}
                   to include them in workspaces.
@@ -283,12 +281,12 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
   );
 }
 
-// ── Main page ─────────────────────────────────────────────────────────────────
+// ── Named groups ─────────────────────────────────────────────────────────────────
 
-function WorkspacesList({ projectId }) {
+/** The named groups under the repositories. `repos` is the page's own list. */
+export function WorkspacesList({ projectId, repos }) {
   const [workspaces, setWorkspaces] = useState([]);
   const { sorted: sortedWorkspaces, sortProps } = useSort(workspaces, { name: (ws) => ws.name, repos: (ws) => (ws.repo_ids ?? []).length, created: (ws) => ws.created_at });
-  const [repos, setRepos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [modal, setModal] = useState(null); // null | 'new' | { workspace }
@@ -299,12 +297,8 @@ function WorkspacesList({ projectId }) {
     setLoading(true);
     setError(null);
     try {
-      const [wsRes, repoRes] = await Promise.all([
-        api.get(`/api/projects/${projectId}/workspaces`),
-        api.get(`/api/projects/${projectId}/repos`),
-      ]);
+      const wsRes = await api.get(`/api/projects/${projectId}/workspaces`);
       setWorkspaces(wsRes.workspaces || []);
-      setRepos(repoRes.repos || []);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -314,24 +308,13 @@ function WorkspacesList({ projectId }) {
 
   useEffect(() => { load(); }, [load]);
 
-  // Reload data when the page becomes visible again — this covers:
-  // ① navigating away and back (hashchange fires, but also covers pageshow/focus)
-  // ② same-URL navigation in automated tests where hashchange may not fire
-  // ③ user returning to the tab from another window
+  // Reload when the person returns to the tab. Not on address changes: choosing a repository changes the address.
   useEffect(() => {
-    const refresh = () => load();
-    window.addEventListener('focus', refresh);
-    window.addEventListener('pageshow', refresh);
-    window.addEventListener('popstate', refresh);
-    const onHash = () => {
-      if (window.location.hash.includes('/workspaces')) load();
-    };
-    window.addEventListener('hashchange', onHash);
+    window.addEventListener('focus', load);
+    window.addEventListener('pageshow', load);
     return () => {
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('pageshow', refresh);
-      window.removeEventListener('popstate', refresh);
-      window.removeEventListener('hashchange', onHash);
+      window.removeEventListener('focus', load);
+      window.removeEventListener('pageshow', load);
     };
   }, [load]);
 
@@ -359,95 +342,93 @@ function WorkspacesList({ projectId }) {
   };
 
   return (
-    <div className="page">
+    <section className="stack" aria-labelledby="named-groups-title">
       <ConfirmDialog state={confirmState} />
       <ToastShelf toasts={toasts} onRemove={removeToast} />
-      <PageHeader title="Workspaces" description="Group repositories into named workspaces for agent runs.">
+      <div className="section-head">
+        <div>
+          <h2 id="named-groups-title">Named groups</h2>
+          <p className="muted">A group is a set of repositories a session can open together.</p>
+        </div>
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn"
           onClick={() => setModal('new')}
         >
           <Icon name="plus" size={14} />
-          New workspace
+          New group
         </button>
-      </PageHeader>
+      </div>
 
       {loading && <p className="muted">Loading…</p>}
       {error && <p className="error-note" role="alert">{error}</p>}
 
-      {!loading && !error && repos.length === 0 && (
-        <p className="muted" style={{ fontSize: '0.84rem' }}>
-          This project has no repositories.{' '}
-          <a href={`#/p/${projectId}/workspaces/repositories`}>Add repositories</a>{' '}
-          to include them in workspaces.
-        </p>
-      )}
-
       {!loading && !error && workspaces.length === 0 && (
         <div className="card">
-          <p className="muted">No workspaces yet.</p>
+          <p className="muted">No groups yet.</p>
         </div>
       )}
 
       {!loading && workspaces.length > 0 && (
-        <table className="data-table" aria-label="Workspaces">
-          <thead>
-            <tr>
-              <th {...sortProps('name')}>Name</th>
-              <th {...sortProps('repos')}>Repositories</th>
-              <th {...sortProps('created')}>Created</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {sortedWorkspaces.map((ws) => (
-              <tr key={ws.id}>
-                <td>
-                  <div>{ws.name}</div>
-                  {Boolean(ws.default_auto_merge) && <span className="badge badge-info">AI review and merge · All tools</span>}
-                  {(ws.default_engine || ws.default_agent || ws.default_model) && (
-                    <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
-                      {[
-                        ws.default_engine === 'codex' ? 'Codex' : ws.default_engine === 'cursor' ? 'Cursor' : ws.default_engine === 'kiro' ? 'Kiro' : ws.default_engine === 'claude-code' ? 'Claude Code' : ws.default_engine,
-                        ws.default_agent,
-                        ws.default_model,
-                      ].filter(Boolean).join(' · ')}
-                    </div>
-                  )}
-                </td>
-                <td>
-                  <span className="badge">
-                    {(ws.repo_ids || []).length} repo{(ws.repo_ids || []).length !== 1 ? 's' : ''}
-                  </span>
-                </td>
-                <td className="muted">{formatRelative(ws.created_at)}</td>
-                <td>
-                  <div className="row">
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      title="Edit"
-                      aria-label={`Edit ${ws.name}`}
-                      onClick={() => setModal({ workspace: ws })}
-                    >
-                      <Icon name="edit" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      title="Delete"
-                      aria-label={`Delete ${ws.name}`}
-                      onClick={() => deleteWorkspace(ws)}
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
-                  </div>
-                </td>
+        <div className="table-wrap">
+          <table className="data-table" aria-label="Groups">
+            <thead>
+              <tr>
+                <th {...sortProps('name')}>Name</th>
+                <th {...sortProps('repos')}>Repositories</th>
+                <th {...sortProps('created')}>Created</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {sortedWorkspaces.map((ws) => (
+                <tr key={ws.id}>
+                  <td>
+                    <div>{ws.name}</div>
+                    {Boolean(ws.default_auto_merge) && <span className="badge badge-info">AI review and merge · All tools</span>}
+                    {(ws.default_engine || ws.default_agent || ws.default_model) && (
+                      <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
+                        {[
+                          ws.default_engine === 'codex' ? 'Codex' : ws.default_engine === 'cursor' ? 'Cursor' : ws.default_engine === 'kiro' ? 'Kiro' : ws.default_engine === 'claude-code' ? 'Claude Code' : ws.default_engine,
+                          ws.default_agent,
+                          ws.default_model,
+                        ].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <span className="badge">
+                      {(ws.repo_ids || []).length} repo{(ws.repo_ids || []).length !== 1 ? 's' : ''}
+                    </span>
+                  </td>
+                  <td className="muted">{formatRelative(ws.created_at)}</td>
+                  <td>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        title="Edit"
+                        aria-label={`Edit ${ws.name}`}
+                        onClick={() => setModal({ workspace: ws })}
+                      >
+                        <Icon name="edit" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        title="Delete"
+                        aria-label={`Delete ${ws.name}`}
+                        onClick={() => deleteWorkspace(ws)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {modal && (
@@ -459,42 +440,18 @@ function WorkspacesList({ projectId }) {
           onSave={handleSave}
         />
       )}
-    </div>
+    </section>
   );
 }
 
-const WORKSPACE_TABS = [
-  { id: 'workspaces', label: 'Workspaces' },
-  { id: 'repositories', label: 'Repositories' },
-  { id: 'code-map', label: 'Code map' },
-  { id: 'aws', label: 'AWS' },
-];
-
-/** The project's work areas: named workspaces, and the repositories they are made of. */
+/** The Code map and AWS pages, under their old shared header. */
 export function Workspaces({ projectId, tab }) {
-  const current = WORKSPACE_TABS.find((t) => t.id === tab) ?? WORKSPACE_TABS[0];
   return (
     <div className="page connect-hub">
-      <PageHeader title="Workspaces" description="What agents work on in this project: its repositories, named groups of them, and the AWS account they use.">
-        <a className="btn btn-sm" href={`#/p/${projectId}/setup/overview`}>Project setup</a>
-      </PageHeader>
-      <div className="tab-bar" role="tablist" aria-label="Workspaces sections">
-        {WORKSPACE_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={current.id === t.id}
-            className={`tab-btn${current.id === t.id ? ' is-active' : ''}`}
-            onClick={() => navigate(`/p/${projectId}/workspaces${t.id === 'workspaces' ? '' : `/${t.id}`}`)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <div className="connect-panel" role="tabpanel">
+      <PageHeader title={tab === 'aws' ? 'AWS' : 'Code map'} />
+      <div className="connect-panel">
         <HubContext.Provider value>
-          {current.id === 'repositories' ? <ProjectRepositories projectId={projectId} /> : current.id === 'code-map' ? <CodeMap projectId={projectId} /> : current.id === 'aws' ? <ProjectAws projectId={projectId} /> : <WorkspacesList projectId={projectId} />}
+          {tab === 'aws' ? <ProjectAws projectId={projectId} /> : <CodeMap projectId={projectId} />}
         </HubContext.Provider>
       </div>
     </div>

@@ -559,18 +559,26 @@ const TABS = [
   { id: 'ask',       label: 'Ask'       },
   { id: 'decisions', label: 'Decisions' },
   { id: 'lessons',   label: 'Lessons' },
-  { id: 'learn',     label: 'Learn'     },
 ];
 
 export function Knowledge({ projectId, initialTab }) {
-  // #/p/<id>/knowledge/<tab> opens that tab (Learn is linked from old #/learn addresses).
+  // #/p/<id>/knowledge/<tab> opens that tab. knowledge/learn is its own section of the menu, without the tabs.
   const [tab, setTab] = useState(() => (TABS.some((t) => t.id === initialTab) ? initialTab : 'docs'));
   const [setupOpen, setSetupOpen] = useState(false);
   const [viewer, setViewer] = useState(null); // { docId, name, passage?, heading? }
 
+  if (initialTab === 'learn') {
+    return (
+      <div className="page">
+        <PageHeader title="Learn" description="Learning material, quizzes and onboarding for this project." />
+        <Learn projectId={projectId} />
+      </div>
+    );
+  }
+
   return (
     <div className="page">
-      <PageHeader title="Knowledge" description="Documents, decisions and learning material that agents in this project can draw on.">
+      <PageHeader title="Knowledge" description="Documents and decisions that agents in this project can draw on.">
         <button type="button" className="btn" onClick={() => setSetupOpen(true)}>
           <Icon name="settings" size={14} />
           Search setup
@@ -600,7 +608,6 @@ export function Knowledge({ projectId, initialTab }) {
         {tab === 'ask'       && <AskTab        projectId={projectId} onOpenDoc={setViewer} />}
         {tab === 'decisions' && <DecisionsTab  projectId={projectId} />}
         {tab === 'lessons'   && <LessonsTab key={projectId} projectId={projectId} />}
-        {tab === 'learn'     && <Learn         projectId={projectId} />}
       </div>
     </div>
   );

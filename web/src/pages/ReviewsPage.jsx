@@ -1,6 +1,6 @@
 /**
- * Reviews page — tabbed project-scoped page.
- * Tabs: Code reviews · Branch scans · Dashboard
+ * Reviews page — project-scoped. Code reviews has the tabs Reviews · Dashboard;
+ * Branch scans is its own section of the menu, without tabs.
  *
  * URLs:
  *   #/p/:pid/reviews/code                → code reviews list
@@ -29,9 +29,9 @@ import { useSort } from '../lib/useSort.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
 
 const TABS = [
-  { id: 'code',          label: 'Code reviews' },
-  { id: 'branch-scans',  label: 'Branch scans' },
-  { id: 'dashboard',     label: 'Dashboard'    },
+  { id: 'code',          label: 'Reviews' },
+  { id: 'branch-scans' },
+  { id: 'dashboard',     label: 'Dashboard' },
 ];
 
 // ── Dashboard (project-filtered) ──────────────────────────────────────────────
@@ -268,9 +268,9 @@ export function ReviewsPage({ projectId, route, user }) {
       <PageHeader title="Reviews" description="Code reviews, branch scans and review metrics for this project." />
 
       {/* Tab bar — hidden when a detail is open */}
-      {!detailId && (
+      {!detailId && activeTab !== 'branch-scans' && (
         <div className="tab-bar" role="tablist" aria-label="Reviews sections">
-          {TABS.map((t) => (
+          {TABS.filter((t) => t.label).map((t) => (
             <button
               key={t.id}
               role="tab"

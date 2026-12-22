@@ -3,12 +3,15 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { Citation } from './evidence.ts';
 import type { Verification } from './evidence-verify.ts';
+import { newScan, scanFile, evaluate, RULE_INFO } from './readiness-rules.ts';
+import type { Finding } from './readiness-rules.ts';
 
 export const PROVIDERS = ['aws', 'azure', 'gcp', 'custom'] as const;
 export type Provider = typeof PROVIDERS[number];
 export interface ChecklistTarget { id: string; provider: Provider; name: string }
-export const KINDS = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive'] as const;
-export const KIND_LABELS: Record<typeof KINDS[number], string> = { setup: 'Setup', build: 'Build', deployment: 'Deployment', security: 'Security', third_party: 'Third party', golive: 'Go-live' };
+export const KINDS = ['setup', 'build', 'deployment', 'security', 'third_party', 'golive', 'infra', 'recovery'] as const;
+export const KIND_LABELS: Record<typeof KINDS[number], string> = { setup: 'Setup', build: 'Build', deployment: 'Deployment', security: 'Security', third_party: 'Third party', golive: 'Go-live', infra: 'Infra', recovery: 'Recovery' };
+export type ChecklistFix = { action: 'session'; goal: string } | { action: 'tab'; tab: 'pipelines' };
 export interface ChecklistItem {
   id: string; kind: typeof KINDS[number]; targetId: string;
   owner?: 'team' | 'client' | 'vendor'; waitingFor?: string;
@@ -21,6 +24,8 @@ export interface ChecklistItem {
   origin?: { runId?: string; attachmentIds: string[] };
   /** Computed on read, never stored: approved before verification existed. */
   legacyApproved?: boolean;
+  /** Computed on read, never stored: what the readiness rules found, and the action that fixes it (only when missing). */
+  finding?: Finding; fix?: ChecklistFix;
   /** Computed on read, never stored: `doneCitations` in the short form the page edits (evidence.ts parseEvidenceLines). */
   doneEvidence?: string;
   /** Computed on read, never stored: display names for `reviewedBy` and `signedOff.by`. */
@@ -35,6 +40,8 @@ export interface RepoAnalysis {
   evidence: string[]; providers: Provider[]; resources: { provider: Provider; name: string; evidence: string }[];
   configurationKeys: { name: string; evidence: string }[];
   warnings: string[];
+  /** Readiness findings by checklist row id, replaced on every regenerate. */
+  findings?: Record<string, Finding>;
 }
 export interface Checklist {
   version: 1; revision: number; generatedAt: string | null; updatedAt: string;
@@ -44,6 +51,9 @@ const ignored = new Set(['.git', '.claude', '.codex', 'node_modules', 'vendor', 
 const languages: Record<string, string> = { '.js': 'JavaScript', '.jsx': 'JavaScript', '.ts': 'TypeScript', '.tsx': 'TypeScript', '.py': 'Python', '.go': 'Go', '.rs': 'Rust', '.java': 'Java', '.kt': 'Kotlin', '.cs': 'C#', '.fs': 'F#', '.rb': 'Ruby', '.php': 'PHP', '.swift': 'Swift', '.c': 'C', '.cpp': 'C++', '.scala': 'Scala', '.ex': 'Elixir', '.dart': 'Dart', '.sh': 'Shell', '.r': 'R', '.lua': 'Lua' };
 export const stableId = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 24);
 
+export const readinessId = (repoId: string, key: string) => stableId(`${repoId}:readiness:${key}`);
+export const ALERTS_ID = stableId('readiness:alerts');
+
 /** Bounded static analysis: never executes repository code or returns file contents.
  * All file types contribute to inventory; unknown languages still get full reviews. */
 export async function analyzeRepository(root: string, repo: { id: string; name: string; status: string }): Promise<RepoAnalysis> {
@@ -51,7 +61,8 @@ export async function analyzeRepository(root: string, repo: { id: string; name: 
   if (repo.status !== 'ready') { result.warnings.push(`Repository is ${repo.status}; sync it and regenerate to analyze source.`); return result; }
   const foundLanguages = new Set<string>();
   const providers = new Set<Provider>();
-  let bytes = 0, entries = 0, truncated = false;
+  let bytes = 0, entries = 0, truncated = false, unreadable = false;
+  const scan = newScan(repo.name);
   const rootPath = path.resolve(root);
   const identify = (provider: Provider, reference: string) => {
     providers.add(provider);
@@ -80,6 +91,7 @@ export async function analyzeRepository(root: string, repo: { id: string; name: 
       if (content.includes(0)) continue;
       const source = content.toString('utf8');
       const ref = `${repo.name}/${relative}`;
+      scanFile(scan, ref, relative, source);
       for (const match of source.matchAll(/(?:process\.env\.|\b(?:getenv|env|var|GetEnvironmentVariable)\s*\(\s*["']|\b(?:environ|ENV|env)\s*\[\s*["'])([A-Z][A-Z0-9_]{1,100})/g)) {
         if (result.configurationKeys.length < 30 && !result.configurationKeys.some((key) => key.name === match[1])) {
           result.configurationKeys.push({ name: match[1], evidence: `${ref}:${source.slice(0, match.index).split('\n').length}` });
@@ -102,10 +114,12 @@ export async function analyzeRepository(root: string, repo: { id: string; name: 
     const stat = await fs.lstat(rootPath);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Unsafe clone root');
     await walk(rootPath, 0);
-  } catch { result.warnings.push('Source could not be fully read on this server. Sync the repository here and regenerate.'); }
+  } catch { unreadable = true; result.warnings.push('Source could not be fully read on this server. Sync the repository here and regenerate.'); }
   if (truncated) result.warnings.push('Analysis limits reached (12,000 entries, 24 levels, 128 KB per file, 4 MB total). Review unscanned files manually.');
   result.languages = [...foundLanguages].sort();
   result.providers = [...providers].sort();
+  // An unreadable clone gives no findings: an empty scan would report everything missing.
+  if (!unreadable) result.findings = Object.fromEntries(evaluate(scan, truncated).map((r) => [readinessId(repo.id, r.key), r.finding]));
   return result;
 }
 
@@ -141,6 +155,11 @@ export function generateChecklist(previous: Checklist | null, analysis: RepoAnal
     for (const [kind, category, requirement] of templates) add(`${repo.repoId}:${kind}:${category}`, '', kind, category, repo.name, requirement, repo.evidence.slice(0, 12));
     if (repo.configurationKeys.length) add(`${repo.repoId}:configuration-keys`, '', 'deployment', 'Required configuration', repo.name,
       `Verify the required values, defaults and secret references for configuration keys detected in source: ${repo.configurationKeys.map((key) => key.name).join(', ')}. Confirm which keys are mandatory in each environment.`, repo.configurationKeys.map((key) => key.evidence));
+    for (const rule of RULE_INFO) {
+      const id = readinessId(repo.repoId, rule.key), finding = repo.findings?.[id];
+      // Evidence is read from the finding, which regenerate refreshes; a stored copy would go stale.
+      if (finding) generated.push({ id, targetId: '', kind: rule.kind, category: rule.category, resource: repo.name, requirement: rule.requirement, evidence: [], status: 'pending', notes: '', reviewedBy: null, reviewedAt: null });
+    }
     for (const target of targets) {
       const resources = repo.resources.filter((r) => r.provider === target.provider);
       for (const resource of resources.length ? resources : [{ name: `${repo.name} service`, evidence: '' }]) {
@@ -149,6 +168,7 @@ export function generateChecklist(previous: Checklist | null, analysis: RepoAnal
       }
     }
   }
+  if (analysis.length) generated.push({ id: ALERTS_ID, targetId: '', kind: 'deployment', category: 'Pipeline alerts', resource: 'Project', requirement: 'Failed deploys alert the right people.', evidence: [], status: 'pending', notes: '', reviewedBy: null, reviewedAt: null });
   const suppressed = previous?.suppressed ?? [];
   const existing = new Map(previous?.items.map((item) => [item.id, item]) ?? []);
   // Existing documents win in their entirety, including manual rows and evidence edits.
@@ -171,7 +191,7 @@ export function checklistMarkdown(doc: Checklist): string {
     lines.push(`## ${KIND_LABELS[kind]}`, '');
     for (const item of doc.items.filter((i) => i.kind === kind)) {
       const target = doc.targets.find((t) => t.id === item.targetId);
-      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}${item.legacyApproved ? ' (approved before verification)' : ''}`, `  - Verification: ${item.verification?.done?.status ?? 'not verified'}${item.signedOff ? `; signed off by ${clean(item.signedOff.by)}` : ''}`, `  - Owner: ${item.owner ?? 'Not set'}`, `  - Waiting for: ${clean(item.waitingFor ?? '') || 'Nothing'}`, `  - Notes: ${clean(item.notes)}`, `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
+      lines.push(`- [${item.status === 'approved' ? 'x' : ' '}] ${clean(item.category)} / ${clean(item.resource)}${target ? ` (${clean(target.name)} / ${target.provider})` : ''}: ${clean(item.requirement)}`, `  - Status: ${item.status}${item.legacyApproved ? ' (approved before verification)' : ''}`, `  - Verification: ${item.verification?.done?.status ?? 'not verified'}${item.signedOff ? `; signed off by ${clean(item.signedOff.by)}` : ''}`, `  - Owner: ${item.owner ?? 'Not set'}`, `  - Waiting for: ${clean(item.waitingFor ?? '') || 'Nothing'}`, `  - Notes: ${clean(item.notes)}`, ...(item.finding ? [`  - Finding: ${item.finding.state} (${clean(item.finding.detail)})${item.finding.evidence.length ? `; evidence: ${item.finding.evidence.map(clean).join(', ')}` : ''}`] : []), `  - Evidence: ${item.evidence.map(clean).join(', ') || 'None'}`, `  - Reviewed: ${clean(item.reviewedBy ?? 'Not reviewed')} ${item.reviewedAt ?? ''}`, '');
     }
   }
   return lines.join('\n');

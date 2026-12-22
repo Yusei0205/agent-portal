@@ -37,8 +37,8 @@ export function DeployTarget({ value, onChange }) {
           <div className="deploy-card-icon" aria-hidden="true">☁️</div>
           <div className="deploy-card-title">Server / cloud</div>
           <div className="deploy-card-sub">
-            Running on a server, EC2, or container. Team-friendly setup with optional
-            AWS Secrets Manager for keys and S3 for storage.
+            Running on a server, EC2, or container. Shared by a team; keys and storage
+            are set with environment variables.
           </div>
           <div style={{ marginTop: '8px' }}>
             <span className="badge">For teams and production</span>

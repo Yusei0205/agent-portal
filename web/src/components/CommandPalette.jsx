@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { href, navigate } from '../lib/router.js';
+import { navigate } from '../lib/router.js';
+import { PLACES, sectionsFor, sectionHref } from '../lib/places.js';
 import { getTheme, setTheme } from '../lib/theme.js';
 import { Icon } from './Icon.jsx';
 import { HELP_TOPICS, plainText } from '../lib/help-content.js';
@@ -7,53 +8,63 @@ import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 
 // ── Page catalogue ────────────────────────────────────────────────────────────
 
+// What the palette says about a section beyond its name. `id` keeps the id a page had before the menu changed.
+const DETAILS = {
+  overview:       { description: 'Project status and setup steps' },
+  sessions:       { description: 'Start and manage agent sessions', keys: 'g s' },
+  workflows:      { description: 'Scheduled and triggered agent runs' },
+  'loop-specs':   { description: 'Specs that drive delegated sessions' },
+  tickets:        { description: 'Jira tickets for this project' },
+  mail:           { description: 'Project mail' },
+  'code-reviews': { id: 'goto_reviews', description: 'Code reviews, branch scans & dashboard', keys: 'g r' },
+  'branch-scans': { description: 'Whole-branch code scans' },
+  tests:          { description: 'AI-assisted end-to-end and API tests', keys: 'g h' },
+  'api-simulation': { description: 'A stand-in for an API that is not ready' },
+  pipelines:      { description: 'CI runs and delivery' },
+  autofix:        { description: 'Fix failing checks automatically' },
+  readiness:      { description: 'Readiness checklist' },
+  knowledge:      { description: 'Documents, decisions and learning', keys: 'g k' },
+  learn:          { description: 'Learning material and quizzes' },
+  vault:          { id: 'goto_vault_proj', description: 'Project secrets and files', keys: 'g v' },
+  documents:      { description: 'Generate Word documents' },
+  diagrams:       { id: 'goto_create', description: 'Generate diagrams, docs and decks', keys: 'g c' },
+  decks:          { description: 'Generate slide decks and videos' },
+  blueprints:     { description: 'Plans drawn as diagrams and tasks' },
+  'cost-reviews': { description: 'AWS cost and architecture reviews' },
+  'code-map':     { description: 'Functions, classes and files and how they connect' },
+  repositories:   { id: 'goto_workspaces', description: 'Git workspace checkouts', keys: 'g w' },
+  team:           { description: 'Members and what they may do' },
+  aws:            { description: 'AWS accounts for this project' },
+  alerts:         { description: 'Deploy failure alerts' },
+  'pull-requests': { description: 'Pull request checks and merging' },
+  dashboard:      { description: 'Portal-wide overview', keys: 'g d' },
+  projects:       { description: 'All your projects', keys: 'g p' },
+  inbox:          { description: 'Pending PR-review notifications', keys: 'g b' },
+  git:            { id: 'goto_connections', description: 'Git hosts used to clone repositories', keys: 'g n' },
+  engines:        { id: 'goto_credentials', description: 'Your Codex, Kiro and Claude accounts', keys: 'g y' },
+  tools:          { id: 'goto_integrations', description: 'Portal-wide MCP tools and services, Jira and Google', keys: 'g j' },
+  telegram:       { description: 'Telegram bot' },
+  'agent-files':  { id: 'goto_config', description: 'Edit ~/.codex, ~/.kiro and ~/.claude config', keys: 'g x' },
+  profile:        { description: 'Your account' },
+  usage:          { description: 'Dollars, credits and tokens by person, project and day', keys: 'g u' },
+  api:            { description: 'Personal access tokens and MCP URL', keys: 'g e' },
+  help:           { description: 'User guide to every feature of the portal' },
+  onboarding:     { description: 'Walkthrough for new developers: frontend, backend, CI/CD, deployment, security' },
+  architecture:   { description: 'How Kyuubit works: server, engines, data, cloud mode and where to change things' },
+  feedback:       { description: 'Report a problem or an idea' },
+  settings:       { description: 'Provider, tools and permissions', keys: 'g t' },
+  users:          { description: 'Users, audit log and API tokens', keys: 'g m' },
+  agentcore:      { description: 'AWS AgentCore services' },
+};
+
 export function buildNavItems(route, user) {
   const pid = route.projectId;
-  const items = [];
-
-  // Project-scoped pages (only when inside a project)
-  if (pid) {
-    items.push(
-      { id: 'goto_sessions',        label: 'Sessions',        description: 'Start and manage agent sessions',   keys: 'g s', href: href(pid, 'sessions')               },
-      { id: 'goto_workspaces',      label: 'Workspaces',      description: 'Git workspace checkouts',           keys: 'g w', href: href(pid, 'workspaces')             },
-      { id: 'goto_reviews',         label: 'Reviews',         description: 'Code reviews, branch scans & dashboard', keys: 'g r', href: href(pid, 'reviews', 'code') },
-      { id: 'goto_knowledge',       label: 'Knowledge',       description: 'Documents, decisions and learning', keys: 'g k', href: href(pid, 'knowledge')              },
-      { id: 'goto_vault_proj',      label: 'Vault',           description: 'Project secrets and files',         keys: 'g v', href: href(pid, 'vault')                  },
-      { id: 'goto_create',          label: 'Create',          description: 'Generate diagrams, docs and decks', keys: 'g c', href: href(pid, 'create')                 },
-      { id: 'goto_integrations_p',  label: 'Tools & services', description: 'MCP tools, Jira and Google',       keys: 'g i', href: '#/connect/tools'                   },
-      { id: 'goto_tests',           label: 'Tests',           description: 'AI-assisted end-to-end and API tests', keys: 'g h', href: href(pid, 'tests')             },
-    );
-  }
-
-  // Portal pages (always available)
-  items.push(
-    { id: 'goto_projects',    label: 'Projects',       description: 'All your projects',                    keys: 'g p', href: '#/projects'          },
-    { id: 'goto_usage',       label: 'Usage',          description: 'Dollars, credits and tokens by person, project and day', keys: 'g u', href: '#/usage' },
-    { id: 'goto_inbox',       label: 'Inbox',          description: 'Pending PR-review notifications',      keys: 'g b', href: '#/inbox'             },
-    { id: 'goto_connections', label: 'Git connections', description: 'Git hosts used to clone repositories', keys: 'g n', href: '#/connect/git' },
-    { id: 'goto_integrations',label: 'Tools & services', description: 'Portal-wide MCP tools and services', keys: 'g j', href: '#/connect/tools'     },
-    { id: 'goto_api',         label: 'API access',     description: 'Personal access tokens and MCP URL',  keys: 'g e', href: '#/api'               },
+  // Every section the person can see; project ones only inside a project
+  const items = PLACES.filter((p) => pid || p.scope === 'portal').flatMap((p) =>
+    sectionsFor(p, user).map((s) => ({ id: `goto_${s.id}`, ...DETAILS[s.id], label: s.label, href: sectionHref(s, pid) })),
   );
-
-  // Admin-only portal pages
-  if (user?.is_admin) {
-    items.push(
-      { id: 'goto_users',    label: 'Users',    description: 'Users, audit log and API tokens',  keys: 'g m', href: '#/users'    },
-      { id: 'goto_settings', label: 'Settings', description: 'Provider, tools and permissions',  keys: 'g t', href: '#/settings' },
-    );
-  }
-
-  // Always-available extra pages
-  items.push(
-    { id: 'goto_credentials', label: 'Agent sign-ins', description: 'Your Kiro and Claude accounts',   keys: 'g y', href: '#/config/sign-ins' },
-    { id: 'goto_config',      label: 'Agent setup',   description: 'Edit ~/.codex, ~/.kiro and ~/.claude config', keys: 'g x', href: '#/config'      },
-    { id: 'goto_onboarding',  label: 'Dev onboarding', description: 'Walkthrough for new developers: frontend, backend, CI/CD, deployment, security', href: '#/onboarding' },
-    { id: 'goto_architecture', label: 'Architecture', description: 'How Kyuubit works: server, engines, data, cloud mode and where to change things', href: '#/architecture' },
-    { id: 'goto_help',        label: 'Help',          description: 'User guide to every feature of the portal', href: '#/help' },
-    // One entry per guide topic, so "help reviews" jumps straight to it
-    ...HELP_TOPICS.map((t) => ({ id: `help_${t.id}`, label: `Help: ${t.title}`, description: plainText(t.summary), href: `#/help/${t.id}` })),
-  );
-
+  // One entry per guide topic, so "help reviews" jumps straight to it
+  items.push(...HELP_TOPICS.map((t) => ({ id: `help_${t.id}`, label: `Help: ${t.title}`, description: plainText(t.summary), href: `#/help/${t.id}` })));
   return items;
 }
 

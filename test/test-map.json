@@ -131,16 +131,22 @@
       "sources": [
         "web/src/pages/setup/SetupWizard.jsx",
         "web/src/pages/setup/AdminAccount.jsx",
-        "web/src/pages/setup/CloudSecurity.jsx",
-        "web/src/pages/setup/CloudStorage.jsx",
         "web/src/pages/setup/ConfirmStep.jsx",
         "web/src/pages/setup/DeployTarget.jsx",
-        "web/src/pages/setup/ModelProvider.jsx",
         "web/src/pages/hub/ProjectHub.jsx",
         "web/src/components/WizardProgress.jsx",
-        "web/src/styles/setup-wizard.css"
+        "web/src/styles/setup-wizard.css",
+        "web/src/pages/settings/Appearance.jsx",
+        "web/src/pages/settings/Providers.jsx",
+        "web/src/pages/settings/Secrets.jsx",
+        "web/src/pages/settings/Settings.jsx"
       ],
-      "tests": [],
+      "tests": [
+        "test/web-setup-wizard.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/setup-without-provider-step.e2e.ts"
+      ],
       "smokeIds": [
         "setup"
       ]
@@ -247,19 +253,25 @@
       "sources": [
         "server/project-checklists.ts",
         "server/project-checklist-analysis.ts",
+        "server/readiness-rules.ts",
+        "server/readiness-live.ts",
         "server/checklist-generation.ts",
         "server/checklist-turns.ts",
         "server/repositories/project-checklists.ts",
         "server/repositories/project-checklists-dynamodb.ts",
         "web/src/pages/hub/ProjectChecklists.jsx",
+        "web/src/pages/hub/checklist-state.js",
         "web/src/components/EvidenceUsage.jsx",
         "web/src/pages/hub/project-checklists.css",
         "web/src/styles/project-checklists.css"
       ],
       "tests": [
         "test/project-checklists.test.ts",
+        "test/checklist-state.test.ts",
         "test/web-project-checklists.test.ts",
-        "test/checklist-generation.test.ts"
+        "test/checklist-generation.test.ts",
+        "test/readiness-rules.test.ts",
+        "test/readiness-live.test.ts"
       ],
       "e2e": [
         "test/e2e/checklist-review.e2e.ts"
@@ -492,6 +504,8 @@
         "server/repositories/stats-dynamodb.ts",
         "web/src/pages/Dashboard.jsx",
         "web/src/components/ProjectJourney.jsx",
+        "web/src/lib/projectSetup.js",
+        "web/src/lib/useProjectSetup.js",
         "web/src/components/DashboardInsights.jsx",
         "web/src/components/DashboardDetails.jsx",
         "web/src/components/MissionControl.jsx",
@@ -508,6 +522,8 @@
         "test/dashboard.test.ts",
         "test/stats-repo.test.ts",
         "test/dashboard-attention.test.ts",
+        "test/project-setup.test.ts",
+        "test/web-project-setup.test.ts",
         "test/web-dashboard-insights.test.ts",
         "test/web-mission-control.test.ts",
         "test/web-portal-interactions.test.ts"
@@ -918,7 +934,11 @@
         "server/git-progress.ts",
         "server/repositories/git-repos.ts",
         "server/repositories/git-repos-sqlite.ts",
-        "server/repositories/git-repos-dynamodb.ts"
+        "server/repositories/git-repos-dynamodb.ts",
+        "web/src/pages/hub/Repositories.jsx",
+        "web/src/components/ModuleLayout.jsx",
+        "web/src/styles/module-layout.css",
+        "web/src/pages/hub/AddRepositories.jsx"
       ],
       "tests": [
         "test/repos.test.ts",
@@ -1321,6 +1341,11 @@
         "web/src/components/ConfirmDialog.jsx",
         "web/src/components/BulkActionBar.jsx",
         "web/src/components/Skeleton.jsx",
+        "web/src/lib/places.js",
+        "web/src/components/SectionBar.jsx",
+        "web/src/styles/places.css",
+        "web/src/components/ModuleLayout.jsx",
+        "web/src/styles/module-layout.css",
         "web/src/lib/pages-extra.js",
         "web/src/lib/useBulkSelect.js",
         "web/src/lib/useFocusTrap.js",
@@ -1368,16 +1393,12 @@
         "web/src/pages/settings/Appearance.jsx",
         "web/src/components/Rail.jsx",
         "web/src/styles/pixel.css",
-        "shared/themes/pixel.json",
-        "web/src/lib/uiLevel.js",
-        "web/src/components/UiLevel.jsx",
-        "web/src/styles/ui-level.css"
+        "shared/themes/pixel.json"
       ],
       "tests": [
         "test/themes.test.ts",
         "test/kyuubit-brand.test.ts",
-        "test/themes-repo.test.ts",
-        "test/ui-level.test.ts"
+        "test/themes-repo.test.ts"
       ],
       "smokeIds": [
         "theme"

@@ -3,10 +3,6 @@
 .rail { padding-top: 16px; }
 .rail .brand { min-height: 38px; }
 .rail-section-label { letter-spacing: .1em; font-size: .65rem; }
-.rail-section-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border: 0; background: transparent; color: var(--ink-2); font: 600 .7rem var(--font-body); cursor: pointer; }
-.rail-section-toggle:hover { color: var(--ink); background: var(--accent-wash); border-radius: 6px; }
-.rail-section-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.rail-section-list[hidden] { display: none; }
 .rail-link { border-radius: 8px; min-height: 36px; }
 .rail-link.is-active { background: var(--accent-wash); }
 .rail-inbox-count {

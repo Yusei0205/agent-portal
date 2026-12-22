@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { href } from '../lib/router.js';
+import { setupSteps, setupProgress } from '../lib/projectSetup.js';
 import { InboxItem } from '../pages/Inbox.jsx';
 import { MergeProof } from './MergeProof.jsx';
+import { SetupSteps } from './SetupSteps.jsx';
 
 const decisionTypes = new Set(['approval', 'question', 'push', 'blocked']);
 const reviewStatus = { pending: 'Queued', running: 'Reviewing', done: 'Reviewed by agent', failed: 'Review failed' };
@@ -150,6 +152,9 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
     request('git', api.get('/api/git-connections'));
     request('repos', api.get(`${base}/repos`));
     request('aws', api.get(`${base}/aws-accounts`));
+    request('members', api.get(`${base}/members`));
+    request('pipelineSettings', api.get(`${base}/pipelines/settings`));
+    request('checklists', api.get(`${base}/checklists`));
     request('reviews', api.get(`${base}/reviews?type=pr&view=pull-requests&limit=6`));
     request('pipelines', api.get(`${base}/pipelines?all=1`));
     request('evidence', api.get(`${base}/workflows?limit=8`).then(async ({ workflows }) => {
@@ -173,34 +178,23 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
   }, [projectId, refreshKey, inboxRevision]);
 
   const repos = sections.repos?.data?.repos ?? [];
-  const ready = repos.filter((repo) => repo.status === 'ready');
-  const branches = [...new Set(ready.map((repo) => repo.default_branch).filter(Boolean))];
   const reviews = sections.reviews?.data?.reviews ?? [];
   const decisions = (sections.inbox?.data?.items ?? []).filter((item) => !item.resolved && decisionTypes.has(item.type));
   const reports = sections.evidence?.data?.reports ?? [];
   const pipelines = sections.pipelines?.data?.repos ?? [];
-  const gitConnected = sections.git?.data?.connections?.some((connection) => connection.provider === 'github');
-  const awsAccounts = sections.aws?.data?.accounts ?? [];
-  const readiness = [
-    ['GitHub connection', sections.git, gitConnected ? 'Connected' : 'Connect GitHub', '#/connect/git', gitConnected],
-    ['Repository & target branch', sections.repos, branches.length ? branches.join(', ') : ready.length ? 'Branch not recorded' : 'Add or sync a repository', href(projectId, 'workspaces', 'repositories'), branches.length > 0],
-    ['PR reviews', sections.reviews, reviews.some((review) => review.status === 'done') ? 'First review complete' : reviews.length ? 'Review started' : 'Start first review', href(projectId, 'reviews', 'code'), reviews.some((review) => review.status === 'done')],
-    ['AWS environment', sections.aws, awsAccounts.length ? `${awsAccounts.length} linked` : 'Link AWS if needed', href(projectId, 'workspaces', 'aws'), awsAccounts.length > 0],
-  ];
-  const setupFirst = !decisions.length && Boolean(sections.repos?.data) && (!ready.length || !gitConnected);
+  const steps = setupSteps(projectId, sections);
+  const progress = setupProgress(steps);
+  const setupFirst = !decisions.length && !progress.loading && progress.requiredOpen > 0;
 
   return (
     <section className="db-journey" aria-label="Project dashboard">
       <h2>{projectName || 'Project overview'}</h2>
       <div className={`db-journey-grid${setupFirst ? ' db-journey-setup-first' : ''}`}>
         <section className={`panel db-journey-readiness${setupFirst ? ' db-journey-priority' : ''}`} aria-labelledby="db-journey-readiness">
-          <h3 id="db-journey-readiness">Project readiness</h3>
-          <ul>{readiness.map(([label, state, status, link, done]) => (
-            <li key={label}>
-              <span>{label}</span>
-              <a href={link} className={done ? 'muted' : undefined}>{state?.error ? 'Check setup' : state ? status : 'Loading…'}</a>
-            </li>
-          ))}</ul>
+          <h3 id="db-journey-readiness">Project setup</h3>
+          {progress.requiredOpen === 0 && !progress.loading
+            ? <p>Setup complete · <a href={href(projectId, 'setup')}>Review setup</a></p>
+            : <SetupSteps steps={steps} />}
         </section>
         <section className={`panel db-journey-decisions${decisions.length ? ' db-journey-priority' : ''}`} aria-labelledby="db-journey-decisions">
           <h3 id="db-journey-decisions">Needs your decision</h3>

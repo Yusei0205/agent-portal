@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './lib/api.js';
-import { useRoute, href, navigate, navigateReplace } from './lib/router.js';
+import { useRoute, href, hashQuery, navigate, navigateReplace } from './lib/router.js';
+import { redirectFor } from './lib/places.js';
+import { SectionBar } from './components/SectionBar.jsx';
 import { Icon } from './components/Icon.jsx';
 import { registerShortcuts, registerHandler, triggerShortcut, isEditingField } from './lib/shortcuts.js';
 import { AppHeader } from './components/AppHeader.jsx';
@@ -9,7 +11,7 @@ import { ShortcutsSheet } from './components/ShortcutsSheet.jsx';
 import { CatMascot } from './components/CatMascot.jsx';
 import { getTemplate, getActiveTemplateId, fetchAndApplyTheme } from './lib/theme.js';
 import { subscribeGlobal } from './lib/events.js';
-import { usePageScroll } from './lib/page-context.js';
+import { readPageState, usePageScroll } from './lib/page-context.js';
 import { usePointerGlow } from './lib/usePointerGlow.js';
 import { Rail, DEFAULT_RAIL_W, MIN_RAIL_W, MAX_RAIL_W } from './components/Rail.jsx';
 import { Login, AcceptInvite, ResetPassword } from './pages/Auth.jsx';
@@ -17,7 +19,7 @@ import SetupWizard from './pages/setup/SetupWizard.jsx';
 import { SessionsShell } from './pages/sessions/SessionsShell.jsx';
 import Settings from './pages/settings/Settings.jsx';
 import { Projects } from './pages/Projects.jsx';
-import { ProjectHub } from './pages/hub/ProjectHub.jsx';
+import { ProjectHub, hubTabFor } from './pages/hub/ProjectHub.jsx';
 import { Inbox } from './pages/Inbox.jsx';
 import { Create } from './pages/Create.jsx';
 import { Knowledge } from './pages/Knowledge.jsx';
@@ -27,6 +29,7 @@ import ReviewDetail from './pages/ReviewDetail.jsx';
 import LoopSpecs from './pages/LoopSpecs.jsx';
 import Automations from './pages/Automations.jsx';
 import { Workspaces } from './pages/Workspaces.jsx';
+import { Repositories } from './pages/hub/Repositories.jsx';
 import { ApiAccess } from './pages/ApiAccess.jsx';
 import { ConnectHub } from './pages/ConnectHub.jsx';
 import { Configuration } from './pages/Configuration.jsx';
@@ -44,7 +47,8 @@ import { Tickets } from './pages/Tickets.jsx';
 import Mail from './pages/Mail.jsx';
 
 import { ReauthPrompt } from './components/ReauthPrompt.jsx';
-import { AdvancedPageBar } from './components/UiLevel.jsx';
+import { SetupBanner } from './components/SetupBanner.jsx';
+import { useProjectSetup } from './lib/useProjectSetup.js';
 // ── Shortcut definitions (registered once at module load) ─────────────────────
 
 registerShortcuts([
@@ -53,7 +57,7 @@ registerShortcuts([
   { id: 'shortcuts_sheet',    keys: '?',            label: 'Keyboard shortcuts',    description: 'Show all key bindings',       group: 'Global'   },
   // Navigate — project context
   { id: 'goto_sessions',      keys: 'g s',          label: 'Go to Sessions',        group: 'Navigate' },
-  { id: 'goto_workspaces',    keys: 'g w',          label: 'Go to Workspaces',      group: 'Navigate' },
+  { id: 'goto_workspaces',    keys: 'g w',          label: 'Go to Repositories',    group: 'Navigate' },
   { id: 'goto_reviews',       keys: 'g r',          label: 'Go to Reviews',         group: 'Navigate' },
   { id: 'goto_knowledge',     keys: 'g k',          label: 'Go to Knowledge',       group: 'Navigate' },
   { id: 'goto_vault_proj',    keys: 'g v',          label: 'Go to Vault',           group: 'Navigate' },
@@ -74,39 +78,20 @@ registerShortcuts([
   { id: 'goto_usage',         keys: 'g u',          label: 'Go to Usage',            group: 'Navigate' },
 ]);
 
-// Navigation is defined in Rail.jsx (NAV_SECTIONS).
+// The menu's places and their sections are defined in lib/places.js.
 
 // ── Shell ─────────────────────────────────────────────────────────────────────
 
-/**
- * Pages that moved: an old link or bookmark lands on the page's new home instead of a dead end.
- * Learn is a tab of Knowledge and Simulation a part of Tests, both per project.
- */
-const MOVED_PAGES = {
-  learn: { label: 'Knowledge › Learn', to: (pid) => pid && `#/p/${encodeURIComponent(pid)}/knowledge/learn` },
-  simulation: { label: 'Tests › API simulation', to: (pid) => pid && `#/p/${encodeURIComponent(pid)}/tests/simulation` },
-};
-
-function NotFound({ tab, projectId }) {
-  const moved = MOVED_PAGES[tab];
-  const target = moved ? moved.to(projectId) : null;
+function NotFound() {
   return (
     <div className="page">
       <h1>Page not found</h1>
-      {moved ? (
-        <p className="muted">
-          This page is now under <strong>{moved.label}</strong>.{' '}
-          {target ? <a href={target}>Open it</a> : 'Open a project first, then find it there.'}
-        </p>
-      ) : (
-        <p className="muted">
-          There is no page at this address. It may be an old link. <a href="#/dashboard">Go to the dashboard</a>
-        </p>
-      )}
+      <p className="muted">
+        There is no page at this address. It may be an old link. <a href="#/dashboard">Go to the dashboard</a>
+      </p>
     </div>
   );
 }
-
 
 // Rail component lives in web/src/components/Rail.jsx
 
@@ -321,7 +306,7 @@ function Shell({ user, onSignOut }) {
         const u   = userRef.current;
         switch (key) {
           case 's': navigate(pid ? `/p/${pid}/sessions`      : '/projects');      break;
-          case 'w': navigate(pid ? `/p/${pid}/workspaces`    : '/projects');      break;
+          case 'w': navigate(pid ? `/p/${pid}/settings/repositories` : '/projects'); break;
           case 'r': if (pid) navigate(`/p/${pid}/reviews/code`);                  break;
           case 'k': if (pid) navigate(`/p/${pid}/knowledge`);                     break;
           case 'v': navigate(pid ? `/p/${pid}/vault`         : '/projects');      break;
@@ -338,6 +323,7 @@ function Shell({ user, onSignOut }) {
           case 'y': navigate('/config/sign-ins');                                  break;
           case 'x': navigate('/config');                                           break;
           case 'd': navigate('/dashboard');                                        break;
+          case 'u': navigate('/usage');                                            break;
           default:  break;
         }
         return;
@@ -376,106 +362,41 @@ function Shell({ user, onSignOut }) {
     document.documentElement.style.setProperty('--rail-w', `${railWidth}px`);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── URL redirects for old routes ─────────────────────────────────────────
-  // All redirects use navigateReplace so they replace the history entry,
-  // preventing a back-button loop where the user can never escape the old URL.
+  // ── Old addresses and the landing page ───────────────────────────────────
+  // Both use navigateReplace, so Back skips the old address instead of bouncing off it.
+  const lastProjectId = () => {
+    try { return localStorage.getItem('rail-last-project') || ''; } catch { return ''; }
+  };
+  const redirect = redirectFor(route, hashQuery(), {
+    lastProjectId: lastProjectId(),
+    lastCreateTab: readPageState(`create-tab:${route.projectId}`, ''),
+  });
   useEffect(() => {
-    const { tab, projectId, rest } = route;
+    if (!redirect) return;
+    const { tab, projectId } = route;
+    try {
+      // /p/:pid/insights opens the Dashboard with that project preselected.
+      if (tab === 'insights' && projectId) sessionStorage.setItem('dash-project', projectId);
+      if (tab === 'integrations' && projectId) localStorage.setItem('rail-last-project', projectId);
+    } catch { /* private mode */ }
+    navigateReplace(redirect);
+  }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Insights was merged into the Dashboard (cost panel). Keep old links working;
-    // /p/:pid/insights opens the Dashboard with that project preselected.
-    if (tab === 'insights') {
-      try {
-        if (projectId) sessionStorage.setItem('dash-project', projectId);
-      } catch { /* private mode */ }
-      navigateReplace('/dashboard');
-      return;
-    }
-    // Connections, Credentials and Integrations are tabs of the Connect page now; the old addresses still work.
-    // Repositories moved under Workspaces.
-    if (projectId && tab === 'setup' && rest?.[0] === 'repositories') {
-      navigateReplace(`/p/${projectId}/workspaces/repositories`);
-      return;
-    }
-    if (!projectId && (tab === 'aws' || tab === 'connections')) {
-      navigateReplace('/connect/git');
-      return;
-    }
-    if (!projectId && tab === 'credentials') {
-      navigateReplace('/config/sign-ins');
-      return;
-    }
-    // Agent sign-ins moved from Connect to Agent setup (keep the query: the Codex sign-in returns here with one).
-    if (!projectId && tab === 'connect' && (rest?.[0] === 'sign-ins' || rest?.[0] === 'models')) {
-      const q = window.location.hash.split('?')[1];
-      navigateReplace(`/config/sign-ins${q ? `?${q}` : ''}`);
-      return;
-    }
-    if (tab === 'integrations') {
-      try {
-        if (projectId) localStorage.setItem('rail-last-project', projectId);
-      } catch { /* private mode */ }
-      navigateReplace('/connect/tools');
-      return;
-    }
-    if (!projectId && tab === 'connect' && (!rest || rest.length === 0)) {
-      navigateReplace('/connect/git');
-      return;
-    }
-    // /reviews (old portal-level dashboard, no project) → last project's reviews or projects
-    if (!projectId && tab === 'reviews') {
-      let lastPid = '';
-      try { lastPid = localStorage.getItem('rail-last-project') || ''; } catch { /* */ }
-      if (lastPid) {
-        navigateReplace(`/p/${lastPid}/reviews/dashboard`);
-      } else {
-        navigateReplace('/projects');
-      }
-      return;
-    }
-    // /admin → /users
-    if (!projectId && tab === 'admin') {
-      navigateReplace('/users');
-      return;
-    }
-    // /p/:pid/review (list) → /p/:pid/reviews/code (preserve query params)
-    if (projectId && tab === 'review' && (!rest || rest.length === 0)) {
-      const qs = window.location.hash.includes('?') ? window.location.hash.split('?')[1] : '';
-      navigateReplace(`/p/${projectId}/reviews/code${qs ? `?${qs}` : ''}`);
-      return;
-    }
-    // /p/:pid/review/:id → /p/:pid/reviews/code/:id
-    if (projectId && tab === 'review' && rest && rest.length > 0) {
-      navigateReplace(`/p/${projectId}/reviews/code/${rest[0]}`);
-      return;
-    }
-    // /p/:pid/branchscans (list) → /p/:pid/reviews/branch-scans
-    if (projectId && tab === 'branchscans' && (!rest || rest.length === 0)) {
-      navigateReplace(`/p/${projectId}/reviews/branch-scans`);
-      return;
-    }
-    // /p/:pid/branchscans/:id → /p/:pid/reviews/branch-scans/:id
-    if (projectId && tab === 'branchscans' && rest && rest.length > 0) {
-      navigateReplace(`/p/${projectId}/reviews/branch-scans/${rest[0]}`);
-      return;
-    }
-    // /projects/:pid/tickets (OAuth callback) → /p/:pid/tickets (preserve query string)
-    if (!projectId && tab === 'projects' && rest && rest.length >= 2 && rest[1] === 'tickets') {
-      const rawHash = window.location.hash;
-      const qs = rawHash.includes('?') ? rawHash.slice(rawHash.indexOf('?')) : '';
-      navigateReplace(`/p/${encodeURIComponent(rest[0])}/tickets${qs}`);
-      return;
-    }
-  }, [route]);
+  // Home: the last project's Overview, or All projects when it is gone (a list that failed to load is empty).
+  useEffect(() => {
+    if (route.projectId || route.tab !== 'home' || !projects) return;
+    const last = lastProjectId();
+    navigateReplace(projects.some((p) => p.id === last) ? href(last, 'overview') : '/projects');
+  }, [route, projects]);
 
   // Resolve project object for pages that need it
   const currentProject = projects?.find((p) => p.id === route.projectId) ?? null;
 
   // navProjectId — the "currently selected" project for portal-scoped pages
   // (mirrors Rail's logic: prefer route.projectId, fall back to localStorage)
-  const navProjectId = route.projectId || (() => {
-    try { return localStorage.getItem('rail-last-project') || ''; } catch { return ''; }
-  })();
+  const navProjectId = route.projectId || lastProjectId();
+  // one load of the setup steps for the menu and the banner; refreshed on every route change
+  const { steps: setupSteps, progress: setupProgress } = useProjectSetup(navProjectId, `${route.tab}/${(route.rest || []).join('/')}`);
 
   // Decide what to render in the main area
   const isSessionsRoute   = route.projectId && route.tab === 'sessions';
@@ -483,7 +404,12 @@ function Shell({ user, onSignOut }) {
   const isDashboardRoute  = !route.projectId && route.tab === 'dashboard';
   const isUsageRoute      = !route.projectId && route.tab === 'usage';
   const isAgentCoreRoute  = !route.projectId && route.tab === 'agentcore' && Boolean(user?.is_admin);
-  const isSetupRoute      = route.projectId && route.tab === 'setup';
+  const isOverviewRoute   = route.projectId && route.tab === 'overview';
+  const isProjectSettingsRoute = route.projectId && route.tab === 'settings';
+  const isReadinessRoute  = route.projectId && route.tab === 'readiness';
+  const isAutofixRoute    = route.projectId && route.tab === 'autofix';
+  const isPipelinesRoute  = route.projectId && route.tab === 'pipelines';
+  const isCodeMapRoute    = route.projectId && route.tab === 'code-map';
   const isSettingsRoute   = !route.projectId && route.tab === 'settings';
   const isInboxRoute      = !route.projectId && route.tab === 'inbox';
   const isCreateRoute     = route.projectId && route.tab === 'create';
@@ -496,7 +422,6 @@ function Shell({ user, onSignOut }) {
   const isArchitectureRoute = !route.projectId && route.tab === 'architecture';
   const isOnboardingRoute = !route.projectId && route.tab === 'onboarding';
   const isLoopSpecsRoute  = route.projectId && route.tab === 'loop-specs';
-  const isWorkspacesRoute = route.projectId && route.tab === 'workspaces';
   const isApiRoute        = !route.projectId && route.tab === 'api';
   const isConnectRoute     = !route.projectId && route.tab === 'connect';
   const isConfigRoute      = !route.projectId && route.tab === 'config';
@@ -504,6 +429,10 @@ function Shell({ user, onSignOut }) {
   const isReviewsRoute     = route.projectId && route.tab === 'reviews';
   const isTicketsRoute     = route.projectId && route.tab === 'tickets';
   const isMailRoute        = route.projectId && route.tab === 'mail';
+  // shortcut: the hub and the Workspaces panels stand in for the new pages until those are built.
+  const hubTab = (isOverviewRoute || isProjectSettingsRoute || isReadinessRoute || isAutofixRoute || isPipelinesRoute) ? hubTabFor(route) : null;
+  const isRepositoriesRoute = isProjectSettingsRoute && route.rest[0] === 'repositories';
+  const workspacesTab = isCodeMapRoute ? 'code-map' : isProjectSettingsRoute && route.rest[0] === 'aws' ? 'aws' : null;
 
   return (
     <div
@@ -525,6 +454,7 @@ function Shell({ user, onSignOut }) {
         onToggleCollapse={toggleCollapse}
         railWidth={railWidth}
         onRailWidthChange={handleRailWidthChange}
+        setupProgress={setupProgress}
       />
 
       {/* Mobile drawer backdrop */}
@@ -582,9 +512,9 @@ function Shell({ user, onSignOut }) {
           className={`main main-enter${isSessionsRoute ? ' full-height' : ''}`}
           tabIndex={-1}
         >
-          {/* Simple mode: an advanced page opened from a link still works, with a bar offering to switch */}
-          <AdvancedPageBar tab={route.tab} />
-          {isSessionsRoute ? (
+          {!redirect && <SectionBar route={route} user={user} projectId={route.projectId} />}
+          {(isSessionsRoute || isRepositoriesRoute || workspacesTab) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
+          {redirect || route.tab === 'home' ? null : isSessionsRoute ? (
             <SessionsShell
               projectId={route.projectId}
               project={currentProject}
@@ -600,14 +530,16 @@ function Shell({ user, onSignOut }) {
             <Usage projects={projects} />
           ) : isAgentCoreRoute ? (
             <AgentCore projects={projects} />
-          ) : isSetupRoute ? (
-            <ProjectHub projectId={route.projectId} user={user} initialTab={route.rest?.[0]} />
+          ) : isRepositoriesRoute ? (
+            <Repositories projectId={route.projectId} selectedId={route.rest[1]} />
+          ) : hubTab ? (
+            <ProjectHub projectId={route.projectId} user={user} initialTab={hubTab} setupSteps={setupSteps} />
           ) : isSettingsRoute ? (
             <Settings user={user} />
           ) : isInboxRoute ? (
             <Inbox />
           ) : isCreateRoute ? (
-            <Create projectId={route.projectId} />
+            <Create projectId={route.projectId} tab={route.rest?.[0]} />
           ) : isKnowledgeRoute ? (
             <Knowledge projectId={route.projectId} initialTab={route.rest?.[0]} />
           ) : isVaultRoute ? (
@@ -628,8 +560,8 @@ function Shell({ user, onSignOut }) {
             <LoopSpecs projectId={route.projectId} />
           ) : route.projectId && route.tab === 'automations' ? (
             <Automations key={route.projectId} projectId={route.projectId} />
-          ) : isWorkspacesRoute ? (
-            <Workspaces projectId={route.projectId} tab={route.rest?.[0]} />
+          ) : workspacesTab ? (
+            <Workspaces projectId={route.projectId} tab={workspacesTab} />
           ) : isApiRoute ? (
             <ApiAccess />
           ) : isConnectRoute ? (
@@ -645,7 +577,7 @@ function Shell({ user, onSignOut }) {
           ) : isMailRoute ? (
             <Mail projectId={route.projectId} />
           ) : (
-            <NotFound tab={route.tab} projectId={navProjectId} />
+            <NotFound />
           )}
         </main>
       </div>
