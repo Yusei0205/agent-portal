@@ -1334,6 +1334,7 @@
         "web/src/components/ConfirmDialog.jsx",
         "web/src/components/BulkActionBar.jsx",
         "web/src/components/Skeleton.jsx",
+        "web/src/lib/places.js",
         "web/src/lib/pages-extra.js",
         "web/src/lib/useBulkSelect.js",
         "web/src/lib/useFocusTrap.js",

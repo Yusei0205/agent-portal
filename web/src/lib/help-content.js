@@ -165,6 +165,7 @@ export const HELP_TOPICS = [
     group: 'start',
     title: 'Getting started',
     icon: 'info',
+    page: { tab: 'overview', project: true },
     summary:
       'Kyuubit is a self-hosted place to run Codex, Claude Code, Kiro and Cursor agents on your repositories, review their code, test your apps and keep the knowledge they need. Engine availability depends on your deployment and sign-ins.',
     sections: [
@@ -282,7 +283,7 @@ export const HELP_TOPICS = [
   },
   {
     id: 'pipelines', group: 'work', title: 'Pipelines and delivery', icon: 'workflow',
-    page: { tab: 'setup', sub: 'pipelines', project: true },
+    page: { tab: 'pipelines', project: true },
     summary: 'Inspect GitHub Actions results and deploy failure alerts for this project.',
     sections: [
       { heading: 'Set up and follow delivery', steps: true, items: [
@@ -486,7 +487,7 @@ export const HELP_TOPICS = [
     group: 'work',
     title: 'Workspaces',
     icon: 'projects',
-    page: { tab: 'workspaces', project: true },
+    page: { tab: 'settings', sub: 'repositories', project: true },
     summary: 'What agents work on in this project: its repositories, named groups of them, and the AWS account they use.',
     sections: [
       {
@@ -509,7 +510,7 @@ export const HELP_TOPICS = [
   },
   {
     id: 'code-map', group: 'work', title: 'Code map', icon: 'projects',
-    page: { tab: 'workspaces', sub: 'code-map', project: true },
+    page: { tab: 'code-map', project: true },
     summary: 'A searchable map of a repository\'s code: which functions, classes and files exist, and how they call and import each other. Agents use the same map to find the right code without reading everything.',
     sections: [
       { heading: 'What it is', items: [

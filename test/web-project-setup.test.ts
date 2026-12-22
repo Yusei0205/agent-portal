@@ -100,21 +100,25 @@ const requiredDone = {
 async function renderShell(fixtures: Record<string, Record<string, object>>, hash: string, hold?: (pid: string) => Promise<void> | undefined) {
   const bundle = await build({
     stdin: { contents: `
+      import { useEffect } from 'react';
       import { createRoot } from 'react-dom/client';
       import { Rail } from './web/src/components/Rail.jsx';
       import { SetupBanner } from './web/src/components/SetupBanner.jsx';
-      import { useRoute } from './web/src/lib/router.js';
+      import { useRoute, navigateReplace } from './web/src/lib/router.js';
+      import { redirectFor } from './web/src/lib/places.js';
       import { useProjectSetup } from './web/src/lib/useProjectSetup.js';
-      import { ProjectHub } from './web/src/pages/hub/ProjectHub.jsx';
-      // as App does it: one load for the menu, the banner and Setup's overview
+      import { ProjectHub, hubTabFor } from './web/src/pages/hub/ProjectHub.jsx';
+      // as App does it: old addresses redirect, one load for the menu, the banner and Setup's overview
       function Shell() {
         const route = useRoute();
         const { steps, progress } = useProjectSetup(route.projectId, route.tab + '/' + route.rest.join('/'));
-        const banner = route.projectId && (route.tab === 'sessions' || route.tab === 'workspaces');
+        useEffect(() => { const to = redirectFor(route, ''); if (to) navigateReplace(to); }, [route]);
+        const banner = route.projectId && (route.tab === 'sessions' || route.tab === 'settings');
+        const hubTab = route.projectId && hubTabFor(route);
         return <>
           <Rail route={route} user={{ name: 'T' }} projects={[{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }]} collapsed={false} setupProgress={progress} />
           <main key={(route.projectId || '') + ':' + route.tab}>{banner && <SetupBanner projectId={route.projectId} progress={progress} />}
-            {route.tab === 'setup' && <ProjectHub projectId={route.projectId} user={{ id: 'u', is_admin: true }} initialTab={route.rest[0]} setupSteps={steps} />}</main>
+            {hubTab && <ProjectHub projectId={route.projectId} user={{ id: 'u', is_admin: true }} initialTab={hubTab} setupSteps={steps} />}</main>
         </>;
       }
       createRoot(document.getElementById('root')).render(<Shell />);
@@ -188,7 +192,7 @@ test('banner on Sessions names the next step, dismisses per project and stays di
     assert.equal(await banner.getByRole('link').first().getAttribute('href'), '#/p/p1/setup/pipelines');
     await banner.getByRole('button', { name: 'Dismiss' }).click();
     assert.equal(await banner.count(), 0);
-    await page.evaluate(() => { location.hash = '#/p/p1/workspaces'; });
+    await page.evaluate(() => { location.hash = '#/p/p1/settings/repositories'; });
     await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Setup, 4 of 7 done', exact: true }).waitFor();
     assert.equal(await banner.count(), 0);
     await page.evaluate(() => { location.hash = '#/p/p2/sessions'; });
@@ -229,7 +233,7 @@ test('a done checklist step is not reloaded on the next navigation in the same p
     await page.waitForLoadState('networkidle');
     const checklists: string[] = [];
     page.on('request', (r) => { if (/\/checklists$/.test(new URL(r.url()).pathname)) checklists.push(new URL(r.url()).pathname); });
-    await page.evaluate(() => { location.hash = '#/p/p1/workspaces'; });
+    await page.evaluate(() => { location.hash = '#/p/p1/settings/repositories'; });
     await page.waitForLoadState('networkidle');
     await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
     assert.deepEqual(checklists, []);
@@ -245,7 +249,7 @@ test('a done checklist step is not reloaded on the next navigation in the same p
 const hub = { '': { project: { id: 'p1', name: 'One' }, members: [] } };
 
 test('Setup overview lists the seven setup steps above the agent prerequisites', async () => {
-  const { browser, page } = await renderShell({ p1: { ...fourDone, ...hub } }, '#/p/p1/setup/overview');
+  const { browser, page } = await renderShell({ p1: { ...fourDone, ...hub } }, '#/p/p1/overview');
   try {
     const panel = page.getByRole('tabpanel');
     const box = panel.getByRole('region', { name: 'Project setup' });
@@ -260,7 +264,7 @@ test('Setup overview lists the seven setup steps above the agent prerequisites',
 
 test('Setup tabs follow the address, and switching tabs after a checklist review raises the menu count', async () => {
   const fixtures: Record<string, Record<string, object>> = { p1: { ...fourDone, ...hub } };
-  const { browser, page } = await renderShell(fixtures, '#/p/p1/setup/checklists');
+  const { browser, page } = await renderShell(fixtures, '#/p/p1/readiness');
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('link', { name: 'Setup, 4 of 7 done', exact: true }).waitFor();
@@ -269,12 +273,12 @@ test('Setup tabs follow the address, and switching tabs after a checklist review
     // a row is reviewed and saved on the Checklists tab
     fixtures.p1 = { ...fixtures.p1, '/checklists': requiredDone['/checklists'] };
     await page.getByRole('tab', { name: 'Team & members' }).click();
-    await page.waitForFunction(() => location.hash === '#/p/p1/setup/team');
+    await page.waitForFunction(() => location.hash === '#/p/p1/settings/team');
     await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => history.length), entries);
     // the menu's Setup entry opens the overview even from another Setup tab
     await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).click();
-    await page.waitForFunction(() => location.hash === '#/p/p1/setup/overview');
+    await page.waitForFunction(() => location.hash === '#/p/p1/overview');
     await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor();
     await page.getByRole('heading', { name: 'Before agents can run' }).waitFor();
   } finally { await browser.close(); }

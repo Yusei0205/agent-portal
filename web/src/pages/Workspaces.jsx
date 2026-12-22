@@ -324,7 +324,7 @@ function WorkspacesList({ projectId }) {
     window.addEventListener('pageshow', refresh);
     window.addEventListener('popstate', refresh);
     const onHash = () => {
-      if (window.location.hash.includes('/workspaces')) load();
+      if (/\/(workspaces|settings\/repositories)/.test(window.location.hash)) load();
     };
     window.addEventListener('hashchange', onHash);
     return () => {
@@ -464,10 +464,10 @@ function WorkspacesList({ projectId }) {
 }
 
 const WORKSPACE_TABS = [
-  { id: 'workspaces', label: 'Workspaces' },
-  { id: 'repositories', label: 'Repositories' },
-  { id: 'code-map', label: 'Code map' },
-  { id: 'aws', label: 'AWS' },
+  { id: 'workspaces', label: 'Workspaces', path: 'settings/repositories/groups' },
+  { id: 'repositories', label: 'Repositories', path: 'settings/repositories' },
+  { id: 'code-map', label: 'Code map', path: 'code-map' },
+  { id: 'aws', label: 'AWS', path: 'settings/aws' },
 ];
 
 /** The project's work areas: named workspaces, and the repositories they are made of. */
@@ -484,7 +484,7 @@ export function Workspaces({ projectId, tab }) {
             role="tab"
             aria-selected={current.id === t.id}
             className={`tab-btn${current.id === t.id ? ' is-active' : ''}`}
-            onClick={() => navigate(`/p/${projectId}/workspaces${t.id === 'workspaces' ? '' : `/${t.id}`}`)}
+            onClick={() => navigate(`/p/${projectId}/${t.path}`)}
           >
             {t.label}
           </button>

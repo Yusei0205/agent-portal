@@ -930,7 +930,7 @@ async function main() {
           await goto(cp, sessionsHash());
           await openPanel(cp);
           await cp.locator('[data-testid="cat-panel"]').getByRole('button', { name: 'Auto-fix', exact: true }).click();
-          await waitHash(cp, /\/setup\/autofix$/);
+          await waitHash(cp, /^#\/p\/[^/]+\/autofix$/);
         });
       }, page);
 
@@ -1307,13 +1307,10 @@ async function main() {
         for (const u of ['repos', 'doc-types', 'knowledge/build', 'generated-docs', 'generated-docs/g9/refresh', 'knowledge']) await p.unroute(`**/api/projects/${projectId}/${u}`).catch(() => {});
       }
     }, page);
-    await test('Old #/learn address points to Knowledge › Learn instead of "Coming soon"', async (p) => {
+    await test('Old #/learn address opens Knowledge › Learn instead of "Coming soon"', async (p) => {
       await goto(p, `/p/${projectId}/knowledge`);
       await goto(p, '/learn');
       await assertNoPlaceholder(p);
-      await assertHeading(p, 'Page not found');
-      const link = p.locator('main a', { hasText: 'Open it' });
-      await link.click();
       await p.waitForFunction(() => location.hash.endsWith('/knowledge/learn'), null, { timeout: T.medium });
       const selected = await p.locator('[role="tab"][aria-selected="true"], .tab-bar .active').first().textContent();
       if (!selected?.includes('Learn')) throw new Error(`Learn tab not open, selected: ${selected}`);
@@ -1651,14 +1648,14 @@ async function main() {
     console.log('\n8. Setup');
     currentSectionId = '8';
     await test('Setup page renders with tab bar', async (p) => {
-      await goto(p, `/p/${projectId}/setup`, 1200);
+      await goto(p, `/p/${projectId}/overview`, 1200);
       await assertNoPlaceholder(p);
       await p.waitForSelector('.tab-bar, [role="tablist"], .tabs', { timeout: 8000 });
       const tabTexts = await p.locator('.tab-btn, [role="tab"]').allTextContents();
       if (tabTexts.length === 0) throw new Error('No tabs found on Setup page');
     }, page);
     await test('Setup page has an Auto-fix tab with counters and the off notice', async (p) => {
-      await goto(p, `/p/${projectId}/setup/autofix`, 1200);
+      await goto(p, `/p/${projectId}/autofix`, 1200);
       await p.locator('[role="tab"]', { hasText: 'Auto-fix' }).click();
       await p.waitForSelector('[data-testid="autofix-tab"]', { timeout: 8000 });
       await p.waitForSelector('.af-counts .af-count', { timeout: 4000 });
@@ -1667,7 +1664,7 @@ async function main() {
     await test('Auto-fix tab: policy form, the Draft PR notice, the webhook panel and no horizontal scroll', async (p) => {
       await p.setViewportSize({ width: 390, height: 800 });
       try {
-        await goto(p, `/p/${projectId}/setup/autofix`, 1200);
+        await goto(p, `/p/${projectId}/autofix`, 1200);
         await p.locator('[role="tab"]', { hasText: 'Auto-fix' }).click();
         await p.waitForSelector('[data-testid="autofix-policy-form"]', { timeout: 8000 });
         if (await p.locator('[data-testid="autofix-draftpr-notice"]').count() !== 0) throw new Error('Draft PR notice shown before Draft PR is chosen');
@@ -1709,7 +1706,7 @@ async function main() {
       await p.setViewportSize({ width: 390, height: 800 });
       try {
         await goto(p, '/projects', 300);
-        await goto(p, `/p/${projectId}/setup/autofix`, 1200);
+        await goto(p, `/p/${projectId}/autofix`, 1200);
         await p.locator('[role="tab"]', { hasText: 'Auto-fix' }).click();
         await p.waitForSelector('tr[data-finding-id="f1"]', { timeout: 8000 });
         const row = p.locator('tr[data-finding-id="f1"]');
@@ -1753,7 +1750,7 @@ async function main() {
       const settingsFilter = (url: URL) => url.pathname === settingsPath;
       const openTab = async (p: import('playwright').Page) => {
         await goto(p, '/projects', 300);
-        await goto(p, `/p/${projectId}/setup/pipelines`, 1200);
+        await goto(p, `/p/${projectId}/pipelines`, 1200);
         await p.locator('[role="tab"]', { hasText: 'Pipelines' }).click();
         await p.waitForSelector('[data-testid="pipelines-tab"]', { timeout: 8000 });
       };
@@ -1895,7 +1892,7 @@ async function main() {
     if (sectionEnabled('project-checklists')) {
       currentSectionId = 'checklist-persistence';
       await test('Checklist approval and review notes survive a reload', async (p) => {
-        await goto(p, `/p/${projectId}/setup/checklists`, 0);
+        await goto(p, `/p/${projectId}/readiness`, 0);
         await p.getByRole('tab', { name: 'Checklists', exact: true }).click({ timeout: T.long });
         const checklist = p.getByRole('region', { name: 'Deployment and security checklists' });
         await checklist.getByRole('button', { name: 'Add requirement' }).click({ timeout: T.long });
@@ -1967,7 +1964,7 @@ async function main() {
       });
 
       // Repositories are a tab of Workspaces now
-      await goto(p, `/p/${projectId}/workspaces/repositories`, 1000);
+      await goto(p, `/p/${projectId}/settings/repositories`, 1000);
       await pause(p, 700);
 
       // The progress bar element should be present
@@ -2179,14 +2176,14 @@ async function main() {
     console.log('\n16. Workspaces');
     currentSectionId = '16';
     await test('Workspaces page renders', async (p) => {
-      await goto(p, `/p/${projectId}/workspaces`);
+      await goto(p, `/p/${projectId}/settings/repositories/groups`);
       await assertHeading(p, 'Workspaces');
       // project setup is reached from the menu's Setup entry, not a header button
       if (await p.locator('.page-head a', { hasText: 'Project setup' }).count() !== 0) throw new Error('Workspaces header still has a Project setup link');
     }, page);
 
     await test('Going to Sessions loads the setup steps once for the menu and the banner', async (p) => {
-      await goto(p, `/p/${projectId}/workspaces`, 1000);
+      await goto(p, `/p/${projectId}/settings/repositories/groups`, 1000);
       // steps already done are not reloaded, so count every setup source: each at most once, and some reloaded
       // (repos is left out: the Sessions page loads it for itself)
       const base = `/api/projects/${projectId}`;
@@ -2210,7 +2207,7 @@ async function main() {
       const wsId = (wsData as any)?.workspace?.id as string | undefined;
       if (!wsId) throw new Error('Failed to create workspace for defaults test');
 
-      await goto(p, `/p/${projectId}/workspaces`, 1000);
+      await goto(p, `/p/${projectId}/settings/repositories/groups`, 1000);
       await assertHeading(p, 'Workspaces');
 
       // Open edit modal
@@ -5267,10 +5264,10 @@ async function main() {
         }
       }, page);
 
-      await test('Repositories are a Workspaces tab: the old /setup/repositories URL redirects there', async (p) => {
+      await test('Repositories are a project setting: the old /setup/repositories URL redirects there', async (p) => {
         await goto(p, `/p/${projectId}/setup/repositories`, 1200);
-        if (!p.url().includes(`/p/${projectId}/workspaces/repositories`)) {
-          throw new Error(`Expected redirect to /workspaces/repositories, got: ${p.url()}`);
+        if (!p.url().endsWith(`/p/${projectId}/settings/repositories`)) {
+          throw new Error(`Expected redirect to /settings/repositories, got: ${p.url()}`);
         }
         await pause(p, 1000);
         const bodyText = await p.evaluate(() => document.body.innerText);
@@ -6005,7 +6002,7 @@ async function main() {
       });
 
       try {
-        await goto(p, `/p/${projectId}/setup/repositories`, 1000);
+        await goto(p, `/p/${projectId}/settings/repositories`, 1000);
         const addBtn = p.locator('button').filter({ hasText: /Add repositories/i }).first();
         await addBtn.waitFor({ timeout: 8_000 });
         await addBtn.click();
@@ -6227,22 +6224,15 @@ async function main() {
 
       // ── 47.1  Default landing page ─────────────────────────────────────
 
-      await test('Empty hash lands on Dashboard — greeting heading visible', async (p) => {
-        // Navigate to the bare root (no hash) — router defaults to "dashboard"
+      await test('Empty hash lands on the last project Overview, else All projects', async (p) => {
+        await goto(p, `/p/${projectId}/sessions`, 800);
         await p.goto(BASE, { waitUntil: 'domcontentloaded' });
-        await pause(p, 800);
-        // After login cookie is set the shell renders immediately.
-        const heading = p.locator('.db-greeting, .db-root h1').first();
-        await heading.waitFor({ timeout: 8_000 });
-        const text = await heading.textContent();
-        if (!/good (morning|afternoon|evening)/i.test(text ?? '')) {
-          throw new Error(`Expected greeting heading, got: "${text}"`);
-        }
-        // The URL hash should be empty or #/dashboard
-        const hash = (p.url().split('#')[1] ?? '');
-        if (hash !== '' && hash !== '/' && !hash.startsWith('/dashboard')) {
-          throw new Error(`Expected empty hash or #/dashboard, got hash: "${hash}"`);
-        }
+        await p.waitForFunction((pid) => location.hash === `#/p/${pid}/overview`, projectId, { timeout: T.long });
+        await p.evaluate(() => { localStorage.setItem('rail-last-project', 'p_gone'); location.hash = '#/inbox'; });
+        await p.goto(BASE, { waitUntil: 'domcontentloaded' });
+        await p.waitForFunction(() => location.hash === '#/projects', null, { timeout: T.long });
+        // later tests share this tab: leave a real remembered project behind
+        await p.evaluate((pid) => localStorage.setItem('rail-last-project', pid), projectId);
       }, page);
 
       await test('Dashboard link in Rail is visible and marked active on /dashboard', async (p) => {
@@ -6704,7 +6694,7 @@ async function main() {
       const wsId = (wsData as any)?.workspace?.id as string | undefined;
       if (!wsId) throw new Error('Failed to create workspace via API for delete test');
 
-      await goto(p, `/p/${projectId}/workspaces`, 1000);
+      await goto(p, `/p/${projectId}/settings/repositories/groups`, 1000);
       await assertHeading(p, 'Workspaces');
 
       // Wait for the delete button for this workspace
@@ -7032,7 +7022,7 @@ async function main() {
         [`/p/${projectId}/reviews/code`,          '.page'],
         [`/p/${projectId}/reviews/branch-scans`,  '.page'],
         [`/p/${projectId}/loop-specs`,            '.page'],
-        [`/p/${projectId}/workspaces`,            '.page'],
+        [`/p/${projectId}/settings/repositories/groups`,            '.page'],
       ];
 
       const overflowRoutes: string[] = [];

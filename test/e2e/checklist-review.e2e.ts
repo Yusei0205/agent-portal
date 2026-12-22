@@ -11,7 +11,7 @@ async function newProject(api: Api, name: string): Promise<string> {
 }
 
 async function openChecklists(p: Page, id: string): Promise<void> {
-  await p.goto(`/#/p/${id}/setup/checklists`);
+  await p.goto(`/#/p/${id}/readiness`);
   await p.getByRole('heading', { name: 'Deployment & security' }).waitFor();
 }
 

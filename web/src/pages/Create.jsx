@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { VideoStudio } from './VideoStudio.jsx';
 import { Diagrams } from './Diagrams.jsx';
 import { GeneratedDocs } from './GeneratedDocs.jsx';
@@ -7,6 +8,7 @@ import { CostReviews } from './CostReviews.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
 import { CreateActivity } from '../components/CreateActivity.jsx';
 import { usePageState } from '../lib/page-context.js';
+import { navigate } from '../lib/router.js';
 
 const TABS = [
   { id: 'diagrams',  label: 'Diagrams' },
@@ -18,12 +20,16 @@ const TABS = [
 ];
 
 /**
- * Create hub — tabs for Diagrams, Documents, Decks, Blueprints, Cost review.
+ * Create hub — tabs for Diagrams, Documents, Decks, Blueprints, Cost review. The tab is in the address.
  *
- * @param {{ projectId: string }} props
+ * @param {{ projectId: string, tab?: string }} props
  */
-export function Create({ projectId }) {
-  const [activeTab, setActiveTab] = usePageState(`create-tab:${projectId}`, 'diagrams', (value) => TABS.some((tab) => tab.id === value));
+export function Create({ projectId, tab: wanted }) {
+  const known = (value) => TABS.some((tab) => tab.id === value);
+  const activeTab = known(wanted) ? wanted : 'diagrams';
+  // remembered so that an address without a tab opens the last one used
+  const [, setLastTab] = usePageState(`create-tab:${projectId}`, 'diagrams', known);
+  useEffect(() => { if (known(wanted)) setLastTab(wanted); }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="page create-hub">
@@ -39,7 +45,7 @@ export function Create({ projectId }) {
             aria-selected={activeTab === tab.id}
             aria-controls={`create-panel-${tab.id}`}
             className={`tab-btn${activeTab === tab.id ? ' is-active' : ''}`}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => navigate(`/p/${projectId}/create/${tab.id}`)}
           >
             {tab.label}
           </button>

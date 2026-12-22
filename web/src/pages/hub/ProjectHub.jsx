@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../lib/api.js';
-import { navigate, navigateReplace, href } from '../../lib/router.js';
+import { navigate, navigateReplace } from '../../lib/router.js';
 import { formatRelative } from '../../lib/util.js';
 import { Icon } from '../../components/Icon.jsx';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
@@ -1584,6 +1584,24 @@ const TABS = [
   { id: 'pipelines', label: 'Pipelines' },
 ];
 
+// Where each tab lives; the longest address that matches wins, so Permissions is not read as Team.
+const TAB_PATHS = {
+  overview: 'overview',
+  team: 'settings/team',
+  permissions: 'settings/team/permissions',
+  'pull-requests': 'settings/pull-requests',
+  checklists: 'readiness',
+  autofix: 'autofix',
+  pipelines: 'pipelines',
+};
+
+/** The tab a route shows, or null when the route is not one of the hub's. */
+export function hubTabFor({ tab, rest }) {
+  const path = `${[tab, ...rest].join('/')}/`;
+  const matches = Object.entries(TAB_PATHS).filter(([, p]) => path.startsWith(`${p}/`));
+  return matches.sort(([, a], [, b]) => b.length - a.length)[0]?.[0] ?? null;
+}
+
 /**
  * The project's repositories, as a panel of the Workspaces page: it loads its own list and brings its own
  * confirmation and toast shelf.
@@ -1763,12 +1781,12 @@ export function ProjectRepositories({ projectId }) {
 }
 
 /**
- * The active tab follows the address (#/p/<id>/setup/<tab>), so the menu and the setup steps see every tab change.
+ * The active tab follows the address (see TAB_PATHS), so the menu and the setup steps see every tab change.
  * @param {{ projectId: string, user: object, initialTab?: string, setupSteps?: object[] }} props
  */
 export function ProjectHub({ projectId, user, initialTab, setupSteps }) {
   const activeTab = TABS.some((t) => t.id === initialTab) ? initialTab : 'overview';
-  const setActiveTab = (tab) => navigateReplace(href(projectId, 'setup', tab));
+  const setActiveTab = (tab) => navigateReplace(`/p/${encodeURIComponent(projectId)}/${TAB_PATHS[tab]}`);
   const [project, setProject] = useState(null);
   const [members, setMembers] = useState([]);
   const [repos, setRepos] = useState([]);
@@ -1846,7 +1864,7 @@ export function ProjectHub({ projectId, user, initialTab, setupSteps }) {
       {/* Tab panels */}
       <div role="tabpanel" id={`tabpanel-${activeTab}`} className="tab-panel">
         {activeTab === 'overview' && (
-          <OverviewTab projectId={projectId} repos={repos} members={members} setupSteps={setupSteps} onNavigateTab={(t) => (t === 'repositories' ? navigate(`/p/${projectId}/workspaces/repositories`) : setActiveTab(t))} />
+          <OverviewTab projectId={projectId} repos={repos} members={members} setupSteps={setupSteps} onNavigateTab={(t) => (t === 'repositories' ? navigate(`/p/${projectId}/settings/repositories`) : setActiveTab(t))} />
         )}
         {activeTab === 'team' && (
           <TeamTab

@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 // @ts-expect-error — plain JS module without type declarations
 import { HELP_GROUPS, HELP_TOPICS, searchHelp, pageHref, plainText } from '../web/src/lib/help-content.js';
 // @ts-expect-error — plain JS module without type declarations
+import { redirectFor } from '../web/src/lib/places.js';
+// @ts-expect-error — plain JS module without type declarations
 import { TUTORIAL_LESSONS } from '../web/src/lib/portal-tutorial.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,7 +45,12 @@ describe('help content', () => {
     const rail = read('web/src/components/Rail.jsx');
     const railTabs = [...rail.matchAll(/\{ tab: '([a-z-]+)'/g)].map((m) => m[1]).filter((t) => t !== 'help');
     const linked = new Set(HELP_TOPICS.filter((t: any) => t.page).map((t: any) => t.page.tab));
-    for (const tab of railTabs) assert.ok(linked.has(tab), `rail page "${tab}" has no help topic`);
+    // A rail entry whose page moved needs a topic for the page it lands on.
+    const landsOn = (tab: string) => {
+      const moved = redirectFor({ projectId: 'p', tab, rest: [] }, '');
+      return moved ? moved.replace('#/p/p/', '').split('/')[0] : tab;
+    };
+    for (const tab of railTabs) assert.ok(linked.has(landsOn(tab)), `rail page "${tab}" has no help topic`);
   });
 
   it('links only to routes the app renders', () => {
