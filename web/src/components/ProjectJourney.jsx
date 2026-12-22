@@ -193,7 +193,7 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
         <section className={`panel db-journey-readiness${setupFirst ? ' db-journey-priority' : ''}`} aria-labelledby="db-journey-readiness">
           <h3 id="db-journey-readiness">Project setup</h3>
           {progress.requiredOpen === 0 && !progress.loading
-            ? <p>Setup complete · <a href={href(projectId, 'setup')}>Review setup</a></p>
+            ? <p>Setup complete · <a href={href(projectId, 'overview')}>Review setup</a></p>
             : <SetupSteps steps={steps} />}
         </section>
         <section className={`panel db-journey-decisions${decisions.length ? ' db-journey-priority' : ''}`} aria-labelledby="db-journey-decisions">
@@ -214,7 +214,7 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
           {sections.pipelines?.error && <p className="muted">Pipeline results are unavailable.</p>}
         </section>
         <section className="panel db-journey-evidence" aria-labelledby="db-journey-evidence">
-          <header><h3 id="db-journey-evidence">Verified work</h3><a href={href(projectId, 'setup', 'checklists')}>Open checklists</a></header>
+          <header><h3 id="db-journey-evidence">Verified work</h3><a href={href(projectId, 'readiness')}>Open checklists</a></header>
           {reports.length ? <ul>{reports.map((report) => (
             <li key={report.id} className="db-journey-proof">
               <details>

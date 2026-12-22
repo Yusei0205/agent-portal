@@ -53,7 +53,7 @@ export function setupSteps(project) {
     { id: 'ai', title: 'Sign in to an AI engine', hint: 'Choose the engine you will use, or ask an admin to set the portal AI provider for everyone.', href: null, action: '', engines: ENGINE_CHOICES },
     { id: 'project', title: 'Create a project', hint: 'A project keeps its repositories, sessions and knowledge together.', href: null, action: 'New project' },
     { id: 'git', title: 'Connect your Git host', hint: 'So the portal can clone your repositories and open pull requests.', href: '#/connect/git', action: 'Connect' },
-    { id: 'repo', title: 'Add a repository', hint: 'Pick the repository the agent works on.', href: p ? `${p}/workspaces/repositories` : null, action: 'Add repository' },
+    { id: 'repo', title: 'Add a repository', hint: 'Pick the repository the agent works on.', href: p ? `${p}/settings/repositories` : null, action: 'Add repository' },
     { id: 'session', title: 'Start your first session', hint: 'Describe the outcome you want. The agent starts and you follow it live.', href: p ? `${p}/sessions` : null, action: 'Open sessions' },
   ];
 }

@@ -1,0 +1,35 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api } from './api.js';
+
+/**
+ * A project with its members and repositories, and what `user` may do in it (the server decides again on every write).
+ * `canEdit`: editors, owners and admins. `canManage`: owners and admins.
+ * `reload` keeps what is shown if it fails. The caller remounts for another project.
+ */
+export function useProjectAccess(projectId, user) {
+  const [data, setData] = useState({ state: 'loading', project: null, members: [], repos: [], error: '' });
+
+  const reload = useCallback(async () => {
+    setData((d) => (d.state === 'ready' ? d : { ...d, state: 'loading', error: '' }));
+    try {
+      const [p, r] = await Promise.all([api.get(`/api/projects/${projectId}`), api.get(`/api/projects/${projectId}/repos`)]);
+      setData({ state: 'ready', project: p.project, members: p.members || [], repos: r.repos || [], error: '' });
+    } catch (err) {
+      setData((d) => (d.state === 'ready' ? d : { ...d, state: err.status === 403 ? 'denied' : 'error', error: err.message || 'Failed to load project' }));
+    }
+  }, [projectId]);
+
+  useEffect(() => { reload(); }, [reload]);
+
+  const setMembers = useCallback((next) => setData((d) => ({ ...d, members: next(d.members) })), []);
+
+  const mine = data.members.find((m) => m.user_id === user?.id);
+  const isAdmin = Boolean(user?.is_admin);
+  return {
+    ...data,
+    setMembers,
+    reload,
+    canEdit: isAdmin || ['editor', 'owner'].includes(String(mine?.access ?? mine?.role ?? '')),
+    canManage: isAdmin || String(mine?.access ?? '') === 'owner',
+  };
+}

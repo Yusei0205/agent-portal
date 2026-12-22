@@ -424,7 +424,7 @@ export function CodeMap({ projectId }) {
   if (error) return <p className="error-msg" role="alert">{error}</p>;
   if (!repos) return <p className="muted">Loading…</p>;
   if (repos.length === 0) {
-    return <div className="empty-state"><p>This project has no repositories yet. <a href={`#/p/${projectId}/workspaces/repositories`}>Add repositories</a> to get a code map.</p></div>;
+    return <div className="empty-state"><p>This project has no repositories yet. <a href={`#/p/${projectId}/settings/repositories`}>Add repositories</a> to get a code map.</p></div>;
   }
   const repo = repos.find((r) => r.id === repoId) ?? repos[0];
   // The branches of this repository that have a map. A map from before branches were told apart counts as the default branch's.
@@ -447,7 +447,7 @@ export function CodeMap({ projectId }) {
             </select>
             <span className="muted small">
               {mapBranches.length === 1 ? 'Only this branch has a map. ' : ''}
-              <a href={`#/p/${projectId}/workspaces/repositories`}>Build another branch</a>
+              <a href={`#/p/${projectId}/settings/repositories`}>Build another branch</a>
             </span>
           </>
         )}
@@ -456,7 +456,7 @@ export function CodeMap({ projectId }) {
       {hasMap ? <RepoMap key={`${repo.id}@${branch}`} projectId={projectId} repo={repo} branch={mapBranches.length ? branch : ''} /> : (
         <div className="empty-state">
           <p><strong>No code map yet for {repo.name}.</strong></p>
-          <p className="muted">Open <a href={`#/p/${projectId}/workspaces/repositories`}>Workspaces › Repositories</a> and press <strong>Build graph</strong> on {repo.name}. You can build a graph for any branch there; the map appears here when it is ready.</p>
+          <p className="muted">Open <a href={`#/p/${projectId}/settings/repositories`}>Project settings › Repositories</a> and press <strong>Build graph</strong> on {repo.name}. You can build a graph for any branch there; the map appears here when it is ready.</p>
         </div>
       )}
     </div>

@@ -1079,7 +1079,7 @@ export function ComposerBar({
           {!cloning && (prep?.state === 'failed' || prep?.problem) && (
             <div className="row" style={{ gap: 8, paddingTop: 4 }}>
               {prep?.problem && (
-                <a className="btn btn-sm btn-primary" href={`#/p/${projectId}/workspaces/${prep.problem.fix === 'aws' ? 'aws' : 'repositories'}`}>
+                <a className="btn btn-sm btn-primary" href={`#/p/${projectId}/settings/${prep.problem.fix === 'aws' ? 'aws' : 'repositories'}`}>
                   {prep.problem.fix === 'aws' ? 'Update AWS keys' : 'Update repository sign-in'}
                 </a>
               )}

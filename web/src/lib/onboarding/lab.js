@@ -33,7 +33,7 @@ export default {
       title: 'Connect a practice repository',
       tags: ['Workspaces', 'Git', 'GitHub fork'],
       summary: 'Agents work on code from a repository. Fork a small practice repository on GitHub and connect it to your sandbox.',
-      lab: { open: ['workspaces', 'repositories'], check: { api: 'repos', list: 'repos', where: { status: 'ready' }, min: 1, passed: 'A repository is connected and cloned.', missing: 'No repository has finished cloning yet. Add one, wait for **ready**, then check again.' } },
+      lab: { open: ['settings', 'repositories'], check: { api: 'repos', list: 'repos', where: { status: 'ready' }, min: 1, passed: 'A repository is connected and cloned.', missing: 'No repository has finished cloning yet. Add one, wait for **ready**, then check again.' } },
       screenshot: { key: 'lab-repositories', alt: 'Workspaces > Repositories with Spoon-Knife connected and marked ready', caption: 'A connected repository. **ready** means the portal cloned it and sessions can use it.' },
       sections: [
         { heading: 'What happens when you connect a repository', items: [

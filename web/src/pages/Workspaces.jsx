@@ -5,9 +5,6 @@ import { Icon } from '../components/Icon.jsx';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useSort } from '../lib/useSort.jsx';
-import { HubContext, PageHeader } from '../components/PageHeader.jsx';
-import { ProjectAws } from './ProjectAws.jsx';
-import { CodeMap } from './CodeMap.jsx';
 
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
@@ -443,19 +440,3 @@ export function WorkspacesList({ projectId, repos }) {
     </section>
   );
 }
-
-/** The Code map and AWS pages, under their old shared header. */
-export function Workspaces({ projectId, tab }) {
-  return (
-    <div className="page connect-hub">
-      <PageHeader title={tab === 'aws' ? 'AWS' : 'Code map'} />
-      <div className="connect-panel">
-        <HubContext.Provider value>
-          {tab === 'aws' ? <ProjectAws projectId={projectId} /> : <CodeMap projectId={projectId} />}
-        </HubContext.Provider>
-      </div>
-    </div>
-  );
-}
-
-export default Workspaces;

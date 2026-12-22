@@ -110,7 +110,7 @@ export function LabPanel({ trackId, module: m, onPassed, onProjectsChange }) {
           </button>
         )}
         {sandbox && !missing && (lab.open || lab.action === 'create') && (
-          <a className="btn btn-sm btn-outline" href={sandboxHref(sandbox.id, lab.open ?? ['workspaces', 'repositories'])} target="_blank" rel="noopener">
+          <a className="btn btn-sm btn-outline" href={sandboxHref(sandbox.id, lab.open ?? ['settings', 'repositories'])} target="_blank" rel="noopener">
             <Icon name="external" size={14} /> {lab.action === 'create' ? 'Open sandbox' : 'Open in sandbox'}
           </a>
         )}

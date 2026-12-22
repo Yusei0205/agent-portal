@@ -1,5 +1,5 @@
 /**
- * AWS accounts for a project's agents (a tab of Workspaces).
+ * AWS accounts for a project's agents (Project settings, AWS).
  *
  * The account marked "agents use this" is handed to every cloud session of the project as AWS_* variables, so
  * the aws CLI and SDKs work in the agent's shell. Keys are stored encrypted and are never shown again.

@@ -45,7 +45,7 @@ describe('Get started checklist', () => {
     assert.match(html, /2 of 5 done/);
     assert.match(html, /Sign in to an AI engine \(done\)/);
     assert.match(html, /<a class="btn btn-sm btn-primary" href="#\/connect\/git">Connect<\/a>/);
-    assert.match(html, /href="#\/p\/p1\/workspaces\/repositories"/);
+    assert.match(html, /href="#\/p\/p1\/settings\/repositories"/);
     assert.doesNotMatch(html, /Create a project first/);
   });
 

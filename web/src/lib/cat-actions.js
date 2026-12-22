@@ -16,8 +16,8 @@ export function catActions(route) {
   if (p) out.push({ id: 'start', label: 'Start a session', href: `${p}/sessions`, keywords: ['session', 'new session', 'start', 'new', 'run an agent'], after: 'new-session' });
   out.push({ id: 'inbox', label: 'What needs me?', href: '#/inbox', keywords: ['inbox', 'needs me', 'approvals', 'notifications', 'what needs me'] });
   if (p) {
-    out.push({ id: 'autofix', label: 'Auto-fix', href: `${p}/setup/autofix`, keywords: ['autofix', 'auto fix', 'auto-fix', 'fix'] });
-    out.push({ id: 'pipelines', label: 'Pipelines', href: `${p}/setup/pipelines`, keywords: ['pipeline', 'deploy', 'deployments'] });
+    out.push({ id: 'autofix', label: 'Auto-fix', href: `${p}/autofix`, keywords: ['autofix', 'auto fix', 'auto-fix', 'fix'] });
+    out.push({ id: 'pipelines', label: 'Pipelines', href: `${p}/pipelines`, keywords: ['pipeline', 'deploy', 'deployments'] });
     out.push({ id: 'knowledge', label: 'Search knowledge', href: `${p}/knowledge`, keywords: ['knowledge', 'search', 'documents', 'docs', 'decisions'] });
   } else {
     out.push({ id: 'projects', label: 'Open a project', href: '#/projects', keywords: ['projects', 'project', 'open project'] });

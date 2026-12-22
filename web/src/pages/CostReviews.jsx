@@ -209,7 +209,7 @@ function ReviewFormModal({ projectId, review, initial, meta, onClose, onDone }) 
             </label>
             <p id="cr-aws-hint" className="field-hint">
               {awsDisabledReason
-                ? <>{awsDisabledReason} <a href={`#/p/${projectId}/workspaces/aws`}>Set up an AWS account</a></>
+                ? <>{awsDisabledReason} <a href={`#/p/${projectId}/settings/aws`}>Set up an AWS account</a></>
                 : 'The agent lists what is deployed to confirm it and to spot idle resources. It cannot change anything.'}
             </p>
             {useAws && (

@@ -632,7 +632,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
             <p className="field-hint" style={{ fontSize: '0.82rem' }}>
               This project has no repositories yet.{' '}
               <a
-                href={`#/p/${project.id}/workspaces/repositories`}
+                href={`#/p/${project.id}/settings/repositories`}
                 onClick={onClose}
                 style={{ color: 'var(--link, var(--accent))' }}
               >

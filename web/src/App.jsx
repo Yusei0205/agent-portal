@@ -19,7 +19,14 @@ import SetupWizard from './pages/setup/SetupWizard.jsx';
 import { SessionsShell } from './pages/sessions/SessionsShell.jsx';
 import Settings from './pages/settings/Settings.jsx';
 import { Projects } from './pages/Projects.jsx';
-import { ProjectHub, hubTabFor } from './pages/hub/ProjectHub.jsx';
+import { ProjectHub } from './pages/hub/ProjectHub.jsx';
+import { ProjectSettings, SETTINGS_SECTIONS } from './pages/hub/ProjectSettings.jsx';
+import { ProjectChecklists } from './pages/hub/ProjectChecklists.jsx';
+import { AutoFix } from './pages/hub/AutoFix.jsx';
+import { Pipelines } from './pages/hub/Pipelines.jsx';
+import { CodeMap } from './pages/CodeMap.jsx';
+import { PageHeader } from './components/PageHeader.jsx';
+import { ProjectPage } from './components/ProjectPage.jsx';
 import { Inbox } from './pages/Inbox.jsx';
 import { Create } from './pages/Create.jsx';
 import { Knowledge } from './pages/Knowledge.jsx';
@@ -28,8 +35,6 @@ import { AdminPanel } from './pages/AdminPanel.jsx';
 import ReviewDetail from './pages/ReviewDetail.jsx';
 import LoopSpecs from './pages/LoopSpecs.jsx';
 import Automations from './pages/Automations.jsx';
-import { Workspaces } from './pages/Workspaces.jsx';
-import { Repositories } from './pages/hub/Repositories.jsx';
 import { ApiAccess } from './pages/ApiAccess.jsx';
 import { ConnectHub } from './pages/ConnectHub.jsx';
 import { Configuration } from './pages/Configuration.jsx';
@@ -405,7 +410,7 @@ function Shell({ user, onSignOut }) {
   const isUsageRoute      = !route.projectId && route.tab === 'usage';
   const isAgentCoreRoute  = !route.projectId && route.tab === 'agentcore' && Boolean(user?.is_admin);
   const isOverviewRoute   = route.projectId && route.tab === 'overview';
-  const isProjectSettingsRoute = route.projectId && route.tab === 'settings';
+  const isProjectSettingsRoute = route.projectId && route.tab === 'settings' && SETTINGS_SECTIONS.includes(route.rest[0]);
   const isReadinessRoute  = route.projectId && route.tab === 'readiness';
   const isAutofixRoute    = route.projectId && route.tab === 'autofix';
   const isPipelinesRoute  = route.projectId && route.tab === 'pipelines';
@@ -429,10 +434,7 @@ function Shell({ user, onSignOut }) {
   const isReviewsRoute     = route.projectId && route.tab === 'reviews';
   const isTicketsRoute     = route.projectId && route.tab === 'tickets';
   const isMailRoute        = route.projectId && route.tab === 'mail';
-  // shortcut: the hub and the Workspaces panels stand in for the new pages until those are built.
-  const hubTab = (isOverviewRoute || isProjectSettingsRoute || isReadinessRoute || isAutofixRoute || isPipelinesRoute) ? hubTabFor(route) : null;
-  const isRepositoriesRoute = isProjectSettingsRoute && route.rest[0] === 'repositories';
-  const workspacesTab = isCodeMapRoute ? 'code-map' : isProjectSettingsRoute && route.rest[0] === 'aws' ? 'aws' : null;
+  const settingsSection = isProjectSettingsRoute ? route.rest[0] : null;
 
   return (
     <div
@@ -513,7 +515,7 @@ function Shell({ user, onSignOut }) {
           tabIndex={-1}
         >
           {!redirect && <SectionBar route={route} user={user} projectId={route.projectId} />}
-          {(isSessionsRoute || isRepositoriesRoute || workspacesTab) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
+          {(isSessionsRoute || settingsSection === 'repositories' || settingsSection === 'aws' || isCodeMapRoute) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
           {redirect || route.tab === 'home' ? null : isSessionsRoute ? (
             <SessionsShell
               projectId={route.projectId}
@@ -530,10 +532,29 @@ function Shell({ user, onSignOut }) {
             <Usage projects={projects} />
           ) : isAgentCoreRoute ? (
             <AgentCore projects={projects} />
-          ) : isRepositoriesRoute ? (
-            <Repositories projectId={route.projectId} selectedId={route.rest[1]} />
-          ) : hubTab ? (
-            <ProjectHub projectId={route.projectId} user={user} initialTab={hubTab} setupSteps={setupSteps} />
+          ) : isOverviewRoute ? (
+            <ProjectHub projectId={route.projectId} user={user} setupSteps={setupSteps} />
+          ) : isProjectSettingsRoute ? (
+            <ProjectSettings projectId={route.projectId} section={settingsSection} itemId={route.rest[1]} user={user} />
+          ) : isReadinessRoute ? (
+            <ProjectPage projectId={route.projectId} user={user} title="Readiness">
+              {({ repos, canEdit }) => (
+                // The only page a checklist row asks to fix elsewhere is the pipeline alerts.
+                <ProjectChecklists projectId={route.projectId} canEdit={canEdit} repos={repos}
+                  onOpenTab={() => navigate(`/p/${route.projectId}/settings/alerts`)} />
+              )}
+            </ProjectPage>
+          ) : isAutofixRoute ? (
+            <ProjectPage projectId={route.projectId} user={user} title="Auto-fix">
+              {({ members, canManage, toast, requestConfirm }) => (
+                <AutoFix projectId={route.projectId} canManage={canManage} isAdmin={Boolean(user?.is_admin)} currentUserId={user?.id}
+                  members={members} requestConfirm={requestConfirm} toast={toast} />
+              )}
+            </ProjectPage>
+          ) : isPipelinesRoute ? (
+            <ProjectPage projectId={route.projectId} user={user} title="Pipelines">
+              {() => <Pipelines projectId={route.projectId} />}
+            </ProjectPage>
           ) : isSettingsRoute ? (
             <Settings user={user} />
           ) : isInboxRoute ? (
@@ -560,8 +581,11 @@ function Shell({ user, onSignOut }) {
             <LoopSpecs projectId={route.projectId} />
           ) : route.projectId && route.tab === 'automations' ? (
             <Automations key={route.projectId} projectId={route.projectId} />
-          ) : workspacesTab ? (
-            <Workspaces projectId={route.projectId} tab={workspacesTab} />
+          ) : isCodeMapRoute ? (
+            <div className="page connect-hub">
+              <PageHeader title="Code map" />
+              <div className="connect-panel"><CodeMap projectId={route.projectId} /></div>
+            </div>
           ) : isApiRoute ? (
             <ApiAccess />
           ) : isConnectRoute ? (
