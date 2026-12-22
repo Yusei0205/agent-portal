@@ -135,7 +135,11 @@
         "web/src/pages/setup/DeployTarget.jsx",
         "web/src/pages/hub/ProjectHub.jsx",
         "web/src/components/WizardProgress.jsx",
-        "web/src/styles/setup-wizard.css"
+        "web/src/styles/setup-wizard.css",
+        "web/src/pages/settings/Appearance.jsx",
+        "web/src/pages/settings/Providers.jsx",
+        "web/src/pages/settings/Secrets.jsx",
+        "web/src/pages/settings/Settings.jsx"
       ],
       "tests": [
         "test/web-setup-wizard.test.ts"
@@ -1068,8 +1072,7 @@
       ],
       "tests": [
         "test/settings.test.ts",
-        "test/settings-repo.test.ts",
-        "test/web-setup-wizard.test.ts"
+        "test/settings-repo.test.ts"
       ],
       "smokeIds": [
         "settings"
