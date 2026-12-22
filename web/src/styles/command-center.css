@@ -3,7 +3,6 @@
 .rail { padding-top: 16px; }
 .rail .brand { min-height: 38px; }
 .rail-section-label { letter-spacing: .1em; font-size: .65rem; }
-.rail-section-list[hidden] { display: none; }
 .rail-link { border-radius: 8px; min-height: 36px; }
 .rail-link.is-active { background: var(--accent-wash); }
 .rail-inbox-count {

@@ -862,6 +862,30 @@
 .connect-panel .page > * { min-width: 0; max-width: 100%; }
 
 /* Section bar and setup banner sit above the page; on Sessions the shell takes the rest of the height. */
+.setup-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-md, 8px);
+  background: var(--accent-wash);
+  color: var(--ink);
+  font-size: 14px;
+}
+[data-template="pixel"] .setup-banner {
+  border: 3px solid var(--line);
+  border-left: 8px solid var(--accent);
+  border-radius: 0;
+  box-shadow: var(--pixel-shadow-sm);
+}
 .main > .setup-banner { margin: 16px 24px 0; }
 .main.full-height > .setup-banner { flex-shrink: 0; margin: 12px 16px; }
 .main.full-height > .sessions-shell { flex: 1; min-height: 0; height: auto; }
+/* On a narrow screen an open session has no room for the reminder: it pushed the composer off screen. */
+@media (max-width: 900px) {
+  .main.full-height:has(.sessions-shell.with-workspace) > .setup-banner { display: none; }
+}

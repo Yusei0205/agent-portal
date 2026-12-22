@@ -294,6 +294,9 @@ function NavGroup({
         <div id={labelId} className="rail-section-label" aria-hidden="true">{group.label}</div>
       )}
 
+      {/* why the places are disabled, for screen readers */}
+      {group.scope === 'project' && !navProjectId && <span id="rail-need-project" hidden>Choose a project first</span>}
+
       <ul className="rail-section-list" aria-label={group.label}>
         {PLACES.filter((p) => p.scope === group.scope).map((p) => {
           // A project place cannot open without a project
@@ -311,6 +314,7 @@ function NavGroup({
                 className={['rail-link', active && 'is-active', disabled && 'is-disabled'].filter(Boolean).join(' ')}
                 aria-current={active ? 'page' : undefined}
                 aria-disabled={disabled ? 'true' : undefined}
+                aria-describedby={disabled ? 'rail-need-project' : undefined}
                 aria-label={unread ? `${label} (${inboxCount} unread)` : name}
                 title={disabled && !collapsed ? 'Choose a project first' : undefined}
                 data-tooltip={disabled ? 'Choose a project first' : label}

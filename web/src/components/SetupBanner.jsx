@@ -16,7 +16,7 @@ export function SetupBanner({ projectId, progress }) {
     setHiddenFor(projectId);
   };
   return (
-    <section className="advanced-page-bar setup-banner" aria-label="Project setup">
+    <section className="setup-banner" aria-label="Project setup">
       <span>
         Project setup: {progress.done} of {progress.total} done. Next: <a href={progress.next.href}>{progress.next.action}</a>.
       </span>

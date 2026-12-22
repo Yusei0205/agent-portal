@@ -44,6 +44,10 @@
 .onb-empty { margin: 4px 8px; }
 
 .onb-module { scroll-margin-top: 12px; }
+/* An auto grid column grows to its widest code line; hold it to the page so only the code block scrolls. */
+.onb-module :is(.help-section, .onb-workshop, .onb-guide, .onb-guide > li, .onb-checkpoints, .help-list) { grid-template-columns: minmax(0, 1fr); }
+.onb-module code { overflow-wrap: anywhere; }
+.onb-module pre code { overflow-wrap: normal; }
 .onb-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .onb-done {
   display: inline-flex;

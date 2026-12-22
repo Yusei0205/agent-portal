@@ -25,7 +25,7 @@ import { useToast, ToastShelf } from '../../components/Toast.jsx';
 import { useOverlayDismiss } from '../../lib/useOverlayDismiss.js';
 import { AiChoicePicker } from '../../components/AiChoicePicker.jsx';
 import { InfoTip } from '../../components/InfoTip.jsx';
-import { PageHeader, SectionHead, HubContext } from '../../components/PageHeader.jsx';
+import { PageHeader, SectionHead } from '../../components/PageHeader.jsx';
 import { Simulation } from '../Simulation.jsx';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -2687,7 +2687,7 @@ export function TestsPage({ projectId, route }) {
 
   if (!testProjectId) {
     return showSimulation
-      ? <HubContext.Provider value><Simulation projectId={projectId} /></HubContext.Provider>
+      ? <Simulation projectId={projectId} />
       : <TestProjectList projectId={projectId} onSelect={handleSelect} />;
   }
 

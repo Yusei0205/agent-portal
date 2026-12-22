@@ -8,14 +8,14 @@ import { Icon } from '../components/Icon.jsx';
 import { PageHeader } from '../components/PageHeader.jsx';
 import { PortalTutorial } from '../components/PortalTutorial.jsx';
 import { navigate } from '../lib/router.js';
+import { placeOf } from '../lib/places.js';
+import { HELP_GROUPS, HELP_TOPICS, pageHref, searchHelp } from '../lib/help-content.js';
 import { showSetupChecklistAgain } from '../components/SetupChecklist.jsx';
 
 /** Buttons a help section can carry (section.action.id). */
 const HELP_ACTIONS = {
   'show-setup-checklist': () => { showSetupChecklistAgain(); navigate('/projects'); },
 };
-import { placeOf } from '../lib/places.js';
-import { HELP_GROUPS, HELP_TOPICS, pageHref, searchHelp } from '../lib/help-content.js';
 
 /** Render **bold** and `code` marks as elements (no HTML injection). */
 function Rich({ text }) {

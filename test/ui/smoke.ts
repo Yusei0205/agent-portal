@@ -5193,7 +5193,7 @@ async function main() {
     // ── NEW: Collapsed rail — Portal flyout ────────────────────────────────
     // ── Rail navigation — new sections, project picker ───────────────────
     if (sectionEnabled('shell')) {
-      console.log('\n44. Rail navigation — Work/Connect/Quality/Account sections, project picker');
+      console.log('\n44. Rail navigation — Project and Portal places, project picker');
       currentSectionId = '44';
 
       await test('Menu: twelve places in Project and Portal groups, no switch; Inbox and the setup count are on their places', async (p) => {
