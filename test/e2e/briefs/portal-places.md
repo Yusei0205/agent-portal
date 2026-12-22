@@ -35,7 +35,7 @@ The menu itself is not part of this change: it still shows the old entries, and 
 | Account | Profile, Usage, API access, Help, Onboarding, Architecture, Feedback | `#/account`, `#/usage`, `#/api`, `#/help`, `#/onboarding`, `#/architecture`, `#/feedback` |
 | Admin | Settings, Users, AgentCore | `#/settings`, `#/users`, `#/agentcore` (last two for admins) |
 
-`settings/alerts` is not built yet. Until the new pages are built, the new project addresses show today's Setup and
+`settings/alerts` shows the Pipelines tab, which holds the alert settings, until its own page is built. Until the new pages are built, the new project addresses show today's Setup and
 Workspaces screens on the matching tab. Two tabs have a deeper address for now: Permissions is
 `settings/team/permissions`, and the named workspaces list is `settings/repositories/groups`.
 

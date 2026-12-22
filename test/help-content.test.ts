@@ -45,12 +45,13 @@ describe('help content', () => {
     const rail = read('web/src/components/Rail.jsx');
     const railTabs = [...rail.matchAll(/\{ tab: '([a-z-]+)'/g)].map((m) => m[1]).filter((t) => t !== 'help');
     const linked = new Set(HELP_TOPICS.filter((t: any) => t.page).map((t: any) => t.page.tab));
-    // A rail entry whose page moved needs a topic for the page it lands on.
-    const landsOn = (tab: string) => {
-      const moved = redirectFor({ projectId: 'p', tab, rest: [] }, '');
-      return moved ? moved.replace('#/p/p/', '').split('/')[0] : tab;
-    };
-    for (const tab of railTabs) assert.ok(linked.has(landsOn(tab)), `rail page "${tab}" has no help topic`);
+    // A rail entry whose page moved needs a project topic for exactly the page it lands on. Gaining a default sub-tab is not a move.
+    const projectPages = new Set(HELP_TOPICS.filter((t: any) => t.page?.project).map((t: any) => [t.page.tab, t.page.sub].filter(Boolean).join('/')));
+    for (const tab of railTabs) {
+      const landed = redirectFor({ projectId: 'p', tab, rest: [] }, '')?.replace('#/p/p/', '');
+      if (landed && !landed.startsWith(`${tab}/`)) assert.ok(projectPages.has(landed), `rail page "${tab}" lands on "${landed}", which has no project help topic`);
+      else assert.ok(linked.has(tab), `rail page "${tab}" has no help topic`);
+    }
   });
 
   it('links only to routes the app renders', () => {

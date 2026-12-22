@@ -1597,6 +1597,8 @@ const TAB_PATHS = {
 
 /** The tab a route shows, or null when the route is not one of the hub's. */
 export function hubTabFor({ tab, rest }) {
+  // shortcut: the alert settings are on the Pipelines tab until the Alerts page is built.
+  if (tab === 'settings' && rest[0] === 'alerts') return 'pipelines';
   const path = `${[tab, ...rest].join('/')}/`;
   const matches = Object.entries(TAB_PATHS).filter(([, p]) => path.startsWith(`${p}/`));
   return matches.sort(([, a], [, b]) => b.length - a.length)[0]?.[0] ?? null;
