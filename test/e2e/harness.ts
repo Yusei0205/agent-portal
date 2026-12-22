@@ -137,7 +137,7 @@ function commitInfo() {
   return { commit: git('rev-parse', 'HEAD'), dirty: (git('status', '--porcelain') ?? '') !== '' };
 }
 
-async function openPortal(title: string): Promise<{ portal: Portal; close(passed: boolean, error?: unknown): Promise<void> }> {
+async function openPortal(title: string, fresh = false): Promise<{ portal: Portal; close(passed: boolean, error?: unknown): Promise<void> }> {
   const dist = path.join(ROOT, 'dist', 'server.mjs');
   if (!fs.existsSync(dist)) throw new Error('dist/server.mjs is missing: run `npm run build` (or `npm run test:e2e`, which builds first).');
 
@@ -215,10 +215,12 @@ async function openPortal(title: string): Promise<{ portal: Portal; close(passed
   try {
     await waitHealthy(base, proc, () => serverLog);
     const api = new Api(base, record, 'admin');
-    const setup = await api.post('/api/auth/setup', { ...ADMIN, provider: 'demo' });
-    if (setup.status !== 200) throw new Error(`First-time setup failed: ${setup.status} ${JSON.stringify(setup.body)}`);
-    const login = await api.post('/api/auth/login', { email: ADMIN.email, password: ADMIN.password });
-    if (login.status !== 200) throw new Error(`Sign-in failed: ${login.status}`);
+    if (!fresh) {
+      const setup = await api.post('/api/auth/setup', { ...ADMIN, provider: 'demo' });
+      if (setup.status !== 200) throw new Error(`First-time setup failed: ${setup.status} ${JSON.stringify(setup.body)}`);
+      const login = await api.post('/api/auth/login', { email: ADMIN.email, password: ADMIN.password });
+      if (login.status !== 200) throw new Error(`Sign-in failed: ${login.status}`);
+    }
 
     const portal: Portal = {
       base,
@@ -230,7 +232,7 @@ async function openPortal(title: string): Promise<{ portal: Portal; close(passed
           browser = await chromium.launch();
           context = await browser.newContext({ baseURL: base, viewport: { width: 1440, height: 900 } });
           await context.tracing.start({ screenshots: true, snapshots: true });
-          await context.addCookies(api.cookieHeader().split('; ').map((c) => {
+          await context.addCookies(api.cookieHeader().split('; ').filter(Boolean).map((c) => {
             const i = c.indexOf('=');
             return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
           }));
@@ -250,10 +252,11 @@ async function openPortal(title: string): Promise<{ portal: Portal; close(passed
 /**
  * One end-to-end scenario: a fresh portal (built server, empty data, real setup and sign-in over HTTP),
  * driven like a user or caller. Artifacts go to qa/e2e/<title>/.
+ * `fresh` skips setup and sign-in: a portal with no users, for first-run flows.
  */
-export function e2e(title: string, fn: (portal: Portal) => Promise<void>, options: { timeout?: number } = {}): void {
+export function e2e(title: string, fn: (portal: Portal) => Promise<void>, options: { timeout?: number; fresh?: boolean } = {}): void {
   test(title, { timeout: options.timeout ?? 120_000 }, async () => {
-    const { portal, close } = await openPortal(title);
+    const { portal, close } = await openPortal(title, options.fresh);
     try {
       await fn(portal);
     } catch (err) {

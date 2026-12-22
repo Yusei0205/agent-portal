@@ -122,6 +122,11 @@ export default function Settings({ user }) {
       >
         {tab === 'provider' && (
           <>
+            {new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('welcome') === '1' && (
+              <p className="success-note" role="status">
+                Setup is done. Choose how agents run: pick an engine below and sign in. Until then the portal runs in Demo mode.
+              </p>
+            )}
             <p className="muted" style={{ fontSize: '0.84rem', marginBottom: 16 }}>
               This is the portal's own AI account, used by code reviews, branch scans, Knowledge
               Ask and test generation. It is also the fallback for sessions when a user has no

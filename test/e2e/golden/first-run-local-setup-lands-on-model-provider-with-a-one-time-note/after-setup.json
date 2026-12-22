@@ -1,0 +1,9 @@
+{
+  "settingsProvider": "demo",
+  "secondSetup": {
+    "status": 409,
+    "body": {
+      "error": "Setup is already done. Sign in instead."
+    }
+  }
+}

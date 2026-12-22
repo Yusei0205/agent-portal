@@ -1,0 +1,8 @@
+{
+  "shortPassword": {
+    "error": "Password must be at least 10 characters"
+  },
+  "invalidEmail": {
+    "error": "Enter a valid email address"
+  }
+}

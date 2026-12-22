@@ -131,16 +131,18 @@
       "sources": [
         "web/src/pages/setup/SetupWizard.jsx",
         "web/src/pages/setup/AdminAccount.jsx",
-        "web/src/pages/setup/CloudSecurity.jsx",
-        "web/src/pages/setup/CloudStorage.jsx",
         "web/src/pages/setup/ConfirmStep.jsx",
         "web/src/pages/setup/DeployTarget.jsx",
-        "web/src/pages/setup/ModelProvider.jsx",
         "web/src/pages/hub/ProjectHub.jsx",
         "web/src/components/WizardProgress.jsx",
         "web/src/styles/setup-wizard.css"
       ],
-      "tests": [],
+      "tests": [
+        "test/web-setup-wizard.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/setup-without-provider-step.e2e.ts"
+      ],
       "smokeIds": [
         "setup"
       ]
@@ -1062,7 +1064,8 @@
       ],
       "tests": [
         "test/settings.test.ts",
-        "test/settings-repo.test.ts"
+        "test/settings-repo.test.ts",
+        "test/web-setup-wizard.test.ts"
       ],
       "smokeIds": [
         "settings"

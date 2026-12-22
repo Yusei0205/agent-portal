@@ -1,13 +1,3 @@
-import { useState } from 'react';
-import { api } from '../../lib/api.js';
-
-const PROVIDER_LABELS = {
-  demo:       'Demo mode (no real API calls)',
-  anthropic:  'Anthropic API',
-  bedrock:    'Amazon Bedrock',
-  kiro:       'Kiro CLI',
-};
-
 /**
  * @param {{
  *   data: object,
@@ -17,37 +7,11 @@ const PROVIDER_LABELS = {
  * }} props
  */
 export function ConfirmStep({ data, onFinish, onBack, busy }) {
-  const [testResult, setTestResult] = useState(null);
-  const [testing, setTesting] = useState(false);
-
   const rows = [
     { label: 'Deploy target', value: data.target === 'cloud' ? 'Server / cloud' : 'Local PC / laptop' },
     { label: 'Admin name',    value: data.name },
     { label: 'Admin email',   value: data.email },
-    { label: 'Provider',      value: PROVIDER_LABELS[data.provider] || data.provider },
-    data.provider === 'bedrock' && { label: 'AWS region', value: data.region },
-    data.provider === 'bedrock' && { label: 'Auth method', value: data.authMethod },
-    data.target === 'cloud' && data.secretsArn && { label: 'Secrets ARN', value: data.secretsArn },
-    data.s3Enabled && { label: 'S3 bucket', value: `${data.s3Bucket} (${data.s3Region})` },
-  ].filter(Boolean);
-
-  const testConnection = async () => {
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const r = await api.post('/api/settings/test', {
-        provider: data.provider,
-        apiKey: data.apiKey || undefined,
-        region: data.region || undefined,
-        authMethod: data.authMethod || undefined,
-      });
-      setTestResult({ ok: true, message: r.message || 'Connection successful.' });
-    } catch (err) {
-      setTestResult({ ok: false, message: err.message || 'Connection failed.' });
-    } finally {
-      setTesting(false);
-    }
-  };
+  ];
 
   return (
     <div>
@@ -67,23 +31,17 @@ export function ConfirmStep({ data, onFinish, onBack, busy }) {
         </tbody>
       </table>
 
-      {data.provider !== 'demo' && (
-        <div style={{ marginBottom: '16px' }}>
-          <button
-            type="button"
-            className="btn"
-            onClick={testConnection}
-            disabled={testing}
-          >
-            {testing ? 'Testing…' : 'Test connection'}
-          </button>
-          {testResult && (
-            <div className={`test-result ${testResult.ok ? 'ok' : 'error'}`}>
-              {testResult.message}
-            </div>
-          )}
-        </div>
+      {data.target === 'cloud' && (
+        <p className="muted">
+          The secret key and file storage are set with environment variables, not here:{' '}
+          <code>SECRET_KEY_ARN</code> or <code>PORTAL_SECRET_KEY_SSM_PATH</code>, and <code>STORAGE_BACKEND=s3</code> with{' '}
+          <code>STORAGE_S3_BUCKET</code>. Restart the portal after changing them, and set the key before you add any
+          credentials: credentials saved under another key can't be read. Keep the portal behind your reverse proxy,
+          not reachable directly from the internet.
+        </p>
       )}
+
+      <p className="muted">Next you'll choose how agents run under Settings › Model provider. Demo mode is on until then.</p>
 
       <div className="wizard-actions">
         <button type="button" className="btn btn-ghost" onClick={onBack} disabled={busy}>

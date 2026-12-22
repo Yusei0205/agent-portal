@@ -1,0 +1,9 @@
+{
+  "variables": [
+    "SECRET_KEY_ARN",
+    "PORTAL_SECRET_KEY_SSM_PATH",
+    "STORAGE_BACKEND",
+    "STORAGE_S3_BUCKET"
+  ],
+  "settingsProvider": "demo"
+}
