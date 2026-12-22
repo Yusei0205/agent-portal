@@ -75,7 +75,8 @@ e2e('first-run local setup lands on Model provider with a one-time note', async 
   await expectWelcome(p);
   await artifacts.screenshot(p, 'note after reload');
 
-  const menu = p.getByRole('link', { name: 'Settings', exact: true }).or(p.getByRole('button', { name: 'Settings', exact: true })).first();
+  // Settings is the first section of Admin; scoped to the menu so the section bar's links cannot match.
+  const menu = p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Admin', exact: true });
   await menu.click();
   await p.getByRole('heading', { name: 'Model provider', exact: true }).waitFor();
   await note(p).waitFor({ state: 'detached' });
