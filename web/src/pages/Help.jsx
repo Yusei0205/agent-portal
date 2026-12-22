@@ -14,6 +14,7 @@ import { showSetupChecklistAgain } from '../components/SetupChecklist.jsx';
 const HELP_ACTIONS = {
   'show-setup-checklist': () => { showSetupChecklistAgain(); navigate('/projects'); },
 };
+import { placeOf } from '../lib/places.js';
 import { HELP_GROUPS, HELP_TOPICS, pageHref, searchHelp } from '../lib/help-content.js';
 
 /** Render **bold** and `code` marks as elements (no HTML injection). */
@@ -63,6 +64,11 @@ function TopicSection({ section }) {
 
 function Topic({ topic, projectId }) {
   const link = pageHref(topic.page, projectId);
+  const more = (topic.morePages || []).flatMap((page) => {
+    const to = pageHref(page, projectId);
+    const at = placeOf({ projectId: page.project ? projectId : null, tab: page.tab, rest: page.sub ? [page.sub] : [] });
+    return to && at ? [{ to, label: at.section.label }] : [];
+  });
   return (
     <article id={`help-${topic.id}`} className="panel help-topic" aria-labelledby={`help-${topic.id}-title`}>
       <header className="help-topic-head">
@@ -85,6 +91,11 @@ function Topic({ topic, projectId }) {
           )
         )}
       </header>
+      {more.length > 0 && (
+        <nav className="row wrap" aria-label={`More pages about ${topic.title}`}>
+          {more.map((m) => <a key={m.to} className="btn btn-sm btn-outline" href={m.to}>Open {m.label}</a>)}
+        </nav>
+      )}
       {topic.sections.map((s) => <TopicSection key={s.heading} section={s} />)}
       {topic.tips?.length > 0 && (
         <aside className="help-tips">

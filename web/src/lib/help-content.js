@@ -166,6 +166,7 @@ export const HELP_TOPICS = [
     title: 'Getting started',
     icon: 'info',
     page: { tab: 'overview', project: true },
+    morePages: [{ tab: 'readiness', project: true }, { tab: 'projects' }],
     summary:
       'Kyuubit is a self-hosted place to run Codex, Claude Code, Kiro and Cursor agents on your repositories, review their code, test your apps and keep the knowledge they need. Engine availability depends on your deployment and sign-ins.',
     sections: [
@@ -284,6 +285,7 @@ export const HELP_TOPICS = [
   {
     id: 'pipelines', group: 'work', title: 'Pipelines and delivery', icon: 'workflow',
     page: { tab: 'pipelines', project: true },
+    morePages: [{ tab: 'autofix', project: true }, { tab: 'settings', sub: 'alerts', project: true }],
     summary: 'Inspect GitHub Actions results and deploy failure alerts for this project.',
     sections: [
       { heading: 'Set up and follow delivery', steps: true, items: [
@@ -488,6 +490,7 @@ export const HELP_TOPICS = [
     title: 'Workspaces',
     icon: 'projects',
     page: { tab: 'settings', sub: 'repositories', project: true },
+    morePages: [{ tab: 'settings', sub: 'team', project: true }, { tab: 'settings', sub: 'aws', project: true }, { tab: 'settings', sub: 'pull-requests', project: true }],
     summary: 'What agents work on in this project: its repositories, named groups of them, and the AWS account they use.',
     sections: [
       {
@@ -556,6 +559,7 @@ export const HELP_TOPICS = [
     title: 'Reviews',
     icon: 'git-pull-request',
     page: { tab: 'reviews', sub: 'code', project: true },
+    morePages: [{ tab: 'reviews', sub: 'branch-scans', project: true }],
     summary: 'AI code reviews of pull requests, full scans of whole branches, and review metrics.',
     sections: [
       {
@@ -672,6 +676,7 @@ export const HELP_TOPICS = [
     title: 'Knowledge',
     icon: 'knowledge',
     page: { tab: 'knowledge', project: true },
+    morePages: [{ tab: 'knowledge', sub: 'learn', project: true }],
     summary: 'Documents, decisions and learning material that agents in this project can draw on.',
     sections: [
       {
@@ -694,6 +699,7 @@ export const HELP_TOPICS = [
     title: 'Create',
     icon: 'sparkles',
     page: { tab: 'create', project: true },
+    morePages: [{ tab: 'create', sub: 'documents', project: true }, { tab: 'create', sub: 'diagrams', project: true }, { tab: 'create', sub: 'decks', project: true }],
     summary: 'Generate architecture diagrams, Word documents and slide decks from your repositories and knowledge, and review a solution\'s AWS cost.',
     sections: [
       {
@@ -756,6 +762,7 @@ export const HELP_TOPICS = [
     title: 'Connections',
     icon: 'plug',
     page: { tab: 'connect', sub: 'git' },
+    morePages: [{ tab: 'connect', sub: 'tools' }, { tab: 'connect', sub: 'telegram' }],
     summary: 'What the portal signs in to: Git hosts, the Kiro and Claude accounts that run agents, and the tools agents can use.',
     sections: [
       {
@@ -782,6 +789,7 @@ export const HELP_TOPICS = [
     title: 'Agent setup',
     icon: 'file-cog',
     page: { tab: 'config' },
+    morePages: [{ tab: 'config', sub: 'sign-ins' }, { tab: 'config', sub: 'agents' }],
     summary: 'Your sign-ins for Codex, Kiro and Claude Code, and the `.codex`, `.kiro` and `.claude` files each engine loads in every session you start.',
     sections: [
       {

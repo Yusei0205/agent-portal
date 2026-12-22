@@ -16,16 +16,14 @@ import Providers from './Providers.jsx';
 import Secrets from './Secrets.jsx';
 import AppearanceTab from './Appearance.jsx';
 import { PageHeader, SectionHead } from '../../components/PageHeader.jsx';
-import { useUiLevel } from '../../components/UiLevel.jsx';
 
-// advanced: shown only in Advanced mode (the settings keep working in Simple mode).
 const TABS = [
   { id: 'provider',    label: 'Portal AI provider' },
-  { id: 'tools',       label: 'Tools',       advanced: true },
+  { id: 'tools',       label: 'Tools' },
   { id: 'budget',      label: 'Budget' },
-  { id: 'codereview',  label: 'Code review', advanced: true },
-  { id: 'sessions',    label: 'Sessions',    advanced: true },
-  { id: 'github',      label: 'GitHub',      advanced: true },
+  { id: 'codereview',  label: 'Code review' },
+  { id: 'sessions',    label: 'Sessions' },
+  { id: 'github',      label: 'GitHub' },
   { id: 'appearance',  label: 'Appearance' },
 ];
 
@@ -44,8 +42,6 @@ export default function Settings({ user }) {
     const asked = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('tab');
     return TABS.some((t) => t.id === asked) ? asked : 'provider';
   });
-  const uiLevel = useUiLevel();
-  const visibleTabs = uiLevel === 'advanced' ? TABS : TABS.filter((t) => !t.advanced || t.id === tab);
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -98,7 +94,7 @@ export default function Settings({ user }) {
       )}
 
       <div className="tab-bar" role="tablist" aria-label="Settings sections">
-        {visibleTabs.map((t) => (
+        {TABS.map((t) => (
           <button
             key={t.id}
             role="tab"

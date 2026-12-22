@@ -72,7 +72,6 @@ try {
 
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-  await context.addInitScript(() => { try { localStorage.setItem('portal-ui-level', 'advanced'); } catch { /* blocked */ } });
   const [name, value] = cookie.split('=');
   await context.addCookies([{ name, value, url: BASE }]);
   const page = await context.newPage();

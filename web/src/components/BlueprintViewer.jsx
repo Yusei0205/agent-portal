@@ -1,20 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Markdown } from './Markdown.jsx';
 import { MermaidViewer } from './MermaidViewer.jsx';
-import { useUiLevel } from './UiLevel.jsx';
 
 /**
  * Draws a blueprint spec (server/blueprint-spec.ts): an overview for people, the block diagram, request flows step by step,
  * before/after, tasks, decisions and open questions. Only the sections the spec has are shown.
  *
- * Simple mode shows the plain-language summary and the pictures; Advanced adds the engineers' detail and the file
- * references. The spec is data written by an agent: text goes through the sanitising Markdown renderer and diagrams through
+ * The plain-language summary and pictures come first, then the engineers' detail and the file references. The spec is data written by an agent: text goes through the sanitising Markdown renderer and diagrams through
  * Mermaid in strict mode, so nothing in it runs as code.
  *
  * @param {{ spec: object }} props
  */
 export function BlueprintViewer({ spec }) {
-  const advanced = useUiLevel() === 'advanced';
   const sections = useMemo(() => {
     const s = [{ id: 'overview', label: 'Overview' }];
     if (spec.architecture) s.push({ id: 'architecture', label: 'Architecture' });
@@ -46,10 +43,10 @@ export function BlueprintViewer({ spec }) {
         ))}
       </div>
       <div role="tabpanel" id={`bp-panel-${current}`} aria-labelledby={`bp-tab-${current}`} className="blueprint-panel">
-        {current === 'overview' && <Overview spec={spec} advanced={advanced} onOpen={setActive} sections={sections} />}
-        {current === 'architecture' && <Architecture arch={spec.architecture} advanced={advanced} />}
-        {current === 'flows' && <Flows flows={spec.flows} advanced={advanced} />}
-        {current === 'changes' && <Changes changes={spec.changes} advanced={advanced} />}
+        {current === 'overview' && <Overview spec={spec} onOpen={setActive} sections={sections} />}
+        {current === 'architecture' && <Architecture arch={spec.architecture} />}
+        {current === 'flows' && <Flows flows={spec.flows} />}
+        {current === 'changes' && <Changes changes={spec.changes} />}
         {current === 'tasks' && <Tasks tasks={spec.tasks} />}
         {current === 'decisions' && <Decisions decisions={spec.decisions ?? []} questions={spec.open_questions ?? []} />}
       </div>
@@ -66,19 +63,16 @@ function Files({ files }) {
   );
 }
 
-function Overview({ spec, advanced, onOpen, sections }) {
-  const [showDetail, setShowDetail] = useState(false);
+function Overview({ spec, onOpen, sections }) {
   return (
     <div className="stack">
       <Markdown text={spec.summary?.simple ?? ''} className="blueprint-summary" />
-      {spec.summary?.detail && (advanced || showDetail
-        ? (
-          <section className="blueprint-detail">
-            <h3>For engineers</h3>
-            <Markdown text={spec.summary.detail} />
-          </section>
-        )
-        : <button type="button" className="btn btn-sm" onClick={() => setShowDetail(true)}>Show the engineers' detail</button>)}
+      {spec.summary?.detail && (
+        <section className="blueprint-detail">
+          <h3>For engineers</h3>
+          <Markdown text={spec.summary.detail} />
+        </section>
+      )}
       {sections.length > 1 && (
         <div className="blueprint-cards">
           {sections.filter((s) => s.id !== 'overview').map((s) => (
@@ -92,7 +86,7 @@ function Overview({ spec, advanced, onOpen, sections }) {
   );
 }
 
-function Architecture({ arch, advanced }) {
+function Architecture({ arch }) {
   return (
     <div className="stack">
       <MermaidViewer mmd={arch.mermaid} />
@@ -103,7 +97,7 @@ function Architecture({ arch, advanced }) {
             <div key={c.id} className="card blueprint-component">
               <strong>{c.name}</strong>
               {c.description && <p className="muted small">{c.description}</p>}
-              {advanced && <Files files={c.files} />}
+              <Files files={c.files} />
             </div>
           ))}
         </div>
@@ -112,7 +106,7 @@ function Architecture({ arch, advanced }) {
   );
 }
 
-function Flows({ flows, advanced }) {
+function Flows({ flows }) {
   const [index, setIndex] = useState(0);
   const flow = flows[Math.min(index, flows.length - 1)];
   return (
@@ -136,7 +130,7 @@ function Flows({ flows, advanced }) {
                 <span className="blueprint-hop">{s.from}{s.from && s.to ? ' → ' : ''}{s.to}</span>
               )}
               <span>{s.text}</span>
-              {advanced && <Files files={s.files} />}
+              <Files files={s.files} />
             </li>
           ))}
         </ol>
@@ -158,7 +152,7 @@ function Side({ label, side }) {
 
 const CHANGE_BADGE = { added: 'badge-ok', changed: 'badge-info', removed: 'badge-danger' };
 
-function Changes({ changes, advanced }) {
+function Changes({ changes }) {
   return (
     <div className="stack-lg">
       {changes.map((c, i) => (
@@ -174,7 +168,7 @@ function Changes({ changes, advanced }) {
               <ul>{c.risks.map((r) => <li key={r}>{r}</li>)}</ul>
             </div>
           )}
-          {advanced && c.files?.length > 0 && (
+          {c.files?.length > 0 && (
             <table className="table">
               <thead><tr><th>File</th><th>Change</th><th>Why</th></tr></thead>
               <tbody>

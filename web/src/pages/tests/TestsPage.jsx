@@ -2669,40 +2669,6 @@ function TestProjectList({ projectId, onSelect }) {
  *   route: { rest: string[] },
  * }} props
  */
-/** The two things the Tests page opens on: test projects, and the API simulation that API tests run against. */
-const HOME_TABS = [
-  { id: 'projects', label: 'Test projects' },
-  { id: 'simulation', label: 'API simulation' },
-];
-
-function TestsHome({ projectId, current, onSelect }) {
-  return (
-    <div className="tests-home">
-      <div className="tab-bar" role="tablist" aria-label="Tests sections">
-        {HOME_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={current === t.id}
-            className={`tab-btn${current === t.id ? ' is-active' : ''}`}
-            onClick={() => navigate(href(projectId, 'tests', t.id === 'projects' ? undefined : t.id))}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      {current === 'simulation' ? (
-        <HubContext.Provider value>
-          <Simulation projectId={projectId} />
-        </HubContext.Provider>
-      ) : (
-        <TestProjectList projectId={projectId} onSelect={onSelect} />
-      )}
-    </div>
-  );
-}
-
 export function TestsPage({ projectId, route }) {
   const rest = route?.rest || [];
   const testProjectId = rest[0] === 'simulation' ? null : (rest[0] || null);
@@ -2720,7 +2686,9 @@ export function TestsPage({ projectId, route }) {
   };
 
   if (!testProjectId) {
-    return <TestsHome projectId={projectId} current={showSimulation ? 'simulation' : 'projects'} onSelect={handleSelect} />;
+    return showSimulation
+      ? <HubContext.Provider value><Simulation projectId={projectId} /></HubContext.Provider>
+      : <TestProjectList projectId={projectId} onSelect={handleSelect} />;
   }
 
   // Derive scriptId/runId/caseSetId from URL so state is URL-driven

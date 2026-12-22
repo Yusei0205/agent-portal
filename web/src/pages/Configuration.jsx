@@ -278,9 +278,9 @@ export function Configuration({ user, tab: wantedTab }) {
       </PageHeader>
 
       {/* Keep guidance in the selected panel, rather than repeating it beside the tabs. */}
-      <div className="config-tabs-row">
+      {!isSignIns && <div className="config-tabs-row">
         <div className="tab-bar" role="tablist" aria-label="Configuration folders">
-          {TABS.map((t) => (
+          {TABS.filter((t) => t !== SIGN_INS).map((t) => (
             <button
               key={t.id}
               role="tab"
@@ -295,12 +295,12 @@ export function Configuration({ user, tab: wantedTab }) {
             </button>
           ))}
         </div>
-      </div>
+      </div>}
 
       <div
-        role="tabpanel"
+        role={isSignIns ? undefined : 'tabpanel'}
         id={`cfg-panel-${tab}`}
-        aria-labelledby={`cfg-tab-${tab}`}
+        aria-labelledby={isSignIns ? undefined : `cfg-tab-${tab}`}
         className="tab-panel"
       >
         {isAgents ? <AgentWorkforce /> : isSignIns ? (

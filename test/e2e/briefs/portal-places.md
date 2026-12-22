@@ -1,11 +1,11 @@
-# Portal places: addresses, redirects and landing
+# Portal places: addresses, redirects, menu and section bar
 
 Written by the builder for the tester. Describe behaviour, not code. No tests here.
 
 ## Who and where
 
 Every signed-in person (admin or member), in the browser, on hash addresses. `:p` below is `#/p/<project id>`.
-The menu itself is not part of this change: it still shows the old entries, and their addresses now redirect.
+At 1280x800 and on a phone (390 px wide), in every template, light and dark.
 
 ## Flow
 
@@ -79,9 +79,52 @@ was removed from it, it opens All projects. If the project list cannot be loaded
 - Back after a redirect returns to the page before it, not to the old address, and never loops.
 - Ids with special characters stay encoded through a redirect.
 - An unknown address still shows "There is no page at this address".
-- Clicking a tab on the Setup, Workspaces or Create screens changes the address to the new one directly, and a
-  reload shows the same tab.
+- Clicking a tab on the Setup or Workspaces screens, or between Decks and Video, changes the address to the new
+  one directly, and a reload shows the same tab.
 - A member (not admin) sees what they saw before on each screen; a redirect never shows them more.
+
+## Menu and section bar
+
+### Flow
+
+1. A person signs in and looks at the left menu (on a phone: opens it from the top bar).
+2. They pick a place, then a section from the bar above the page.
+3. They collapse the menu, use it from the keyboard, switch project, and use the command palette (Ctrl or Cmd+K).
+
+### Expected
+
+- The menu has two groups, "Project" (Overview, Work, Quality, Readiness, Library, Project settings) and "Portal"
+  (Dashboard, All projects, Inbox, My sign-ins, Account, Admin). Admins and members see the same twelve. There
+  are no folding groups and no Simple/Advanced switch.
+- A browser that had Simple saved (`portal-ui-level` = `simple` in local storage) sees everything, the same as
+  any other browser.
+- A place opens its first section. The open place and the open section are marked as the current page. Project
+  settings' Permissions and Repositories' named workspaces keep their parent section marked.
+- The bar is a navigation region named "<Place> sections". A place with one section (Overview, Readiness,
+  Dashboard, All projects, Inbox) has no bar. The sections are the ones in the address table above, plus
+  "Alerts" under Project settings.
+- Under Admin a member gets Settings only, read-only as today (no bar, as there is one section). Opening
+  `#/users` or `#/agentcore` directly gives a member exactly what it gave before: the refusal, no extra data and
+  no button that only fails when pressed. Usage, API access and Feedback are under Account for everyone.
+- With no project chosen, the six project places are disabled and say "Choose a project first"; pressing them
+  does nothing.
+- Overview shows the setup count while required steps are open ("Overview 4/7", named "Overview, 4 of 7 done");
+  Inbox shows the unread count.
+- The project picker: choosing a project opens its Overview; "Project settings" opens Repositories; "New
+  project" opens All projects.
+- Collapsed menu: all twelve places as icons with their names on hover, no scrolling at 1280x800. Phone: the
+  drawer shows names even if the menu was collapsed; choosing a place closes it.
+- Keyboard only: every place and section is reached with Tab and opened with Enter, with a visible focus mark.
+  `g w` opens Repositories and `g u` opens Usage.
+- The breadcrumb reads project, place, section (the section is left out when it has the place's name).
+- The palette lists every section the person can open, by the section's name (project ones only inside a
+  project).
+- Tab rows the bar replaces are gone: Connect, the Tests home, Create (Decks and video keeps a "Decks / Video"
+  pair), Knowledge's Learn tab, Agent setup's Sign-ins tab (and its row is hidden on Agent sign-ins), and Branch
+  scans in Reviews (Code reviews keeps "Reviews" and "Dashboard"). Settings shows all its tabs. Blueprints show
+  the engineers' detail and file references without a switch.
+- No page scrolls sideways at 390 px; the section bar wraps.
+- The Help page has a way to open every section, from one guide topic or another.
 
 ## Out of reach for E2E
 

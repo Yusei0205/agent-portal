@@ -11,6 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // @ts-expect-error — plain JS module without type declarations
+import { PLACES, sectionHref } from '../web/src/lib/places.js';
+// @ts-expect-error — plain JS module without type declarations
 import { parseArchitecture, splitBlocks, slugify } from '../web/src/lib/architecture-doc.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,7 +44,9 @@ describe('architecture guide', () => {
   it('is wired into the portal', () => {
     assert.ok(read('web/src/App.jsx').includes("!route.projectId && route.tab === 'architecture'"));
     assert.ok(read('web/src/pages/Help.jsx').includes('href="#/architecture"'));
-    assert.ok(read('web/src/components/CommandPalette.jsx').includes("href: '#/architecture'"));
+    const account = PLACES.find((p: any) => p.id === 'account');
+    assert.equal(sectionHref(account.sections.find((s: any) => s.id === 'architecture'), null), '#/architecture');
+    assert.ok(read('web/src/components/CommandPalette.jsx').includes('href: sectionHref(s, pid)'), 'the palette lists every section of PLACES');
     assert.ok(read('scripts/build.mjs').includes("'.md': 'text'"));
     assert.ok(read('web/src/pages/Architecture.jsx').includes('docs/architecture.md'));
   });

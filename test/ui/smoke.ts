@@ -418,16 +418,24 @@ async function createReviewApi(pid: string, baseRef: string, headRef: string): P
 
 // ── Page helpers ──────────────────────────────────────────────────────────────
 
-/**
- * Secondary rail sections (Project tools, Connect, Agents, Portal) are collapsed disclosures
- * unless the current route lives inside them. Expand one by its label and wait for it to open.
- */
-async function expandRailSection(page: Page, label: string): Promise<void> {
-  const toggle = page.locator('.rail .rail-section-toggle').filter({ hasText: new RegExp(`^${label}$`, 'i') }).first();
-  await toggle.waitFor({ state: 'visible', timeout: 5000 });
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-  await page.waitForSelector(`.rail .rail-section-toggle[aria-expanded="true"]:text-is("${label}")`, { timeout: 3000 });
+/** A link in the section bar above a place's pages ("Work sections", "Library sections"...). */
+function sectionLink(page: Page, place: string, name: string) {
+  return page.getByRole('navigation', { name: `${place} sections` }).getByRole('link', { name, exact: true });
 }
+
+/** The section bar holds exactly these links, and the one named is marked as open. */
+async function assertSections(page: Page, place: string, expected: string[], current: string): Promise<void> {
+  const nav = page.getByRole('navigation', { name: `${place} sections` });
+  // the address changes before the page redraws: wait for the mark to move
+  await nav.locator('[aria-current="page"]').filter({ hasText: new RegExp(`^${current}$`) }).waitFor({ timeout: 8000 });
+  const names = (await nav.getByRole('link').allTextContents()).map((t) => t.trim());
+  if (JSON.stringify(names) !== JSON.stringify(expected)) throw new Error(`${place} sections: ${JSON.stringify(names)}`);
+  const open = (await nav.locator('[aria-current="page"]').allTextContents()).map((t) => t.trim());
+  if (JSON.stringify(open) !== JSON.stringify([current])) throw new Error(`Open ${place} section: ${JSON.stringify(open)}, expected ${current}`);
+}
+
+const LIBRARY = ['Knowledge', 'Learn', 'Vault', 'Documents', 'Diagrams', 'Decks and video', 'Blueprints', 'Cost review', 'Code map'];
+const QUALITY = ['Code reviews', 'Branch scans', 'Tests', 'API simulation', 'Pipelines', 'Auto-fix'];
 
 // A short settle after each navigation; the shared checks below retry until the page shows what they look for.
 async function goto(page: Page, hash: string, wait = 200): Promise<void> {
@@ -567,8 +575,6 @@ async function main() {
   try {
     browser = await chromium.launch({ headless: true });
     context = await browser.newContext({ baseURL: BASE });
-    // The smoke suite walks every page from the rail, so it runs in Advanced mode (Simple hides some items).
-    await context.addInitScript(() => { try { localStorage.setItem('portal-ui-level', 'advanced'); } catch { /* storage blocked */ } });
     page    = await context.newPage();
 
     // Changes to what the portal trusts (credentials, tools, ...) ask the person for their password.
@@ -1256,11 +1262,12 @@ async function main() {
     if (sectionEnabled('knowledge')) {
     console.log('\n4. Knowledge');
     currentSectionId = '4';
-    await test('Knowledge page — heading and 5 tabs', async (p) => {
+    await test('Knowledge page — heading, 4 tabs and Learn as a Library section', async (p) => {
       await goto(p, `/p/${projectId}/knowledge`);
       await assertHeading(p, 'Knowledge');
       await p.waitForSelector('.tab-bar, [role="tablist"]', { timeout: 8000 });
-      await assertTabsExist(p, ['Documents', 'Search', 'Ask', 'Decisions', 'Learn']);
+      await assertTabsExist(p, ['Documents', 'Search', 'Ask', 'Decisions']);
+      await assertSections(p, 'Library', LIBRARY, 'Knowledge');
     }, page);
 
     await test('Knowledge: Build from repositories writes the chosen documents; a generated document shows "From code" and Rebuild', async (p) => {
@@ -1312,8 +1319,8 @@ async function main() {
       await goto(p, '/learn');
       await assertNoPlaceholder(p);
       await p.waitForFunction(() => location.hash.endsWith('/knowledge/learn'), null, { timeout: T.medium });
-      const selected = await p.locator('[role="tab"][aria-selected="true"], .tab-bar .active').first().textContent();
-      if (!selected?.includes('Learn')) throw new Error(`Learn tab not open, selected: ${selected}`);
+      await assertSections(p, 'Library', LIBRARY, 'Learn');
+      await assertHeading(p, 'Learn');
     }, page);
     } // end §4 knowledge
 
@@ -1321,11 +1328,12 @@ async function main() {
     if (sectionEnabled('create')) {
     console.log('\n5. Create');
     currentSectionId = '5';
-    await test('Create page — Diagrams/Documents/Decks tabs', async (p) => {
+    await test('Create page — its pages are Library sections; Decks and video keep a tab pair', async (p) => {
       await goto(p, `/p/${projectId}/create`);
       await assertNoPlaceholder(p);
-      await p.waitForSelector('.tab-bar, [role="tablist"]', { timeout: 8000 });
-      await assertTabsExist(p, ['Diagrams', 'Documents', 'Decks', 'Blueprints', 'Cost review']);
+      await assertSections(p, 'Library', LIBRARY, 'Diagrams');
+      await sectionLink(p, 'Library', 'Decks and video').click();
+      await assertTabsExist(p, ['Decks', 'Video']);
     }, page);
 
     await test('Create › Blueprints: an imported blueprint opens in the viewer with its diagram and before/after', async (p) => {
@@ -1340,7 +1348,7 @@ async function main() {
       const imported = await apiPost(`/api/projects/${projectId}/blueprints/import`, { spec });
       if (!imported?.blueprint?.id) throw new Error(`Import failed: ${JSON.stringify(imported)}`);
       await goto(p, `/p/${projectId}/create`);
-      await p.getByRole('tab', { name: 'Blueprints' }).click();
+      await sectionLink(p, 'Library', 'Blueprints').click();
       await p.getByRole('button', { name: 'View Smoke checkout' }).first().click();
       await p.waitForSelector('[data-testid="blueprint-viewer"]', { timeout: 8000 });
       await p.getByText('Takes orders and charges cards.').waitFor({ timeout: 5000 });
@@ -1355,7 +1363,7 @@ async function main() {
       await p.getByText('Add the queue').waitFor({ timeout: 5000 });
       await p.keyboard.press('Escape');
       // Leave the Create page on its first tab for the tests after this one.
-      await p.getByRole('tab', { name: 'Diagrams' }).click();
+      await sectionLink(p, 'Library', 'Diagrams').click();
     }, page);
 
     await test('Create › Cost review: an imported review opens with its map, steps to a finding and opens a tile', async (p) => {
@@ -1382,7 +1390,7 @@ async function main() {
           await route.fulfill({ json: { verification: { [costFinding.id]: { status: 'supported', reason: 'Re-checked in the smoke test', checkedAt: '', key: '', sources: [] } } } });
         });
         await goto(p, `/p/${projectId}/create`);
-        await p.getByRole('tab', { name: 'Cost review' }).click();
+        await sectionLink(p, 'Library', 'Cost review').click();
         // The side column (reviews, inputs, assumptions) is folded while a review is open; the toggle opens and closes it.
         const side = p.getByRole('button', { name: 'Reviews & inputs' });
         await side.waitFor({ timeout: T.long });
@@ -1563,7 +1571,7 @@ async function main() {
                 await goto(p, `/p/${projectId}/create`, 0);
                 await p.reload({ waitUntil: 'domcontentloaded' }); // the mode is read when the page loads
                 await pause(p, 600);
-                await p.getByRole('tab', { name: 'Cost review' }).click();
+                await sectionLink(p, 'Library', 'Cost review').click();
                 await viewer.waitFor({ timeout: T.long });
                 await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
                 for (let i = 0; i < target; i++) await p.keyboard.press('ArrowRight');
@@ -1583,7 +1591,7 @@ async function main() {
       } finally {
         await p.setViewportSize({ width: 1280, height: 800 });
         // Leave the Create page on its first tab for the tests after this one.
-        await p.getByRole('tab', { name: 'Diagrams' }).click().catch(() => {});
+        await sectionLink(p, 'Library', 'Diagrams').click().catch(() => {});
       }
     }, page);
 
@@ -1602,7 +1610,7 @@ async function main() {
       try {
         await goto(p, '/projects', 300);
         await goto(p, `/p/${projectId}/create`, 1000);
-        await p.getByRole('tab', { name: 'Documents' }).click();
+        await sectionLink(p, 'Library', 'Documents').click();
         await p.getByRole('button', { name: /New document/ }).first().click();
         await p.locator('#nd-name').fill('Billing data dictionary');
         await p.locator('#nd-type').selectOption('__new');
@@ -1833,7 +1841,8 @@ async function main() {
           // The shell keeps the mocked non-admin user until it loads again. Reload with the mocks gone and wait for the
           // admin-only Users link, or every later test that needs an admin (Users, Settings > Code review...) fails.
           await p.reload({ waitUntil: 'domcontentloaded' });
-          await p.waitForSelector('.rail a[href="#/users"]', { state: 'attached', timeout: 8000 });
+          await goto(p, '/settings');
+          await p.waitForSelector('.section-bar a[href="#/users"]', { state: 'attached', timeout: 8000 });
         }
       }, page);
       await test('Pipelines tab: saving settings reloads the list; a failed status refresh keeps the test-message toast', async (p) => {
@@ -2278,7 +2287,8 @@ async function main() {
     await test('Reviews page Code reviews tab renders', async (p) => {
       await goto(p, `/p/${projectId}/reviews/code`);
       await assertHeading(p, /reviews/i);
-      await assertTabsExist(p, ['Code reviews', 'Branch scans', 'Dashboard']);
+      await assertTabsExist(p, ['Reviews', 'Dashboard']);
+      await assertSections(p, 'Quality', QUALITY, 'Code reviews');
     }, page);
     } // end §17 reviews
 
@@ -2289,7 +2299,8 @@ async function main() {
     await test('Reviews dashboard tab heading renders', async (p) => {
       await goto(p, `/p/${projectId}/reviews/dashboard`, 1200);
       await assertHeading(p, /reviews/i);
-      await assertTabsExist(p, ['Code reviews', 'Branch scans', 'Dashboard']);
+      await assertTabsExist(p, ['Reviews', 'Dashboard']);
+      await assertSections(p, 'Quality', QUALITY, 'Code reviews');
     }, page);
 
     await test('Period toggles Today/7/30/90 switch without JS errors', async (p) => {
@@ -3187,11 +3198,12 @@ async function main() {
     console.log('\n30. Configuration page (F5)');
     currentSectionId = '30';
 
-    await test('Agent setup page renders with Agents/Sign-ins/Codex/Kiro/Claude tabs', async (p) => {
+    await test('Agent setup page renders with Agents/Codex/Kiro/Claude tabs; sign-ins are a section beside it', async (p) => {
       await goto(p, '/config/kiro', 1200);
       await assertHeading(p, 'Agent setup');
       await p.waitForSelector('.tabs, [role="tablist"]', { timeout: 8000 });
-      await assertTabsExist(p, ['Agents', 'Sign-ins', '~/.codex', '~/.kiro', '~/.claude']);
+      await assertTabsExist(p, ['Agents', '~/.codex', '~/.kiro', '~/.claude']);
+      await assertSections(p, 'My sign-ins', ['Git', 'AI engines', 'Tools', 'Telegram', 'Agent files'], 'Agent files');
       // AWS access is set per project (Workspaces), so there is no ~/.aws tab here any more.
       if (await p.locator('#cfg-tab-aws').count()) throw new Error('Agent setup should not have an AWS tab');
     }, page);
@@ -3685,21 +3697,12 @@ async function main() {
     console.log('\n33. Nav — Credentials and Configuration');
     currentSectionId = '33';
 
-    await test('Nav includes Connections and Agent setup links', async (p) => {
+    await test('Nav leads to sign-ins and agent files', async (p) => {
       await goto(p, '/projects', 600);
-      await p.waitForSelector('.rail', { timeout: 5000 });
-      // Flat sections; the secondary ones (Connect, Agents) open from their heading toggle
-      await expandRailSection(p, 'Connect');
-      const credLink = p.locator('.rail a[href*="/connect/"]').first();
-      await credLink.waitFor({ state: 'visible', timeout: 5000 });
-      await expandRailSection(p, 'Agents');
-      const configLink = p.locator('.rail [href="#/config"]').first();
-      await configLink.waitFor({ state: 'visible', timeout: 3000 });
-      // No Portal group dropdown button should exist
-      const oldPortalBtn = await p.locator('.rail-group-btn').count();
-      if (oldPortalBtn > 0) {
-        throw new Error('Old Portal group button should be removed — nav is now flat');
-      }
+      await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'My sign-ins', exact: true }).click();
+      await sectionLink(p, 'My sign-ins', 'Agent files').click();
+      await p.waitForFunction(() => location.hash === '#/config/agents', null, { timeout: 3000 });
+      if (await p.locator('.rail-group-btn, .rail-section-toggle').count() > 0) throw new Error('The menu should have no disclosures');
     }, page);
 
     await test('g+y shortcut navigates to Credentials', async (p) => {
@@ -4547,18 +4550,12 @@ async function main() {
       }
     }, page);
 
-    await test('Tests nav item appears in project nav rail', async (p) => {
+    await test('Tests is a Quality section of the project', async (p) => {
       await goto(p, `/p/${projectId}/sessions`, 800);
-      await p.waitForSelector('.rail', { timeout: 5000 });
-      const testsLink = p.locator('.rail a[href*="/tests"]').first();
-      const count = await testsLink.count();
-      if (count === 0) {
-        // Check if it's in the visible rail without scrolling
-        const railText = await p.locator('.rail').textContent();
-        if (!railText?.toLowerCase().includes('tests')) {
-          throw new Error('Tests nav item not found in project rail');
-        }
-      }
+      await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Quality', exact: true }).click();
+      await sectionLink(p, 'Quality', 'Tests').click();
+      await p.waitForFunction((h) => location.hash === h, `#/p/${projectId}/tests`, { timeout: 3000 });
+      await assertSections(p, 'Quality', QUALITY, 'Tests');
     }, page);
 
     await test('Tests command palette entry found via "g h" shortcut', async (p) => {
@@ -5199,69 +5196,41 @@ async function main() {
       console.log('\n44. Rail navigation — Work/Connect/Quality/Account sections, project picker');
       currentSectionId = '44';
 
-      await test('Rail: Work/Knowledge/Connect/Agents/Portal sections visible; Inbox sits with Dashboard and Usage', async (p) => {
+      await test('Menu: twelve places in Project and Portal groups, no switch; Inbox and the setup count are on their places', async (p) => {
         await goto(p, `/p/${projectId}/sessions`, 800);
-        await p.waitForSelector('.rail', { timeout: 5000 });
-        const railText = await p.locator('.rail').textContent();
-        // New section labels
-        const sections = ['Work', 'Knowledge', 'Connect', 'Agents', 'Portal'];
-        for (const s of sections) {
-          if (!railText?.includes(s)) throw new Error(`Rail section "${s}" not found`);
+        const menu = p.getByRole('navigation', { name: 'Main' });
+        for (const [group, places] of [['Project', ['Overview', 'Work', 'Quality', 'Readiness', 'Library', 'Project settings']], ['Portal', ['Dashboard', 'All projects', 'Inbox', 'My sign-ins', 'Account', 'Admin']]] as const) {
+          const links = menu.getByRole('list', { name: group }).getByRole('link');
+          await links.first().waitFor({ timeout: 5000 });
+          const names = (await links.allTextContents()).map((t) => t.replace(/( \d+\/\d+|\d+\+?)$/, '').trim());
+          if (JSON.stringify(names) !== JSON.stringify(places)) throw new Error(`${group} places: ${JSON.stringify(names)}`);
         }
-        // Inbox is a rail item in the unlabelled top section (with Dashboard and Usage), also reachable from the top bar
-        const inboxLink = p.locator('.rail .rail-link').filter({ hasText: /^Inbox$/i });
-        if ((await inboxLink.count()) !== 1) throw new Error('Expected exactly one Inbox link in the rail');
-        const inboxHref = await inboxLink.first().getAttribute('href');
-        if (inboxHref !== '#/inbox') throw new Error(`Inbox rail link should point to #/inbox, got: ${inboxHref}`);
-        // Work items
-        const workItems = ['Dashboard', 'Sessions', 'Workspaces', 'Knowledge', 'Create'];
-        for (const item of workItems) {
-          if (!railText?.includes(item)) throw new Error(`Work item "${item}" not in rail`);
-        }
-        // Connect items
-        if (!railText?.includes('Connections')) throw new Error('"Connections" not in rail (Connect section)');
-        // Review and test items live under Work
-        if (!railText?.includes('Reviews')) throw new Error('"Reviews" not in rail (Work section)');
-        if (!railText?.includes('Tests')) throw new Error('"Tests" not in rail (Work section)');
-        // Agent setup and portal items (agent sign-ins now live inside Agent setup)
-        const accountItems = ['Agent setup', 'API access', 'Settings'];
-        for (const item of accountItems) {
-          if (!railText?.includes(item)) throw new Error(`Account item "${item}" not in rail`);
-        }
-        // "Users" visible for admin (we're logged in as admin)
-        if (!railText?.includes('Users')) throw new Error('"Users" not in rail for admin user');
-        // "Setup" is a Work item in the rail, with its progress while required steps are open
-        const setupLinks = p.locator('.rail .rail-link').filter({ hasText: /^Setup( \d+\/\d+)?$/ });
-        if ((await setupLinks.count()) !== 1) throw new Error('Expected exactly one Setup link in the rail');
-        const setupHref = await setupLinks.first().getAttribute('href');
-        if (!setupHref?.endsWith('/setup/overview')) throw new Error(`Setup rail link should open /setup/overview, got: ${setupHref}`);
+        if (await menu.getByRole('button').count() !== 0) throw new Error('The menu should have no disclosures');
+        if (await p.getByRole('group', { name: 'Interface mode' }).count() !== 0) throw new Error('The Simple/Advanced switch is gone');
+        if (await menu.getByRole('link', { name: /^Inbox/ }).getAttribute('href') !== '#/inbox') throw new Error('Inbox should point to #/inbox');
+        const overview = menu.getByRole('link', { name: /^Overview/ });
+        if (!(await overview.getAttribute('href'))?.endsWith(`/p/${projectId}/overview`)) throw new Error('Overview should open /p/:pid/overview');
+        if (!/^Overview( \d+\/\d+)?$/.test((await overview.textContent())?.trim() ?? '')) throw new Error('Overview shows the setup count, if any');
+        // admins see all three Admin pages
+        await menu.getByRole('link', { name: 'Admin', exact: true }).click();
+        await assertSections(p, 'Admin', ['Settings', 'Users', 'AgentCore'], 'Settings');
       }, page);
 
-      await test('Connections rail item links to /connect/code-hosts', async (p) => {
+      await test('My sign-ins opens on Git; its sections replace the old tab rows', async (p) => {
         await goto(p, `/p/${projectId}/sessions`, 800);
-        await p.waitForSelector('.rail', { timeout: 5000 });
-        const connectionsLink = p.locator('.rail .rail-link').filter({ hasText: /^Connections$/i }).first();
-        // Connect is a disclosure (open or closed depending on earlier navigation in this tab): make sure it is open
-        await expandRailSection(p, 'Connect');
-        await connectionsLink.waitFor({ state: 'visible', timeout: 3000 });
-        const href = await connectionsLink.getAttribute('href');
-        if (!href?.includes('/connect/code-hosts')) {
-          throw new Error(`Connections link should point to /connect/code-hosts, got: ${href}`);
-        }
-        // The heading toggle collapses the section again
-        await p.locator('.rail .rail-section-toggle').filter({ hasText: /^Connect$/i }).first().click();
-        await connectionsLink.waitFor({ state: 'hidden', timeout: 3000 });
+        await p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'My sign-ins', exact: true }).click();
+        await p.waitForFunction(() => location.hash === '#/connect/git', null, { timeout: 3000 });
+        await assertSections(p, 'My sign-ins', ['Git', 'AI engines', 'Tools', 'Telegram', 'Agent files'], 'Git');
+        if (await p.locator('.main [role="tablist"][aria-label="Connect sections"]').count() !== 0) throw new Error('Connect still has its own tab row');
       }, page);
 
-      await test('Reviews rail item links to /p/:pid/reviews/code', async (p) => {
+      await test('Quality opens on Code reviews at /p/:pid/reviews/code', async (p) => {
         await goto(p, `/p/${projectId}/sessions`, 800);
-        await p.waitForSelector('.rail', { timeout: 5000 });
-        const reviewsLink = p.locator('.rail .rail-link').filter({ hasText: /^Reviews$/i }).first();
-        await reviewsLink.waitFor({ timeout: 3000 });
-        const href = await reviewsLink.getAttribute('href');
-        if (!href?.includes('/reviews/code')) {
-          throw new Error(`Reviews link should point to /reviews/code, got: ${href}`);
-        }
+        const link = p.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Quality', exact: true });
+        const href = await link.getAttribute('href');
+        if (!href?.endsWith(`/p/${projectId}/reviews/code`)) throw new Error(`Quality should open /reviews/code, got: ${href}`);
+        await link.click();
+        await assertSections(p, 'Quality', QUALITY, 'Code reviews');
       }, page);
 
       await test('Repositories are a project setting: the old /setup/repositories URL redirects there', async (p) => {
@@ -5334,12 +5303,9 @@ async function main() {
           await p.locator('.rail-collapse-btn').first().click();
           await pause(p, 400);
         }
-        // Icon-only mode has no disclosure toggles: every link (secondary sections included) is shown,
-        // admins see Users and AgentCore too. 19 links for a non-admin, 21 for an admin.
+        // All twelve places stay on screen, admin included
         const railLinks = await p.locator('.rail-collapsed .rail-link:visible').count();
-        if (railLinks < 19) {
-          throw new Error(`Collapsed rail should show every link (19+ for an admin), found ${railLinks}`);
-        }
+        if (railLinks !== 12) throw new Error(`Collapsed menu should show all 12 places, found ${railLinks}`);
         // The nav region must not need its own scrollbar: that is what the compact collapsed spacing is for.
         const nav = await p.locator('.rail-collapsed .rail-nav-wrap').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
         if (nav.scroll > nav.client) {
@@ -6860,20 +6826,18 @@ async function main() {
       let hintCount = await p.locator('.bulk-select-hint').count();
       if (hintCount > 0) throw new Error('Sessions list still shows .bulk-select-hint');
 
-      // Diagrams tab (default tab on the Create page)
-      await goto(p, `/p/${projectId}/create`, 1000);
-      await p.waitForSelector('[role="tablist"]', { timeout: 8000 });
+      // Diagrams (the default Create page)
+      await goto(p, `/p/${projectId}/create/diagrams`, 1000);
+      await assertSections(p, 'Library', LIBRARY, 'Diagrams');
       hintCount = await p.locator('.bulk-select-hint').count();
-      if (hintCount > 0) throw new Error('Diagrams tab still shows .bulk-select-hint');
+      if (hintCount > 0) throw new Error('Diagrams page still shows .bulk-select-hint');
 
-      // Documents tab
-      const docsTab = p.locator('[role="tab"]').filter({ hasText: /documents/i }).first();
-      if ((await docsTab.count()) > 0) {
-        await docsTab.click();
-        await pause(p, 400);
-        hintCount = await p.locator('.bulk-select-hint').count();
-        if (hintCount > 0) throw new Error('Documents tab still shows .bulk-select-hint');
-      }
+      // Documents
+      await sectionLink(p, 'Library', 'Documents').click();
+      await assertSections(p, 'Library', LIBRARY, 'Documents');
+      await pause(p, 400);
+      hintCount = await p.locator('.bulk-select-hint').count();
+      if (hintCount > 0) throw new Error('Documents page still shows .bulk-select-hint');
     }, page);
 
     await test('Session row checkbox: opacity-hidden at rest, visible on row hover, stays in tab order', async (p) => {
@@ -7006,7 +6970,7 @@ async function main() {
         [`/projects`,                             '.page'],
         [`/p/${projectId}/sessions`,              '.sessions-list-panel'],
         [`/p/${projectId}/knowledge`,             '.page'],
-        [`/p/${projectId}/create`,                '[role="tablist"]'],
+        [`/p/${projectId}/create`,                '.section-bar'],
         [`/p/${projectId}/insights`,              '.page'],
         [`/p/${projectId}/tickets`,               '.page'],
         [`/connect/git`,                          '.page'],

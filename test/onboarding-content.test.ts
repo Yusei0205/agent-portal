@@ -20,6 +20,8 @@ import {
   LS_LAB_SANDBOX, checkUrl, evaluateCheck, loadSandbox, sandboxHref, sandboxName, saveSandbox,
   // @ts-expect-error — plain JS module without type declarations
 } from '../web/src/lib/onboarding-lab.js';
+// @ts-expect-error — plain JS module without type declarations
+import { placeOf } from '../web/src/lib/places.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -192,7 +194,8 @@ describe('onboarding content', () => {
 
   it('is wired into the app: route, Help page and rail', () => {
     assert.ok(read('web/src/App.jsx').includes("!route.projectId && route.tab === 'onboarding'"));
-    assert.ok(read('web/src/components/Rail.jsx').includes("activeFor: ['onboarding']"), 'the Help rail item stays lit on the onboarding page');
+    const at = placeOf({ projectId: null, tab: 'onboarding', rest: [] });
+    assert.deepEqual([at?.place.id, at?.section.id], ['account', 'onboarding'], 'the menu and section bar stay lit on the onboarding page');
     assert.ok(read('web/src/pages/Help.jsx').includes('href="#/onboarding"'), 'Help links to onboarding');
     assert.ok(read('web/src/styles.css').includes("@import './styles/onboarding.css';"));
   });

@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
 
-test('navigation disclosures, workspace modes, and launcher options remain accessible', async () => {
+test('menu places, workspace modes, and launcher options remain accessible', async () => {
   const entry = `import React from 'react'; import {createRoot} from 'react-dom/client';
 import {Rail} from './web/src/components/Rail.jsx';
 import {IdeWorkspace} from './web/src/pages/sessions/IdeWorkspace.jsx';
@@ -15,11 +15,11 @@ import '@fontsource-variable/inter/index.css'; import '@fontsource-variable/exo-
 import {setActiveTemplate,setMode} from './web/src/lib/theme.js'; setActiveTemplate('kiro-ide'); setMode('dark');
 const noop = () => {}; const project = {id:'p1', name:'Alpha'};
 const view = new URLSearchParams(location.search).get('view');
-localStorage.setItem('portal-ui-level', new URLSearchParams(location.search).get('level') || 'advanced');
+localStorage.setItem('rail-last-project', 'p1');
 createRoot(document.getElementById('root')).render(view === 'workspace'
   ? <div style={{height:'100vh'}}><IdeWorkspace id="w1" project={project}/></div>
   : view === 'launcher' ? <NewSessionDialog project={project} onClose={noop} onCreated={noop}/>
-  : <Rail route={{tab: view === 'active' ? 'tickets' : 'dashboard', projectId: 'p1'}} user={{name:'Tan',is_admin:true}} projects={[project]} inboxCount={4} onSignOut={noop} onNavigate={noop} collapsed={false} onToggleCollapse={noop} railWidth={236} onRailWidthChange={noop}/>);`;
+  : <Rail route={view === 'active' ? {tab: 'tickets', projectId: 'p1', rest: []} : {tab: 'dashboard', projectId: null, rest: []}} user={{name:'Tan',is_admin:true}} projects={[project]} inboxCount={4} onSignOut={noop} onNavigate={noop} collapsed={false} onToggleCollapse={noop} railWidth={236} onRailWidthChange={noop}/>);`;
   const bundled = await build({ stdin: { contents: entry, resolveDir: process.cwd(), loader: 'jsx' }, bundle: true, write: false, outfile: 'ui.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent', loader: { '.svg': 'dataurl', '.woff2': 'dataurl', '.woff': 'dataurl' }, alias: {
     dcv: resolve('web/vendor/agentcore-live-view/nice-dcv-web-client-sdk/dcvjs-esm/dcv.js'),
     'dcv-ui': resolve('web/vendor/agentcore-live-view/nice-dcv-web-client-sdk/dcv-ui/dcv-ui.js'),
@@ -49,23 +49,18 @@ createRoot(document.getElementById('root')).render(view === 'workspace'
     });
     await page.goto('http://portal.test/');
     assert.equal(await page.getByRole('link', { name: 'Inbox (4 unread)' }).getAttribute('href'), '#/inbox');
-    const tools = page.getByRole('button', { name: 'Project tools' });
-    assert.equal(await tools.getAttribute('aria-expanded'), 'false');
-    assert.equal(await page.getByRole('link', { name: 'Tickets', exact: true }).isVisible(), false);
-    await tools.click();
-    assert.equal(await page.getByRole('link', { name: 'Tickets', exact: true }).isVisible(), true);
+    // Twelve places in two groups, all visible at once: no disclosure or mode switch hides any.
+    const menu = page.getByRole('navigation', { name: 'Main' });
+    const names = async (group: string) => (await menu.getByRole('list', { name: group }).getByRole('link').all());
+    assert.deepEqual(await Promise.all((await names('Project')).map((l) => l.getAttribute('href'))), ['overview', 'sessions', 'reviews/code', 'readiness', 'knowledge', 'settings/repositories'].map((a) => `#/p/p1/${a}`));
+    assert.deepEqual(await Promise.all((await names('Portal')).map((l) => l.getAttribute('href'))), ['#/dashboard', '#/projects', '#/inbox', '#/connect/git', '#/account', '#/settings']);
+    for (const link of await menu.getByRole('link').all()) assert.equal(await link.isVisible(), true);
+    assert.equal(await menu.getByRole('button').count(), 0);
+    assert.equal(await page.getByRole('group', { name: 'Interface mode' }).count(), 0);
+    assert.equal(await menu.getByRole('link', { name: 'Dashboard', exact: true }).getAttribute('aria-current'), 'page');
     await page.goto('http://portal.test/?view=active');
-    assert.equal(await page.getByRole('button', { name: 'Project tools' }).getAttribute('aria-expanded'), 'true');
-
-    // Simple mode: advanced-only rail items (and a section holding only those) are hidden; the switch brings them back.
-    await page.goto('http://portal.test/?level=simple');
-    await page.getByRole('group', { name: 'Interface mode' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Project tools' }).count(), 0);
-    assert.equal(await page.getByRole('link', { name: 'Usage', exact: true }).count(), 0);
-    assert.equal(await page.getByRole('link', { name: 'Sessions', exact: true }).count(), 1);
-    await page.getByRole('button', { name: 'Advanced', exact: true }).click();
-    assert.equal(await page.getByRole('link', { name: 'Usage', exact: true }).count(), 1);
-    assert.equal(await page.locator('html').getAttribute('data-ui-level'), 'advanced');
+    assert.equal(await menu.getByRole('link', { name: 'Work', exact: true }).getAttribute('aria-current'), 'page');
+    assert.equal(await menu.locator('[aria-current="page"]').count(), 1);
 
     await page.goto('http://portal.test/?view=workspace');
     const modes = page.getByRole('group', { name: 'Workspace mode' });

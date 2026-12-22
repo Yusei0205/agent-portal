@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './lib/api.js';
 import { useRoute, href, hashQuery, navigate, navigateReplace } from './lib/router.js';
 import { redirectFor } from './lib/places.js';
+import { SectionBar } from './components/SectionBar.jsx';
 import { Icon } from './components/Icon.jsx';
 import { registerShortcuts, registerHandler, triggerShortcut, isEditingField } from './lib/shortcuts.js';
 import { AppHeader } from './components/AppHeader.jsx';
@@ -45,7 +46,6 @@ import { Tickets } from './pages/Tickets.jsx';
 import Mail from './pages/Mail.jsx';
 
 import { ReauthPrompt } from './components/ReauthPrompt.jsx';
-import { AdvancedPageBar } from './components/UiLevel.jsx';
 import { SetupBanner } from './components/SetupBanner.jsx';
 import { useProjectSetup } from './lib/useProjectSetup.js';
 // ── Shortcut definitions (registered once at module load) ─────────────────────
@@ -56,7 +56,7 @@ registerShortcuts([
   { id: 'shortcuts_sheet',    keys: '?',            label: 'Keyboard shortcuts',    description: 'Show all key bindings',       group: 'Global'   },
   // Navigate — project context
   { id: 'goto_sessions',      keys: 'g s',          label: 'Go to Sessions',        group: 'Navigate' },
-  { id: 'goto_workspaces',    keys: 'g w',          label: 'Go to Workspaces',      group: 'Navigate' },
+  { id: 'goto_workspaces',    keys: 'g w',          label: 'Go to Repositories',    group: 'Navigate' },
   { id: 'goto_reviews',       keys: 'g r',          label: 'Go to Reviews',         group: 'Navigate' },
   { id: 'goto_knowledge',     keys: 'g k',          label: 'Go to Knowledge',       group: 'Navigate' },
   { id: 'goto_vault_proj',    keys: 'g v',          label: 'Go to Vault',           group: 'Navigate' },
@@ -77,7 +77,7 @@ registerShortcuts([
   { id: 'goto_usage',         keys: 'g u',          label: 'Go to Usage',            group: 'Navigate' },
 ]);
 
-// Navigation is defined in Rail.jsx (NAV_SECTIONS).
+// The menu's places and their sections are defined in lib/places.js.
 
 // ── Shell ─────────────────────────────────────────────────────────────────────
 
@@ -305,7 +305,7 @@ function Shell({ user, onSignOut }) {
         const u   = userRef.current;
         switch (key) {
           case 's': navigate(pid ? `/p/${pid}/sessions`      : '/projects');      break;
-          case 'w': navigate(pid ? `/p/${pid}/workspaces`    : '/projects');      break;
+          case 'w': navigate(pid ? `/p/${pid}/settings/repositories` : '/projects'); break;
           case 'r': if (pid) navigate(`/p/${pid}/reviews/code`);                  break;
           case 'k': if (pid) navigate(`/p/${pid}/knowledge`);                     break;
           case 'v': navigate(pid ? `/p/${pid}/vault`         : '/projects');      break;
@@ -322,6 +322,7 @@ function Shell({ user, onSignOut }) {
           case 'y': navigate('/config/sign-ins');                                  break;
           case 'x': navigate('/config');                                           break;
           case 'd': navigate('/dashboard');                                        break;
+          case 'u': navigate('/usage');                                            break;
           default:  break;
         }
         return;
@@ -513,8 +514,7 @@ function Shell({ user, onSignOut }) {
           className={`main main-enter${isSessionsRoute ? ' full-height' : ''}`}
           tabIndex={-1}
         >
-          {/* Simple mode: an advanced page opened from a link still works, with a bar offering to switch */}
-          <AdvancedPageBar tab={route.tab} />
+          {!redirect && <SectionBar route={route} user={user} projectId={route.projectId} />}
           {(isSessionsRoute || workspacesTab) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
           {redirect || route.tab === 'home' ? null : isSessionsRoute ? (
             <SessionsShell

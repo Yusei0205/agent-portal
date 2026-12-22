@@ -76,8 +76,7 @@
   min-height: 28px;
   gap: 0;
 }
-/* Thinner gap around the section-divider line. The rail now has eight sections (21 links for an admin),
-   so every pixel counts to keep it scroll-free at 800 px. */
+/* Thinner gap around the group-divider line, so the rail stays scroll-free at 800 px. */
 .rail-collapsed .rail-section-divider {
   margin: 0 4px;
 }
@@ -436,8 +435,8 @@
 .rail-link.is-disabled {
   opacity: 0.45;
   cursor: not-allowed;
-  pointer-events: none;
 }
+.rail-link.is-disabled:hover { background: none; color: var(--ink-2); }
 
 /* Inbox count badge */
 .rail-count {
@@ -862,7 +861,7 @@
 .connect-panel .table-wrap { min-width: 0; max-width: 100%; }
 .connect-panel .page > * { min-width: 0; max-width: 100%; }
 
-/* Setup banner (Sessions, Workspaces): sits above the page; on Sessions the shell takes the rest of the height. */
+/* Section bar and setup banner sit above the page; on Sessions the shell takes the rest of the height. */
 .main > .setup-banner { margin: 16px 24px 0; }
 .main.full-height > .setup-banner { flex-shrink: 0; margin: 12px 16px; }
-.main.full-height > .setup-banner + .sessions-shell { flex: 1; min-height: 0; height: auto; }
+.main.full-height > .sessions-shell { flex: 1; min-height: 0; height: auto; }

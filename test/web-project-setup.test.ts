@@ -143,44 +143,44 @@ async function renderShell(fixtures: Record<string, Record<string, object>>, has
   return { browser, page };
 }
 
-test('menu shows Setup with a count while required steps are open, and refreshes on navigation and project switch', async () => {
+test('menu shows Overview with a count while required steps are open, and refreshes on navigation and project switch', async () => {
   const fixtures: Record<string, Record<string, object>> = { p1: { ...fourDone }, p2: { ...requiredDone, '/members': { members: [{}] } } };
   let releaseP2 = () => {};
   const p2Held = new Promise<void>((r) => { releaseP2 = r; });
   const { browser, page } = await renderShell(fixtures, '#/p/p1/sessions', (pid) => (pid === 'p2' ? p2Held : undefined));
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
-    const link = nav.getByRole('link', { name: 'Setup, 4 of 7 done', exact: true });
+    const link = nav.getByRole('link', { name: 'Overview, 4 of 7 done', exact: true });
     await link.waitFor();
-    assert.equal(await link.getAttribute('href'), '#/p/p1/setup/overview');
-    // another project: plain Setup while its steps load (never p1's count), then its own count
+    assert.equal(await link.getAttribute('href'), '#/p/p1/overview');
+    // another project: plain Overview while its steps load (never p1's count), then its own count
     await page.evaluate(() => { location.hash = '#/p/p2/sessions'; });
-    await nav.locator('a[href="#/p/p2/setup/overview"]').waitFor();
-    assert.equal(await nav.locator('a[href="#/p/p2/setup/overview"]').getAttribute('aria-label'), 'Setup');
-    assert.equal(await nav.getByRole('link', { name: /^Setup, \d/ }).count(), 0);
+    await nav.locator('a[href="#/p/p2/overview"]').waitFor();
+    assert.equal(await nav.locator('a[href="#/p/p2/overview"]').getAttribute('aria-label'), 'Overview');
+    assert.equal(await nav.getByRole('link', { name: /^Overview, \d/ }).count(), 0);
     releaseP2();
-    await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).waitFor();
     // back on p1, which made progress meanwhile: a project change reloads every step
     fixtures.p1 = { ...fourDone, '/reviews': { reviews: [{ id: 'v', status: 'done' }] } };
     await page.evaluate(() => { location.hash = '#/p/p1/sessions'; });
-    await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).waitFor();
     // the remaining steps are completed elsewhere; navigating in the same project refreshes the count
     fixtures.p1 = { ...requiredDone };
     await page.evaluate(() => { location.hash = '#/p/p1/automations'; });
-    await nav.getByRole('link', { name: 'Setup', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview', exact: true }).waitFor();
   } finally { releaseP2(); await browser.close(); }
 });
 
-test('menu shows plain Setup while the steps load', async () => {
+test('menu shows plain Overview while the steps load', async () => {
   let release = () => {};
   const hold = new Promise<void>((r) => { release = r; });
   const { browser, page } = await renderShell({ p1: fourDone }, '#/p/p1/sessions', () => hold);
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await nav.getByRole('link', { name: 'Setup', exact: true }).waitFor();
-    assert.equal(await nav.getByRole('link', { name: /^Setup, \d/ }).count(), 0);
+    await nav.getByRole('link', { name: 'Overview', exact: true }).waitFor();
+    assert.equal(await nav.getByRole('link', { name: /^Overview, \d/ }).count(), 0);
     release();
-    await nav.getByRole('link', { name: 'Setup, 4 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 4 of 7 done', exact: true }).waitFor();
   } finally { release(); await browser.close(); }
 });
 
@@ -193,7 +193,7 @@ test('banner on Sessions names the next step, dismisses per project and stays di
     await banner.getByRole('button', { name: 'Dismiss' }).click();
     assert.equal(await banner.count(), 0);
     await page.evaluate(() => { location.hash = '#/p/p1/settings/repositories'; });
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Setup, 4 of 7 done', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview, 4 of 7 done', exact: true }).waitFor();
     assert.equal(await banner.count(), 0);
     await page.evaluate(() => { location.hash = '#/p/p2/sessions'; });
     await banner.getByText('Project setup: 4 of 7 done. Next: add pipeline alerts.').waitFor();
@@ -203,7 +203,7 @@ test('banner on Sessions names the next step, dismisses per project and stays di
 test('no banner when only the optional AWS step is open', async () => {
   const { browser, page } = await renderShell({ p1: requiredDone }, '#/p/p1/sessions');
   try {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Setup', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview', exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
     assert.equal(await page.getByRole('region', { name: 'Project setup' }).count(), 0);
   } finally { await browser.close(); }
@@ -212,7 +212,7 @@ test('no banner when only the optional AWS step is open', async () => {
 test('one navigation to Sessions loads the setup data once for the menu and the banner', async () => {
   const { browser, page } = await renderShell({ p1: fourDone }, '#/p/p1/automations');
   try {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Setup, 4 of 7 done', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview, 4 of 7 done', exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
     // reviews is an open step, so it is reloaded (done steps are not: see the next tests)
     const reviews: string[] = [];
@@ -229,18 +229,18 @@ test('a done checklist step is not reloaded on the next navigation in the same p
   const { browser, page } = await renderShell({ p1: checklistDone, p2: fourDone }, '#/p/p1/sessions');
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
     const checklists: string[] = [];
     page.on('request', (r) => { if (/\/checklists$/.test(new URL(r.url()).pathname)) checklists.push(new URL(r.url()).pathname); });
     await page.evaluate(() => { location.hash = '#/p/p1/settings/repositories'; });
     await page.waitForLoadState('networkidle');
-    await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).waitFor();
     assert.deepEqual(checklists, []);
     await page.evaluate(() => { location.hash = '#/p/p2/sessions'; });
-    await nav.getByRole('link', { name: 'Setup, 4 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 4 of 7 done', exact: true }).waitFor();
     await page.evaluate(() => { location.hash = '#/p/p1/sessions'; });
-    await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
     assert.deepEqual(checklists, ['/api/projects/p2/checklists', '/api/projects/p1/checklists']);
   } finally { await browser.close(); }
@@ -267,17 +267,17 @@ test('Setup tabs follow the address, and switching tabs after a checklist review
   const { browser, page } = await renderShell(fixtures, '#/p/p1/readiness');
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await nav.getByRole('link', { name: 'Setup, 4 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 4 of 7 done', exact: true }).waitFor();
     assert.equal(await page.getByRole('tab', { name: 'Checklists' }).getAttribute('aria-selected'), 'true');
     const entries = await page.evaluate(() => history.length);
     // a row is reviewed and saved on the Checklists tab
     fixtures.p1 = { ...fixtures.p1, '/checklists': requiredDone['/checklists'] };
     await page.getByRole('tab', { name: 'Team & members' }).click();
     await page.waitForFunction(() => location.hash === '#/p/p1/settings/team');
-    await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => history.length), entries);
-    // the menu's Setup entry opens the overview even from another Setup tab
-    await nav.getByRole('link', { name: 'Setup, 5 of 7 done', exact: true }).click();
+    // the menu's Overview entry opens the overview even from another Setup tab
+    await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).click();
     await page.waitForFunction(() => location.hash === '#/p/p1/overview');
     await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor();
     await page.getByRole('heading', { name: 'Before agents can run' }).waitFor();
