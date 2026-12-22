@@ -268,6 +268,7 @@ export function registerProjectRoutes(): void {
 
     const body = req.body as Record<string, unknown>;
     const name = str(body.name, 'name', { max: 120 }).trim();
+    if (!name) { sendJson(res, 400, { error: 'name is required' }); return; }
     const description = typeof body.description === 'string' ? body.description.trim() : '';
 
     const repo = getProjectRepository();
@@ -362,6 +363,7 @@ export function registerProjectRoutes(): void {
     const body = req.body as Record<string, unknown>;
     const patch: Record<string, string | number | null> = {};
     if (body.name !== undefined) patch.name = str(body.name, 'name', { max: 120 }).trim();
+    if (patch.name === '') { sendJson(res, 400, { error: 'name is required' }); return; }
     if (body.description !== undefined) patch.description = String(body.description ?? '').trim();
 
     if (Object.keys(patch).length === 0) {

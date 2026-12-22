@@ -34,6 +34,11 @@ A rule here overrides the smell baseline at the end. Skip anything the typecheck
 
 ## Tests
 
+- **E2E first.** A feature is proven by an E2E spec in `test/e2e/` that drives the running portal the way a
+  user or caller does, written by the `e2e-tester` agent from the builder's brief ([docs/testing.md](docs/testing.md)).
+- **Isolated tests only where E2E can't reach**: security and tenant boundaries, money and cost math,
+  concurrency, parsers of messy input, incident regressions. List the ways it could fail at the top of the file
+  first, then write the code. Never add unit tests after the code is written.
 - **Tests target the module's interface.** Drive the code through its exported functions, HTTP routes or rendered UI with a
   concrete input, and assert what a caller can observe: return values, errors, stored state read back through the interface,
   and what is sent to outside systems.
