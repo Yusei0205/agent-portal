@@ -499,7 +499,8 @@ export function Repositories({ projectId, selectedId }) {
   }, [selectedId, Boolean(repos)]);
 
   const chooseFilter = (next) => {
-    kept.current = null;
+    // Set here, not left to the next render: choosing the filter that is already on may not render.
+    kept.current = selected && next.matches(selected) ? selectedId : null;
     setFilter(next.id);
     if (selected && !next.matches(selected)) navigateReplace(base);
   };
