@@ -245,6 +245,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
         onAdded(added); // use real repo rows returned by the server
       }
       setSelected(new Set());
+      setBulkBranch('');
     } catch (e) {
       setAddError(e.message);
     } finally {
@@ -268,6 +269,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
       onAdded([r.repo]);
       setUrlName('');
       setUrlUrl('');
+      setUrlBranch('');
       setUrlAdding(false);
       onClose?.();
     } catch (err) {

@@ -352,11 +352,11 @@ export function WorkspacesList({ projectId, repos }) {
         </div>
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn"
           onClick={() => setModal('new')}
         >
           <Icon name="plus" size={14} />
-          New workspace
+          New group
         </button>
       </div>
 
@@ -365,13 +365,13 @@ export function WorkspacesList({ projectId, repos }) {
 
       {!loading && !error && workspaces.length === 0 && (
         <div className="card">
-          <p className="muted">No workspaces yet.</p>
+          <p className="muted">No groups yet.</p>
         </div>
       )}
 
       {!loading && workspaces.length > 0 && (
         <div className="table-wrap">
-          <table className="data-table" aria-label="Workspaces">
+          <table className="data-table" aria-label="Groups">
             <thead>
               <tr>
                 <th {...sortProps('name')}>Name</th>

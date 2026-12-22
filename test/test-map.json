@@ -932,6 +932,8 @@
         "server/repositories/git-repos-sqlite.ts",
         "server/repositories/git-repos-dynamodb.ts",
         "web/src/pages/hub/Repositories.jsx",
+        "web/src/components/ModuleLayout.jsx",
+        "web/src/styles/module-layout.css",
         "web/src/pages/hub/AddRepositories.jsx"
       ],
       "tests": [

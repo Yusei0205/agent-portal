@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../lib/api.js';
 import { navigate, navigateReplace, parseRoute } from '../../lib/router.js';
 import { Icon } from '../../components/Icon.jsx';
@@ -301,6 +301,8 @@ export function Repositories({ projectId, selectedId }) {
   const [repos, setRepos] = useState(null);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all');
+  // The open repository that has matched the filter: it stays listed when its own status changes.
+  const kept = useRef(null);
   const { confirmState, requestConfirm } = useConfirm();
   const { toasts, toast, removeToast } = useToast();
 
@@ -417,7 +419,11 @@ export function Repositories({ projectId, selectedId }) {
   }, [anyInProgress, projectId]);
 
   // With a filter on and no repository in the address, pin the shown one so its change does not drop it from the list.
-  const pin = (repoId) => { if (!selectedId && filter !== 'all') navigateReplace(repoPath(repoId)); };
+  const pin = (repoId) => {
+    if (selectedId || filter === 'all') return;
+    kept.current = repoId;
+    navigateReplace(repoPath(repoId));
+  };
 
   const sync = async (repoId) => {
     pin(repoId);
@@ -481,8 +487,22 @@ export function Repositories({ projectId, selectedId }) {
   };
 
   const matches = FILTERS.find((f) => f.id === filter).matches;
-  // The open repository stays listed when its status leaves the filter.
-  const items = (repos ?? []).filter((r) => matches(r) || r.id === selectedId);
+  const selected = repos?.find((r) => r.id === selectedId);
+  if (selected && matches(selected)) kept.current = selectedId;
+  const items = (repos ?? []).filter((r) => matches(r) || (r.id === selectedId && kept.current === selectedId));
+
+  // Back or a link to a repository the filter hides: show every repository rather than hide the one asked for.
+  useEffect(() => {
+    if (selected && kept.current !== selectedId && !matches(selected)) setFilter('all');
+    // Not on filter changes: chooseFilter leaves the address itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, Boolean(repos)]);
+
+  const chooseFilter = (next) => {
+    kept.current = null;
+    setFilter(next.id);
+    if (selected && !next.matches(selected)) navigateReplace(base);
+  };
   const missing = Boolean(selectedId && repos && !repos.some((r) => r.id === selectedId));
 
   const details = (repo) => (
@@ -611,7 +631,7 @@ export function Repositories({ projectId, selectedId }) {
             {repos?.length > 0 && (
               <div className="module-filters" role="group" aria-label="Filter by status">
                 {FILTERS.map((f) => (
-                  <button key={f.id} type="button" className="btn btn-sm" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>
+                  <button key={f.id} type="button" className="btn btn-sm" aria-pressed={filter === f.id} onClick={() => chooseFilter(f)}>{f.label}</button>
                 ))}
               </div>
             )}
