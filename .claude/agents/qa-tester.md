@@ -2,7 +2,7 @@
 name: qa-tester
 description: "Independent tester: runs this repository's tests and reports the truth in qa/report.md and qa/diagnosis.md (FAIL, PASS WITH GAPS or PASS, every issue with a likely cause). Never changes code or tests. Use to check a change or a branch before commit, push or merge."
 tools: Bash, Read, Grep
-model: sonnet
+model: haiku
 maxTurns: 30
 skills:
   - verify-portal
