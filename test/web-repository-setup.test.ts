@@ -8,12 +8,15 @@ test('create a blank private repository and initialize it from its card', async 
   const bundle = await build({
     stdin: { contents: `
       import { createRoot } from 'react-dom/client';
-      import { ProjectRepositories } from './web/src/pages/hub/ProjectHub.jsx';
+      import { Repositories } from './web/src/pages/hub/Repositories.jsx';
+      import { useRoute } from './web/src/lib/router.js';
       import './web/src/styles/tokens.css';
       import './web/src/styles/base.css';
       import './web/src/styles/components.css';
       import './web/src/styles/connections.css';
-      createRoot(document.getElementById('root')).render(<ProjectRepositories projectId="p" />);
+      import './web/src/styles/module-layout.css';
+      function Page() { return <Repositories projectId="p" selectedId={useRoute().rest[1]} />; }
+      createRoot(document.getElementById('root')).render(<Page />);
     `, resolveDir: process.cwd(), loader: 'jsx' },
     bundle: true, write: false, outfile: 'app.js', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' },
   });
@@ -37,9 +40,10 @@ test('create a blank private repository and initialize it from its card', async 
         ready = true;
         return route.fulfill({ json: { branch: 'trunk' } });
       }
+      if (path.endsWith('/workspaces')) return route.fulfill({ json: { workspaces: [] } });
       return route.fulfill({ json: { repos: ready ? [{ ...repo, status: 'ready', last_error: null, default_branch: 'trunk' }] : [] } });
     });
-    await page.goto('http://portal.test/');
+    await page.goto('http://portal.test/#/p/p/settings/repositories');
     await page.getByRole('button', { name: 'Add repositories' }).click();
     await page.getByRole('tab', { name: 'Create repository' }).click();
     await page.getByLabel('Repository name').fill('sample');
@@ -48,9 +52,14 @@ test('create a blank private repository and initialize it from its card', async 
     if (process.env.REPO_SETUP_SCREENSHOT) await page.screenshot({ path: process.env.REPO_SETUP_SCREENSHOT });
     await page.getByLabel('Initialize with README.md').uncheck();
     await page.getByRole('button', { name: 'Create & connect' }).click();
+    // At 390 px the details open once the row is chosen, take the focus and put the repository in the address.
+    await page.getByRole('button', { name: /sample/ }).click();
+    const details = page.getByRole('region', { name: 'sample' });
+    assert.ok(await details.evaluate(el => el === document.activeElement));
+    assert.equal(new URL(page.url()).hash, '#/p/p/settings/repositories/r');
     await page.getByLabel('Initial branch').fill('trunk');
     await page.getByRole('button', { name: 'Initialize repository' }).click();
-    await page.getByText('ready', { exact: true }).waitFor();
+    await details.getByText('ready', { exact: true }).waitFor();
     assert.deepEqual(calls, [
       ['/api/projects/p/repos/github', { connectionId: 'g', name: 'sample', organization: '', branch: 'main', visibility: 'private', readme: false }],
       ['/api/projects/p/repos/r/initialize', { branch: 'trunk' }],

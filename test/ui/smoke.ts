@@ -1972,7 +1972,7 @@ async function main() {
         });
       });
 
-      // Repositories are a tab of Workspaces now
+      // Repositories are a Project settings page
       await goto(p, `/p/${projectId}/settings/repositories`, 1000);
       await pause(p, 700);
 
@@ -2184,15 +2184,15 @@ async function main() {
     if (sectionEnabled('workspaces')) {
     console.log('\n16. Workspaces');
     currentSectionId = '16';
-    await test('Workspaces page renders', async (p) => {
-      await goto(p, `/p/${projectId}/settings/repositories/groups`);
-      await assertHeading(p, 'Workspaces');
-      // project setup is reached from the menu's Setup entry, not a header button
+    await test('Named groups are listed under the repositories', async (p) => {
+      await goto(p, `/p/${projectId}/settings/repositories`);
+      await assertHeading(p, 'Named groups');
+      // project setup is reached from the menu, not a header button
       if (await p.locator('.page-head a', { hasText: 'Project setup' }).count() !== 0) throw new Error('Workspaces header still has a Project setup link');
     }, page);
 
     await test('Going to Sessions loads the setup steps once for the menu and the banner', async (p) => {
-      await goto(p, `/p/${projectId}/settings/repositories/groups`, 1000);
+      await goto(p, `/p/${projectId}/settings/repositories`, 1000);
       // steps already done are not reloaded, so count every setup source: each at most once, and some reloaded
       // (repos is left out: the Sessions page loads it for itself)
       const base = `/api/projects/${projectId}`;
@@ -2216,8 +2216,8 @@ async function main() {
       const wsId = (wsData as any)?.workspace?.id as string | undefined;
       if (!wsId) throw new Error('Failed to create workspace for defaults test');
 
-      await goto(p, `/p/${projectId}/settings/repositories/groups`, 1000);
-      await assertHeading(p, 'Workspaces');
+      await goto(p, `/p/${projectId}/settings/repositories`, 1000);
+      await assertHeading(p, 'Named groups');
 
       // Open edit modal
       const editBtn = p.locator(`button[aria-label="Edit Smoke Defaults WS"]`).first();
@@ -6660,8 +6660,10 @@ async function main() {
       const wsId = (wsData as any)?.workspace?.id as string | undefined;
       if (!wsId) throw new Error('Failed to create workspace via API for delete test');
 
-      await goto(p, `/p/${projectId}/settings/repositories/groups`, 1000);
-      await assertHeading(p, 'Workspaces');
+      // Leave first: an earlier section may have left this same page open, which would not load the new group.
+      await goto(p, '/projects', 300);
+      await goto(p, `/p/${projectId}/settings/repositories`, 1000);
+      await assertHeading(p, 'Named groups');
 
       // Wait for the delete button for this workspace
       const deleteBtn = p.locator(`button[aria-label="Delete Smoke Delete WS"]`).first();
@@ -6986,7 +6988,7 @@ async function main() {
         [`/p/${projectId}/reviews/code`,          '.page'],
         [`/p/${projectId}/reviews/branch-scans`,  '.page'],
         [`/p/${projectId}/loop-specs`,            '.page'],
-        [`/p/${projectId}/settings/repositories/groups`,            '.page'],
+        [`/p/${projectId}/settings/repositories`,            '.page'],
       ];
 
       const overflowRoutes: string[] = [];

@@ -930,7 +930,9 @@
         "server/git-progress.ts",
         "server/repositories/git-repos.ts",
         "server/repositories/git-repos-sqlite.ts",
-        "server/repositories/git-repos-dynamodb.ts"
+        "server/repositories/git-repos-dynamodb.ts",
+        "web/src/pages/hub/Repositories.jsx",
+        "web/src/pages/hub/AddRepositories.jsx"
       ],
       "tests": [
         "test/repos.test.ts",
@@ -1337,6 +1339,8 @@
         "web/src/lib/places.js",
         "web/src/components/SectionBar.jsx",
         "web/src/styles/places.css",
+        "web/src/components/ModuleLayout.jsx",
+        "web/src/styles/module-layout.css",
         "web/src/lib/pages-extra.js",
         "web/src/lib/useBulkSelect.js",
         "web/src/lib/useFocusTrap.js",

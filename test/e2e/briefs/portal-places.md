@@ -36,8 +36,8 @@ At 1280x800 and on a phone (390 px wide), in every template, light and dark.
 | Admin | Settings, Users, AgentCore | `#/settings`, `#/users`, `#/agentcore` (last two for admins) |
 
 `settings/alerts` shows the Pipelines tab, which holds the alert settings, until its own page is built. Until the new pages are built, the new project addresses show today's Setup and
-Workspaces screens on the matching tab. Two tabs have a deeper address for now: Permissions is
-`settings/team/permissions`, and the named workspaces list is `settings/repositories/groups`.
+Workspaces screens on the matching tab. One tab has a deeper address for now: Permissions is
+`settings/team/permissions`. Repositories has its own page (see project-settings.md); the named groups are on it.
 
 ### Redirects, all keeping the query
 
@@ -99,7 +99,7 @@ was removed from it, it opens All projects. If the project list cannot be loaded
 - A browser that had Simple saved (`portal-ui-level` = `simple` in local storage) sees everything, the same as
   any other browser.
 - A place opens its first section. The open place and the open section are marked as the current page. Project
-  settings' Permissions and Repositories' named workspaces keep their parent section marked.
+  settings' Permissions and an open repository keep their parent section marked.
 - The bar is a navigation region named "<Place> sections". A place with one section (Overview, Readiness,
   Dashboard, All projects, Inbox) has no bar. The sections are the ones in the address table above, plus
   "Alerts" under Project settings.

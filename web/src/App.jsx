@@ -29,6 +29,7 @@ import ReviewDetail from './pages/ReviewDetail.jsx';
 import LoopSpecs from './pages/LoopSpecs.jsx';
 import Automations from './pages/Automations.jsx';
 import { Workspaces } from './pages/Workspaces.jsx';
+import { Repositories } from './pages/hub/Repositories.jsx';
 import { ApiAccess } from './pages/ApiAccess.jsx';
 import { ConnectHub } from './pages/ConnectHub.jsx';
 import { Configuration } from './pages/Configuration.jsx';
@@ -430,11 +431,8 @@ function Shell({ user, onSignOut }) {
   const isMailRoute        = route.projectId && route.tab === 'mail';
   // shortcut: the hub and the Workspaces panels stand in for the new pages until those are built.
   const hubTab = (isOverviewRoute || isProjectSettingsRoute || isReadinessRoute || isAutofixRoute || isPipelinesRoute) ? hubTabFor(route) : null;
-  const workspacesTab = isCodeMapRoute ? 'code-map'
-    : !isProjectSettingsRoute ? null
-      : route.rest[0] === 'aws' ? 'aws'
-        : route.rest[0] === 'repositories' ? (route.rest[1] === 'groups' ? 'workspaces' : 'repositories')
-          : null;
+  const isRepositoriesRoute = isProjectSettingsRoute && route.rest[0] === 'repositories';
+  const workspacesTab = isCodeMapRoute ? 'code-map' : isProjectSettingsRoute && route.rest[0] === 'aws' ? 'aws' : null;
 
   return (
     <div
@@ -515,7 +513,7 @@ function Shell({ user, onSignOut }) {
           tabIndex={-1}
         >
           {!redirect && <SectionBar route={route} user={user} projectId={route.projectId} />}
-          {(isSessionsRoute || workspacesTab) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
+          {(isSessionsRoute || isRepositoriesRoute || workspacesTab) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
           {redirect || route.tab === 'home' ? null : isSessionsRoute ? (
             <SessionsShell
               projectId={route.projectId}
@@ -532,6 +530,8 @@ function Shell({ user, onSignOut }) {
             <Usage projects={projects} />
           ) : isAgentCoreRoute ? (
             <AgentCore projects={projects} />
+          ) : isRepositoriesRoute ? (
+            <Repositories projectId={route.projectId} selectedId={route.rest[1]} />
           ) : hubTab ? (
             <ProjectHub projectId={route.projectId} user={user} initialTab={hubTab} setupSteps={setupSteps} />
           ) : isSettingsRoute ? (
