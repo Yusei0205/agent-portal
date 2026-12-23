@@ -84,21 +84,23 @@ function Permissions({ projectId, toast }) {
   const [toolRules, setToolRules] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [newTool, setNewTool] = useState('');
   const [newAction, setNewAction] = useState('allow');
 
   useEffect(() => {
+    setLoadError(null);
     api.get(`/api/projects/${projectId}/permissions`).then((r) => {
       setCurrentGroupId(r.groupOverride || null);
       setToolRules(r.toolRules || []);
       setLoaded(true);
-    }).catch((err) => setLoadError(err.message || 'Request failed'));
+    }).catch(setLoadError);
     api.get('/api/admin/permissions').then((r) => {
       // We only have built-in groups for now
       setGroups(RULE_GROUPS);
     }).catch(() => {});
-  }, [projectId]);
+  }, [projectId, attempt]);
 
   const saveGroupOverride = async (groupId) => {
     setBusy(true);
@@ -139,65 +141,76 @@ function Permissions({ projectId, toast }) {
   return (
     <div className="stack">
       <h2>Permissions</h2>
-      {loadError && <p className="error-note" role="alert">Could not load the permission rules: {loadError}</p>}
+      {/* Only owner members may read or change the rules; the server's answer decides, not canManage. */}
+      {loadError?.status === 403 && <p className="muted small">Only project owners can see and change permission rules.</p>}
+      {loadError && loadError.status !== 403 && (
+        <div>
+          <p className="error-note" role="alert">Could not load the permission rules: {loadError.message || 'Request failed'}</p>
+          <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </div>
+      )}
 
-      <div className="field">
-        <label htmlFor="perm-group">Rule group override</label>
-        <select
-          id="perm-group"
-          value={currentGroupId || ''}
-          onChange={(e) => saveGroupOverride(e.target.value)}
-          disabled={busy}
-        >
-          <option value="">— use portal default —</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>{g.name}</option>
-          ))}
-          {/* Only admins are offered groups; a saved override must still show for other owners. */}
-          {currentGroupId && !groups.some((g) => g.id === currentGroupId) && (
-            <option value={currentGroupId}>{RULE_GROUPS.find((g) => g.id === currentGroupId)?.name ?? currentGroupId}</option>
-          )}
-        </select>
-      </div>
+      {loaded && (
+        <>
+          <div className="field">
+            <label htmlFor="perm-group">Rule group override</label>
+            <select
+              id="perm-group"
+              value={currentGroupId || ''}
+              onChange={(e) => saveGroupOverride(e.target.value)}
+              disabled={busy}
+            >
+              <option value="">— use portal default —</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>{g.name}</option>
+              ))}
+              {/* Only admins are offered groups; a saved override must still show for other owners. */}
+              {currentGroupId && !groups.some((g) => g.id === currentGroupId) && (
+                <option value={currentGroupId}>{RULE_GROUPS.find((g) => g.id === currentGroupId)?.name ?? currentGroupId}</option>
+              )}
+            </select>
+          </div>
 
-      <div>
-        <h3>Project tool rules</h3>
-        {loaded && toolRules.length === 0 && (
-          <p className="muted small">No custom tool rules for this project.</p>
-        )}
-        <div className="stack">
-          {toolRules.map((rule) => (
-            <div key={rule.id} className="card row-between">
-              <span className="small"><strong>{rule.tool_name}</strong> — {rule.action}</span>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => removeToolRule(rule.id)}
-                aria-label={`Remove rule for ${rule.tool_name}`}
-              >
-                <Icon name="x" size={14} />
-              </button>
+          <div>
+            <h3>Project tool rules</h3>
+            {toolRules.length === 0 && (
+              <p className="muted small">No custom tool rules for this project.</p>
+            )}
+            <div className="stack">
+              {toolRules.map((rule) => (
+                <div key={rule.id} className="card row-between">
+                  <span className="small"><strong>{rule.tool_name}</strong> — {rule.action}</span>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={() => removeToolRule(rule.id)}
+                    aria-label={`Remove rule for ${rule.tool_name}`}
+                  >
+                    <Icon name="x" size={14} />
+                  </button>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        <div className="row gap-sm" style={{ marginTop: '1em' }}>
-          <input
-            type="text"
-            value={newTool}
-            onChange={(e) => setNewTool(e.target.value)}
-            placeholder="Tool name (e.g. Bash)"
-            aria-label="Tool name"
-            style={{ flex: 1 }}
-          />
-          <select value={newAction} onChange={(e) => setNewAction(e.target.value)} aria-label="Action" style={{ width: 'auto' }}>
-            <option value="allow">Allow</option>
-            <option value="ask">Ask</option>
-            <option value="block">Block</option>
-          </select>
-          <button type="button" className="btn" onClick={addToolRule}>Add</button>
-        </div>
-      </div>
+            <div className="row gap-sm" style={{ marginTop: '1em' }}>
+              <input
+                type="text"
+                value={newTool}
+                onChange={(e) => setNewTool(e.target.value)}
+                placeholder="Tool name (e.g. Bash)"
+                aria-label="Tool name"
+                style={{ flex: 1 }}
+              />
+              <select value={newAction} onChange={(e) => setNewAction(e.target.value)} aria-label="Action" style={{ width: 'auto' }}>
+                <option value="allow">Allow</option>
+                <option value="ask">Ask</option>
+                <option value="block">Block</option>
+              </select>
+              <button type="button" className="btn" onClick={addToolRule}>Add</button>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -255,6 +268,7 @@ export function Team({ projectId, user, selectedId }) {
     } catch { /* best effort */ }
   };
 
+  const myRole = members.find((m) => m.user_id === user?.id)?.role;
   const missing = state === 'ready' && selectedId && !members.some((m) => m.user_id === selectedId);
 
   const details = (m) => (
@@ -310,7 +324,7 @@ export function Team({ projectId, user, selectedId }) {
         empty={{ title: 'No members yet', body: 'Add one to work on this project together.' }}
       />
 
-      {state === 'ready' && <Permissions projectId={projectId} toast={toast} />}
+      {state === 'ready' && <Permissions key={myRole} projectId={projectId} toast={toast} />}
 
       {showModal && (
         <AddMemberModal
