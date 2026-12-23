@@ -10,20 +10,13 @@ import { syncGoal } from '../../lib/repoSync.js';
 import { isRepoInProgress, useRepoProgress, withProgress } from '../../lib/useRepoProgress.js';
 import { GraphExcludes } from './GraphExcludes.jsx';
 import { AddReposModal } from './AddRepositories.jsx';
+import { REPO_STATES } from '../../components/RepoState.jsx';
 import { WorkspacesList } from '../Workspaces.jsx';
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
-const STATUS_CLASS = {
-  new:     'badge-neutral',
-  cloning: 'badge-info',
-  syncing: 'badge-info',
-  ready:   'badge-success',
-  error:   'badge-error',
-};
-
 function StatusBadge({ status }) {
-  const cls = STATUS_CLASS[status] || 'badge-neutral';
+  const cls = REPO_STATES[status]?.[1] || 'badge-neutral';
   return <span className={`badge ${cls}`}>{status}</span>;
 }
 
@@ -45,7 +38,7 @@ function formatElapsed(startedAt) {
  * Compact progress bar shown inside a repo card while cloning/syncing.
  * Respects prefers-reduced-motion for the indeterminate animation.
  */
-function RepoProgressBar({ repoName, progress }) {
+export function RepoProgressBar({ repoName, progress }) {
   const [elapsed, setElapsed] = useState(() => formatElapsed(progress.startedAt));
 
   useEffect(() => {

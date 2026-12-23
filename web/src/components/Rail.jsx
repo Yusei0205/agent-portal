@@ -245,9 +245,9 @@ function ProjectPicker({ projects, currentProjectId, onSelect, collapsed }) {
             All projects
           </a>
           <a
-            href="#/projects"
+            href="#/projects/new"
             className="picker-footer-link"
-            onClick={() => { setOpen(false); navigate('/projects'); }}
+            onClick={() => { setOpen(false); navigate('/projects/new'); }}
           >
             <Icon name="plus" size={13} />
             New project

@@ -83,7 +83,6 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
   // ── UI tabs ───────────────────────────────────────────────────────────────
   const [addTab, setAddTab] = useState('browse');
   const [creating, setCreating] = useState(false);
-  const setBusy = (busy) => { setCreating(busy); onBusyChange?.(busy); };
 
   // ── Browse tab state ──────────────────────────────────────────────────────
   const [connections,    setConnections]    = useState([]);
@@ -113,6 +112,9 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
   const [bulkBranch, setBulkBranch] = useState('');
   const [urlAdding,   setUrlAdding]   = useState(false);
   const [urlError,    setUrlError]    = useState(null);
+
+  // the caller waits for adds as well as creation before moving on
+  useEffect(() => { onBusyChange?.(creating || adding || urlAdding); }, [creating, adding, urlAdding, onBusyChange]);
 
   // Debounce search input
   useEffect(() => {
@@ -257,6 +259,8 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
     e.preventDefault();
     if (!urlName.trim()) { setUrlError('Name is required.'); return; }
     if (!urlUrl.trim())  { setUrlError('URL is required.');  return; }
+    // the server only de-duplicates bulk adds
+    if (existingUrls.has(urlUrl.trim())) { setUrlError('Skipped: this repository is already in the project.'); return; }
     setUrlAdding(true);
     setUrlError(null);
     try {
@@ -311,7 +315,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
           onClick={() => setAddTab('create')}>Create repository</button>
       </div>
       {addTab === 'create' && (connsLoading ? <p>Loading connections…</p> :
-        <CreateRepository {...{ projectId, connections, onNewRepos: onAdded, onClose, busy: creating, setBusy }} />)}
+        <CreateRepository {...{ projectId, connections, onNewRepos: onAdded, onClose, busy: creating, setBusy: setCreating }} />)}
 
       {/* ── Browse tab ──────────────────────────────────────── */}
       {addTab === 'browse' && (

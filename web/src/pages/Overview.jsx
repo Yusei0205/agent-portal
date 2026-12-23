@@ -5,24 +5,16 @@ import { projectRights } from '../lib/useProjectAccess.js';
 import { isRepoInProgress, useRepoProgress, withProgress } from '../lib/useRepoProgress.js';
 import { formatRelative } from '../lib/util.js';
 import { PageHeader } from '../components/PageHeader.jsx';
+import { RepoState, useRepoRetry } from '../components/RepoState.jsx';
 import { SetupSteps } from '../components/SetupSteps.jsx';
 import { ToastShelf, useToast } from '../components/Toast.jsx';
-
-const STATES = {
-  new: ['Not cloned', 'badge-neutral'],
-  cloning: ['Cloning', 'badge-info'],
-  syncing: ['Syncing', 'badge-info'],
-  ready: ['Ready', 'badge-success'],
-  error: ['Failed', 'badge-error'],
-};
 
 function Repositories({ projectId, sections, canEdit, onReload, toast }) {
   const data = sections.repos?.data;
   // progress answers apply to the list they were polled for, and lapse when a newer list arrives
   const [polled, setPolled] = useState({ data: null, list: [] });
-  // 'scan' and the ids of repositories being retried, each held until the reload is in
-  const [busy, setBusy] = useState(() => new Set());
-  const hold = (key, on) => setBusy((old) => { const next = new Set(old); if (on) next.add(key); else next.delete(key); return next; });
+  const [scanning, setScanning] = useState(false);
+  const [retrying, retry] = useRepoRetry(projectId, onReload, toast);
   const repos = (data?.repos ?? []).map((r) => (polled.data === data ? withProgress(r, polled.list) : r));
   useRepoProgress(projectId, repos.some(isRepoInProgress), (list, done) => {
     setPolled({ data, list });
@@ -32,20 +24,8 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
   const checklist = sections.checklists?.data?.checklist;
   const base = `#/p/${encodeURIComponent(projectId)}`;
 
-  const retry = async (repo) => {
-    hold(repo.id, true);
-    try {
-      await api.post(`/api/projects/${projectId}/repos/${repo.id}/sync`);
-      await onReload();
-    } catch (err) {
-      toast(err.message || 'Sync failed', 'error');
-    } finally {
-      hold(repo.id, false);
-    }
-  };
-
   const scan = async () => {
-    hold('scan', true);
+    setScanning(true);
     try {
       await api.post(`/api/projects/${projectId}/checklists/generate`, { revision: checklist?.revision ?? 0 });
       toast('Scan finished', 'success');
@@ -56,7 +36,7 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
         await onReload();
       } else toast(err.message || 'Scan failed', 'error');
     } finally {
-      hold('scan', false);
+      setScanning(false);
     }
   };
 
@@ -72,7 +52,7 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
       <div className="row between wrap">
         <h2 id="ov-repos">Repositories</h2>
         {canEdit && repos.length > 0 && sections.checklists?.data && (
-          <button type="button" className="btn btn-sm" onClick={scan} disabled={busy.has('scan')}>{busy.has('scan') ? 'Scanning…' : 'Scan now'}</button>
+          <button type="button" className="btn btn-sm" onClick={scan} disabled={scanning}>{scanning ? 'Scanning…' : 'Scan now'}</button>
         )}
       </div>
       {!sections.repos && <p className="muted" role="status">Loading…</p>}
@@ -87,16 +67,11 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
           </thead>
           <tbody role="rowgroup">
             {repos.map((repo) => {
-              const [label, cls] = STATES[repo.status] ?? [repo.status, 'badge-neutral'];
               return (
                 <tr key={repo.id} role="row">
                   <td role="cell" data-label="Repository"><a href={`${base}/settings/repositories/${encodeURIComponent(repo.id)}`}>{repo.name}</a></td>
                   <td role="cell" data-label="State">
-                    <span className={`badge ${cls}`}>{label}</span>
-                    {repo.status === 'error' && repo.last_error && <span className="error-note small">{repo.last_error}</span>}
-                    {repo.status === 'error' && canEdit && (
-                      <button type="button" className="btn btn-sm" onClick={() => retry(repo)} disabled={busy.has(repo.id)} aria-label={`Retry ${repo.name}`}>Retry</button>
-                    )}
+                    <RepoState repo={repo} canRetry={canEdit} busy={retrying.has(repo.id)} onRetry={retry} />
                   </td>
                   <td role="cell" data-label="Branch">{repo.default_branch || 'Not set'}</td>
                   <td role="cell" data-label="Last synced">{repo.last_synced_at ? formatRelative(repo.last_synced_at) : 'Never'}</td>

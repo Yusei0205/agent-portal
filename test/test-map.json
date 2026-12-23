@@ -237,7 +237,8 @@
         "server/repositories/projects.ts",
         "server/repositories/projects-sqlite.ts",
         "server/repositories/projects-dynamodb.ts",
-        "web/src/pages/Projects.jsx"
+        "web/src/pages/Projects.jsx",
+        "web/src/pages/NewProject.jsx"
       ],
       "tests": [
         "test/projects.test.ts",
@@ -510,6 +511,7 @@
         "web/src/lib/projectSetup.js",
         "web/src/lib/useProjectSetup.js",
         "web/src/pages/Overview.jsx",
+        "web/src/components/RepoState.jsx",
         "web/src/styles/overview.css",
         "web/src/lib/useRepoProgress.js",
         "web/src/pages/hub/ProjectSettings.jsx",

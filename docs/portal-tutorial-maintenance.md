@@ -63,7 +63,7 @@ Paths below are relative to `web/src/` unless explicitly prefixed.
 
 | Help topic / tutorial lesson | Primary source to inspect |
 | --- | --- |
-| `getting-started`, `navigation`, lesson 1 | `components/Rail.jsx`, `components/UiLevel.jsx`, `components/SetupChecklist.jsx`, `App.jsx` |
+| `getting-started`, `navigation`, lesson 1 | `components/Rail.jsx`, `components/UiLevel.jsx`, `components/SetupChecklist.jsx`, `pages/NewProject.jsx`, `App.jsx` |
 | `account`, `users`, lesson 1/10 | `pages/Account.jsx`, `pages/settings/Users.jsx`; locate auth/MFA components with targeted `rg` when needed |
 | `agent-setup`, `connections`, lesson 2/9 | `pages/Configuration.jsx`, `pages/ConnectHub.jsx`, `pages/config/`, `pages/Connections.jsx` |
 | `workspaces`, lesson 2 | `pages/Workspaces.jsx`, `pages/sessions/NewSessionDialog.jsx`, `server/workspaces.ts`, `server/repositories/workspaces*.ts`, `pages/hub/ProjectHub.jsx`, `pages/ProjectAws.jsx` |

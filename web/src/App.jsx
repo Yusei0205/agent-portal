@@ -19,6 +19,7 @@ import SetupWizard from './pages/setup/SetupWizard.jsx';
 import { SessionsShell } from './pages/sessions/SessionsShell.jsx';
 import Settings from './pages/settings/Settings.jsx';
 import { Projects } from './pages/Projects.jsx';
+import { NewProject } from './pages/NewProject.jsx';
 import { Overview } from './pages/Overview.jsx';
 import { ProjectSettings, SETTINGS_SECTIONS } from './pages/hub/ProjectSettings.jsx';
 import { ProjectChecklists } from './pages/hub/ProjectChecklists.jsx';
@@ -406,7 +407,8 @@ function Shell({ user, onSignOut }) {
 
   // Decide what to render in the main area
   const isSessionsRoute   = route.projectId && route.tab === 'sessions';
-  const isProjectsRoute   = !route.projectId && route.tab === 'projects';
+  const isNewProjectRoute = !route.projectId && route.tab === 'projects' && route.rest[0] === 'new';
+  const isProjectsRoute   = !route.projectId && route.tab === 'projects' && !isNewProjectRoute;
   const isDashboardRoute  = !route.projectId && route.tab === 'dashboard';
   const isUsageRoute      = !route.projectId && route.tab === 'usage';
   const isAgentCoreRoute  = !route.projectId && route.tab === 'agentcore' && Boolean(user?.is_admin);
@@ -525,6 +527,8 @@ function Shell({ user, onSignOut }) {
               initialDialogTicket={newSessionTicket}
               onInitialDialogConsumed={() => setNewSessionTicket(null)}
             />
+          ) : isNewProjectRoute ? (
+            <NewProject user={user} createdId={route.rest[1]} step={route.rest[2]} onProjectsChange={loadProjects} />
           ) : isProjectsRoute ? (
             <Projects user={user} onProjectsChange={loadProjects} />
           ) : isDashboardRoute ? (

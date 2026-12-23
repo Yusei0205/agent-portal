@@ -33,7 +33,7 @@ export const HELP_TOPICS = [
     sections: [
       { heading: '1. Sign in and find your project', steps: true, items: [
         'Sign in with your account or accept your project invitation. If two-step sign-in is enabled, enter the code from your authenticator app or a recovery code.',
-        'Open the project picker at the top of the left rail. Choose a project, or use **New project** to create one. Project pages use the selected project; portal pages such as Inbox and Settings span the portal.',
+        'Open the project picker at the top of the left rail. Choose a project, or use **New project** to create one in three steps: name it, choose its repositories, and follow the first scan. Project pages use the selected project; portal pages such as Inbox and Settings span the portal.',
         'Use **Simple** mode for the core pages. Choose **Advanced** in the rail to reveal Workspaces, Connections, Agent setup, Tests, Tickets, Mail and the other advanced controls. Admin pages also require an admin role.',
         'Try **Ctrl+K**, type Sessions and choose the result. On a phone, open the menu drawer first. Return to **Help** whenever you need this tutorial.',
         'Checkpoint: the project picker shows the intended project and you can open its Sessions page.',

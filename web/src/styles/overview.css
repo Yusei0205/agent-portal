@@ -16,3 +16,16 @@
   .ov-repos td::before { content: attr(data-label); flex: 0 0 6.5rem; color: var(--ink-3); }
   .ov-repos td > a { min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* New project: the step indicator, the first scan's rows, and the Git connections inside step 1. */
+.new-project > .page { max-width: 900px; }
+.new-project .page .page { padding: 0; max-width: none; }
+.new-project .wizard-progress { margin-bottom: 12px; }
+/* accent text is too faint on light backgrounds; the dot keeps the accent */
+.new-project .wizard-step.is-active { color: var(--ink); font-weight: 700; }
+.np-repos { list-style: none; margin: 0; padding: 0; }
+.np-repos li { border-bottom: 1px solid var(--line); padding: 10px 0; min-width: 0; overflow-wrap: anywhere; }
+.np-repos h2 { font-size: 1rem; margin: 0 8px 0 0; }
+.np-repos p { margin: 6px 0 0; }
+.np-repos .error-note { display: block; max-width: 40rem; margin: 6px 0; }
+.np-repos a { color: var(--link, var(--accent)); }

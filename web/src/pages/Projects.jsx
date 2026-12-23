@@ -25,73 +25,6 @@ function greeting(name) {
   return `Good ${time}, ${first} 👋`;
 }
 
-// ── New project modal ─────────────────────────────────────────────────────────
-
-function NewProjectModal({ onClose, onCreated }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!name.trim()) { setError('Name is required'); return; }
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await api.post('/api/projects', { name: name.trim(), description: description.trim() });
-      onCreated(r.project);
-    } catch (err) {
-      setError(err.message || 'Failed to create project');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="new-project-title">
-      <div className="modal">
-        <div className="modal-header">
-          <h2 id="new-project-title">New project</h2>
-          <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">✕</button>
-        </div>
-        <form onSubmit={submit} className="stack">
-          <div className="field">
-            <label htmlFor="np-name">Name <span aria-hidden="true">*</span></label>
-            <input
-              id="np-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              autoFocus
-              maxLength={120}
-              placeholder="e.g. Refund service"
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="np-desc">Description</label>
-            <textarea
-              id="np-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
-              maxLength={500}
-              placeholder="Brief description of the project"
-            />
-          </div>
-          {error && <div className="error-note" role="alert">{error}</div>}
-          <div className="row gap-sm">
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Creating…' : 'Create project'}
-            </button>
-            <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 // ── Project card ──────────────────────────────────────────────────────────────
 
 function ProjectCard({ project, currentUserId, isAdmin, onArchive, requestConfirm, toast }) {
@@ -102,7 +35,7 @@ function ProjectCard({ project, currentUserId, isAdmin, onArchive, requestConfir
   const handleClick = (e) => {
     // Avoid navigating when clicking archive button
     if (e.target.closest('.btn-archive')) return;
-    navigate(`/p/${project.id}/sessions`);
+    navigate(`/p/${project.id}/overview`);
   };
 
   const handleArchive = async (e) => {
@@ -122,7 +55,7 @@ function ProjectCard({ project, currentUserId, isAdmin, onArchive, requestConfir
       onClick={handleClick}
       role="button"
       tabIndex={0}
-      onKeyDown={(e) => e.key === 'Enter' && navigate(`/p/${project.id}/sessions`)}
+      onKeyDown={(e) => e.key === 'Enter' && handleClick(e)}
       aria-label={`Open project ${project.name}`}
     >
       <div className="project-card-header">
@@ -160,7 +93,6 @@ export function Projects({ user, onProjectsChange }) {
   const [projects, setProjects] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [showModal, setShowModal] = useState(false);
   const { confirmState, requestConfirm } = useConfirm();
   const { toast, toasts, removeToast } = useToast();
 
@@ -178,13 +110,6 @@ export function Projects({ user, onProjectsChange }) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-
-  const handleCreated = (project) => {
-    setShowModal(false);
-    setProjects((prev) => [project, ...(prev || [])]);
-    onProjectsChange?.();
-    navigate(`/p/${project.id}/sessions`);
-  };
 
   const handleArchive = (id) => {
     setProjects((prev) => (prev || []).filter((p) => p.id !== id));
@@ -205,7 +130,7 @@ export function Projects({ user, onProjectsChange }) {
       </div>
 
       {!loading && !error && projects && (
-        <SetupChecklist project={projects[0] || null} onNewProject={() => setShowModal(true)} />
+        <SetupChecklist project={projects[0] || null} />
       )}
 
       {/* ── KPI row ─────────────────────────────────────── */}
@@ -229,7 +154,7 @@ export function Projects({ user, onProjectsChange }) {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setShowModal(true)}
+            onClick={() => navigate('/projects/new')}
           >
             <Icon name="plus" size={14} />
             New project
@@ -258,7 +183,7 @@ export function Projects({ user, onProjectsChange }) {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setShowModal(true)}
+            onClick={() => navigate('/projects/new')}
           >
             + New project
           </button>
@@ -279,13 +204,6 @@ export function Projects({ user, onProjectsChange }) {
             />
           ))}
         </div>
-      )}
-
-      {showModal && (
-        <NewProjectModal
-          onClose={() => setShowModal(false)}
-          onCreated={handleCreated}
-        />
       )}
     </div>
   );

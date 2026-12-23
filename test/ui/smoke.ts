@@ -1228,19 +1228,19 @@ async function main() {
       }
     }
 
-    await test('New Project modal opens and form is usable', async (p) => {
+    await test('New project opens its own page and the form is usable', async (p) => {
       await goto(p, '/projects');
       const newBtn = p.locator('button').filter({ hasText: /new project/i }).first();
       await newBtn.waitFor({ timeout: 8000 });
       await newBtn.click();
       await p.waitForSelector('#np-name', { timeout: 5000 });
-      // Verify modal open — don't actually submit (project already created via API)
-      const modalHeading = await p.locator('#new-project-title').first().textContent();
-      if (!modalHeading?.toLowerCase().includes('project')) {
-        throw new Error(`Modal heading unexpected: ${modalHeading}`);
-      }
-      // Close modal via Escape
-      await p.keyboard.press('Escape');
+      // Don't actually submit (project already created via API)
+      if (!p.url().endsWith('#/projects/new')) throw new Error(`Unexpected address: ${p.url()}`);
+      const heading = await p.locator('h1').first().textContent();
+      if (!heading?.toLowerCase().includes('project')) throw new Error(`Heading unexpected: ${heading}`);
+      await p.getByRole('button', { name: 'Create project' }).click();
+      const refused = await p.locator('.page [role="alert"]').first().textContent();
+      if (refused !== 'Name is required') throw new Error(`Empty name: ${refused}`);
     }, page);
     } // end §2 projects
 

@@ -51,14 +51,14 @@ export function setupSteps(project) {
   const p = project ? `#/p/${project.id}` : null;
   return [
     { id: 'ai', title: 'Sign in to an AI engine', hint: 'Choose the engine you will use, or ask an admin to set the portal AI provider for everyone.', href: null, action: '', engines: ENGINE_CHOICES },
-    { id: 'project', title: 'Create a project', hint: 'A project keeps its repositories, sessions and knowledge together.', href: null, action: 'New project' },
+    { id: 'project', title: 'Create a project', hint: 'A project keeps its repositories, sessions and knowledge together.', href: '#/projects/new', action: 'New project' },
     { id: 'git', title: 'Connect your Git host', hint: 'So the portal can clone your repositories and open pull requests.', href: '#/connect/git', action: 'Connect' },
     { id: 'repo', title: 'Add a repository', hint: 'Pick the repository the agent works on.', href: p ? `${p}/settings/repositories` : null, action: 'Add repository' },
     { id: 'session', title: 'Start your first session', hint: 'Describe the outcome you want. The agent starts and you follow it live.', href: p ? `${p}/sessions` : null, action: 'Open sessions' },
   ];
 }
 
-export function SetupChecklist({ project, onNewProject }) {
+export function SetupChecklist({ project }) {
   const [state, setState] = useState(null);
   const [hidden, setHidden] = useState(read);
   useEffect(() => {
@@ -68,11 +68,11 @@ export function SetupChecklist({ project, onNewProject }) {
   }, [project?.id]);
   if (hidden || !state) return null;
   const hide = () => { try { localStorage.setItem(HIDE_KEY, '1'); } catch { /* private mode */ } setHidden(true); };
-  return <SetupChecklistView project={project} state={state} onNewProject={onNewProject} onHide={hide} />;
+  return <SetupChecklistView project={project} state={state} onHide={hide} />;
 }
 
 /** The checklist for a known state; nothing once every step is done. */
-export function SetupChecklistView({ project, state, onNewProject, onHide }) {
+export function SetupChecklistView({ project, state, onHide }) {
   const steps = setupSteps(project);
   const done = steps.filter((s) => state[s.id]).length;
   if (done === steps.length) return null;
@@ -106,11 +106,9 @@ export function SetupChecklistView({ project, state, onNewProject, onHide }) {
                   ))}
                 </span>
               )}
-              {!ok && !s.engines && (s.id === 'project'
-                ? <button type="button" className={`btn btn-sm${primary}`} onClick={onNewProject}>{s.action}</button>
-                : s.href
-                  ? <a className={`btn btn-sm${primary}`} href={s.href}>{s.action}</a>
-                  : <span className="muted small">Create a project first</span>)}
+              {!ok && !s.engines && (s.href
+                ? <a className={`btn btn-sm${primary}`} href={s.href}>{s.action}</a>
+                : <span className="muted small">Create a project first</span>)}
             </li>
           );
         })}
