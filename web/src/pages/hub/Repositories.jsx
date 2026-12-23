@@ -489,7 +489,7 @@ export function Repositories({ projectId, selectedId }) {
         <span className="muted"> — new sessions start from it. Open <em>Branches</em> to change it.</span>
       </p>
       <RepoCodeGraph projectId={projectId} repo={repo} toast={toast} />
-      {repo.progress ? (
+      {repo.progress && repo.status !== 'ready' ? (
         <RepoProgressBar repoName={repo.name} progress={repo.progress} />
       ) : (
         <>

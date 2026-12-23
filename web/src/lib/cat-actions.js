@@ -20,7 +20,7 @@ export function catActions(route) {
     out.push({ id: 'pipelines', label: 'Pipelines', href: `${p}/pipelines`, keywords: ['pipeline', 'deploy', 'deployments'] });
     out.push({ id: 'knowledge', label: 'Search knowledge', href: `${p}/knowledge`, keywords: ['knowledge', 'search', 'documents', 'docs', 'decisions'] });
   } else {
-    out.push({ id: 'projects', label: 'Open a project', href: '#/projects', keywords: ['projects', 'project', 'open project'] });
+    out.push({ id: 'projects', label: 'Open a project', href: '#/projects', keywords: ['projects', 'project', 'open project', 'setup', 'project setup'] });
   }
   return out;
 }

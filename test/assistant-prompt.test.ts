@@ -77,6 +77,9 @@ describe('assistantLinks', () => {
     assert.deepEqual(l.map((x) => x.id).sort(),
       ['autofix', 'feedback', 'inbox', 'knowledge', 'new-session', 'overview', 'pipelines', 'sessions', 'setup', 'usage', 'vault', 'workflows']);
     for (const x of l) assert.ok(x.href.startsWith('#/p/p1/') || x.href === '#/inbox' || x.href === '#/usage' || x.href === '#/feedback', x.href);
+    const href = Object.fromEntries(l.map((x) => [x.id, x.href]));
+    assert.deepEqual([href.workflows, href.autofix, href.pipelines, href.overview],
+      ['#/p/p1/automations', '#/p/p1/autofix', '#/p/p1/pipelines', '#/p/p1/overview']);
   });
 });
 

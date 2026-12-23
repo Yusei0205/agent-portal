@@ -142,7 +142,7 @@ export function Projects({ user, onProjectsChange }) {
             </div>
             <div className="kpi-label">Projects</div>
             <div className="kpi-value">{projects.length}</div>
-            <div className="kpi-delta muted">Active workspaces</div>
+            <div className="kpi-delta muted">You can open</div>
           </div>
         </div>
       )}

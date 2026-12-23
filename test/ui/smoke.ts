@@ -3229,8 +3229,8 @@ async function main() {
       await p.waitForSelector('.tabs, [role="tablist"]', { timeout: 8000 });
       await assertTabsExist(p, ['Agents', '~/.codex', '~/.kiro', '~/.claude']);
       await assertSections(p, 'My sign-ins', ['Git', 'AI engines', 'Tools', 'Telegram', 'Agent files'], 'Agent files');
-      // AWS access is set per project (Workspaces), so there is no ~/.aws tab here any more.
-      if (await p.locator('#cfg-tab-aws').count()) throw new Error('Agent setup should not have an AWS tab');
+      // AWS access is set per project (Project settings › AWS), so there is no ~/.aws tab here any more.
+      if (await p.locator('#cfg-tab-aws').count()) throw new Error('Agent files should not have an AWS tab');
     }, page);
 
     await test('Create a JSON file and verify invalid-JSON error path', async (p) => {

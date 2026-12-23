@@ -1074,7 +1074,7 @@ export const HELP_TOPICS = [
       {
         heading: 'Go to (portal)',
         rows: [
-          ['g d', 'Dashboard'], ['g p', 'All projects'], ['g b', 'Inbox'], ['g n', 'Git sign-ins'],
+          ['g d', 'Dashboard'], ['g p', 'All projects'], ['g b', 'Inbox'], ['g n', 'Git'],
           ['g j', 'Tools'], ['g y', 'AI engines'], ['g x', 'Agent files'],
           ['g e', 'API access'], ['g t', 'Settings'], ['g m', 'Users'],
         ],

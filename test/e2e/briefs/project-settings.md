@@ -73,7 +73,7 @@ a member nor an admin sees "Project not found" on each.
 |---|---|---|---|---|
 | Team: list, Add member button | yes | yes, the server refuses the add | yes, refused | yes |
 | Team: role select, Remove (never on yourself) | yes | no | no | yes |
-| Permission rules: controls shown | yes | shown, refused | shown, refused | shown, refused |
+| Permission rules: controls shown | yes | none | none | none |
 | AWS: buttons shown | yes | yes | shown, changes refused | yes |
 | Alerts: change settings, chat URL | yes | read only | read only | yes |
 | Pull requests: change | yes | yes | disabled | yes |
@@ -100,7 +100,9 @@ refuse demoting the last owner, or an admin removing them.
 
 - The project cannot be loaded (Team, Alerts, Pull requests, Readiness, Auto-fix, Pipelines): the error and "Try again".
 - Each panel's own load failing (AWS accounts, alert settings, pull request settings): its error, no controls that act
-  on missing data. Permission rules that fail to load show as none, as before.
+  on missing data.
+- Permission rules: a non-owner reads "Only project owners can see and change permission rules." with no controls;
+  any other failure shows "Could not load the permission rules" with Try again and no controls.
 
 ## Out of reach for E2E
 

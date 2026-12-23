@@ -85,7 +85,7 @@ try {
   }
 
   const shots = [
-    ['lab-repositories', `#/p/${pid}/workspaces/repositories`],
+    ['lab-repositories', `#/p/${pid}/settings/repositories`],
     ['lab-knowledge', `#/p/${pid}/knowledge`],
     ['lab-tests', `#/p/${pid}/tests`],
   ];

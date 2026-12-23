@@ -3,7 +3,8 @@ import { api } from './api.js';
 
 /** True while any operation (clone or re-sync) is running on this repo. */
 export function isRepoInProgress(r) {
-  return r.status === 'cloning' || r.status === 'syncing' || r.progress != null;
+  // a finished clone still reports progress for a moment: 'ready' wins, as the badge shows
+  return r.status === 'cloning' || r.status === 'syncing' || (r.progress != null && r.status !== 'ready');
 }
 
 /**
@@ -60,5 +61,6 @@ export function useRepoProgress(projectId, active, onProgress) {
 /** A repository with its progress answer merged in. */
 export function withProgress(repo, list) {
   const upd = list.find((p) => p.id === repo.id);
-  return upd ? { ...repo, status: upd.status, progress: upd.progress ?? null, last_error: upd.lastError ?? repo.last_error } : repo;
+  return upd ? { ...repo, status: upd.status, progress: upd.progress ?? null, last_error: upd.lastError ?? repo.last_error,
+    default_branch: upd.defaultBranch ?? repo.default_branch, last_synced_at: upd.lastSyncedAt ?? repo.last_synced_at } : repo;
 }

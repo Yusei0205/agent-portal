@@ -751,6 +751,8 @@ export function registerRepoRoutes(): void {
       status: r.status,
       progress: repoProgress.get(r.id)?.snapshot ?? null,
       lastError: r.last_error,
+      defaultBranch: r.default_branch, // so a page never shows Ready before its branch
+      lastSyncedAt: r.last_synced_at,
     }));
     sendJson(res, 200, { repos: result });
   });

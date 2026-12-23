@@ -73,7 +73,7 @@ registerShortcuts([
   // Navigate — portal (always available)
   { id: 'goto_projects',      keys: 'g p',          label: 'Go to All projects',        group: 'Navigate' },
   { id: 'goto_inbox',         keys: 'g b',          label: 'Go to Inbox',           group: 'Navigate' },
-  { id: 'goto_connections',   keys: 'g n',          label: 'Go to Git sign-ins', group: 'Navigate' },
+  { id: 'goto_connections',   keys: 'g n',          label: 'Go to Git', group: 'Navigate' },
   { id: 'goto_integrations',  keys: 'g j',          label: 'Go to Tools', group: 'Navigate' },
   { id: 'goto_api',           keys: 'g e',          label: 'Go to API access',      group: 'Navigate' },
   { id: 'goto_users',         keys: 'g m',          label: 'Go to Users',           group: 'Navigate' },

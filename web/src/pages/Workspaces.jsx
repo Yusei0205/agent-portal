@@ -152,7 +152,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
                   <a href={`#/p/${projectId}/settings/repositories`} onClick={onClose}>
                     Add repositories
                   </a>{' '}
-                  to include them in workspaces.
+                  to include them in groups.
                 </p>
               </div>
             )}

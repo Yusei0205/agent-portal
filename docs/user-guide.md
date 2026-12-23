@@ -450,7 +450,7 @@ When a project has no repositories:
 
 **Project settings › AWS** (`#/p/:id/settings/aws`) lists the AWS accounts of the project.
 
-### Git sign-ins
+### My sign-ins › Git
 
 **My sign-ins › Git** (`#/connect/git`) holds saved Git credentials for GitHub, AWS CodeCommit, Bitbucket Cloud, and generic Git hosts. They are available to all projects. AWS accounts belong to a project: see **Project settings › AWS** above.
 
@@ -1163,7 +1163,7 @@ Three metrics at the top: running sessions, queued sessions, and sessions awaiti
 
 ### Settings
 
-**Settings** (Portal group) is visible to all users. Non-admins see a read-only banner and cannot save changes. The banner shows when settings were last changed and by whom.
+**Settings** (under **Admin** in the menu) is visible to all users. Non-admins see a read-only banner and cannot save changes. The banner shows when settings were last changed and by whom.
 
 #### Portal AI provider tab
 
@@ -1319,6 +1319,8 @@ Press **?** anywhere (outside a text field) to open the shortcuts sheet. All sho
 | Ctrl ` | Toggle terminal |
 | Ctrl Shift E | Toggle explorer |
 | Ctrl Shift G | Toggle source control |
+| Ctrl Shift B | Toggle editor panel |
+| Alt F | Focus mode (conversation only) |
 
 ### Navigation — project context (requires a project to be selected)
 
@@ -1329,7 +1331,6 @@ Press **?** anywhere (outside a text field) to open the shortcuts sheet. All sho
 | g r | Code reviews |
 | g k | Knowledge |
 | g v | Vault |
-| g l | Insights |
 | g c | Documents, diagrams or decks |
 | g i | Tools |
 | g h | Tests |
@@ -1340,11 +1341,13 @@ Press **?** anywhere (outside a text field) to open the shortcuts sheet. All sho
 |------|-------------|
 | g p | All projects |
 | g b | Inbox |
-| g n | Git sign-ins |
+| g n | Git (My sign-ins) |
 | g j | Tools (portal) |
 | g e | API access |
 | g m | Users (admin only) |
 | g t | Settings |
+| g d | Dashboard |
+| g u | Usage |
 | g y | AI engines |
 | g x | Agent files |
 
