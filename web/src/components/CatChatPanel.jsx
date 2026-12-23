@@ -103,7 +103,7 @@ export function CatChatPanel({ route, user, roam, onRoamChange, onClose, notice 
       // The unanswered question stays on screen but is not sent as history (no two `me` entries in a row).
       if (keyRef.current === askedIn) setMessages((all) => all.map((x) => (x.id === meId ? { ...x, error: true } : x)));
       const signIn = err?.data?.code === 'no_sign_in';
-      replace({ text: describeAssistantError(err), error: true, links: signIn ? [{ id: 'sign-ins', label: 'Agent sign-ins', href: '#/config/sign-ins' }] : [] });
+      replace({ text: describeAssistantError(err), error: true, links: signIn ? [{ id: 'sign-ins', label: 'AI engines', href: '#/config/sign-ins' }] : [] });
     } finally {
       setPending(false);
     }

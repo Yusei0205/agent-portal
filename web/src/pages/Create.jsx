@@ -17,8 +17,11 @@ const MEDIA_TABS = [
   { id: 'video', label: 'Video' },
 ];
 
+// Page titles, as the menu names them (lib/places.js).
+const TITLES = { diagrams: 'Diagrams', documents: 'Documents', decks: 'Decks and video', video: 'Decks and video', blueprints: 'Blueprints', 'cost-reviews': 'Cost review' };
+
 /**
- * Create pages: Diagrams, Documents, Decks, Video, Blueprints, Cost review. The page is in the address.
+ * Library pages that generate something: Diagrams, Documents, Decks, Video, Blueprints, Cost review. The page is in the address.
  *
  * @param {{ projectId: string, tab?: string }} props
  */
@@ -32,7 +35,7 @@ export function Create({ projectId, tab: wanted }) {
 
   return (
     <div className="page create-hub">
-      <PageHeader title="Create" description="Generate architecture diagrams, Word documents, slide decks, videos, blueprints and cost reviews from your repositories and knowledge." />
+      <PageHeader title={TITLES[activeTab]} description="Generated from your repositories and knowledge." />
       <CreateActivity projectId={projectId} />
       {media && (
         <div className="tab-bar" role="tablist" aria-label="Decks and video">

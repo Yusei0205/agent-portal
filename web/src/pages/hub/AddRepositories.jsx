@@ -418,7 +418,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
                             No repositories found in {region}.
                             <div className="muted" style={{ marginTop: 4, fontSize: '0.82em' }}>
                               The connection's region can be changed under{' '}
-                              <a href="#/connect/git">Connect › Git connections</a>.
+                              <a href="#/connect/git">My sign-ins › Git</a>.
                             </div>
                           </>
                         )

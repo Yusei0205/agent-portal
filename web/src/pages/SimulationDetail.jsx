@@ -765,7 +765,7 @@ function AgentAccess({ projectId, approved }) {
           </div>
           <ol className="small muted sim-howto">
             <li>Create an API token (API access in the menu).</li>
-            <li>On Connect › Tools &amp; services, add a remote MCP server with this address and the header <code>Authorization: Bearer ap_…</code>. Turn on <em>allow writes</em> so the POST, PUT, PATCH and DELETE tools are offered too.</li>
+            <li>Under My sign-ins › Tools, add a remote MCP server with this address and the header <code>Authorization: Bearer ap_…</code>. Turn on <em>allow writes</em> so the POST, PUT, PATCH and DELETE tools are offered too.</li>
             <li>Start a session of this project: its agent now has the tools below.</li>
           </ol>
           {info && info.tools.length > 0 && (

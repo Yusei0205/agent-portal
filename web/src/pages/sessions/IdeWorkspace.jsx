@@ -680,7 +680,7 @@ export function ComposerBar({
       onShellCommand(shell);
       return;
     }
-    // "#note": added to the owner's CLAUDE.md in Agent setup, for the runs that come after.
+    // "#note": added to the owner's CLAUDE.md in Agent files, for the runs that come after.
     const note = typeof textOverride === 'string' ? null : parseMemoryNote(text);
     if (note && !attachmentIds.length) {
       if (workflow?.engine !== 'claude-code') { setResumeError('Memory notes are saved to CLAUDE.md, so they work in Claude Code sessions only. Start the message with "# " to send it as text.'); return; }
@@ -691,7 +691,7 @@ export function ComposerBar({
         try { existing = (await api.get('/api/user-config/claude/file?path=CLAUDE.md')).content ?? ''; }
         catch (e) { if (e?.status !== 404) throw e; }
         await api.put('/api/user-config/claude/file', { path: 'CLAUDE.md', content: appendMemoryNote(existing, note) });
-        setMemoryNote(`Saved to your CLAUDE.md in Agent setup, used from the next turn: ${note}`);
+        setMemoryNote(`Saved to your CLAUDE.md in Agent files, used from the next turn: ${note}`);
         const items = addToHistory(historyRef.current.items, text);
         historyRef.current = { items, nav: idleHistory(items) };
         setMessage('');
@@ -1025,7 +1025,7 @@ export function ComposerBar({
       )}
       {memoryNote && <div className="info-note ws-memory-note" role="status">{memoryNote}</div>}
       {!searching && parseMemoryNote(message) !== null && !message.includes('\n') && (
-        <div className="ide-slash-hint ws-line-hint" role="status">Enter saves this note to your CLAUDE.md (Agent setup). Start with "# " to send it as a message.</div>
+        <div className="ide-slash-hint ws-line-hint" role="status">Enter saves this note to your CLAUDE.md (Agent files). Start with "# " to send it as a message.</div>
       )}
       {!searching && parseShellCommand(message) !== null && (
         <div className="ide-slash-hint ws-line-hint" role="status">Enter runs this in the session terminal. Nothing is sent to the agent.</div>
@@ -1042,7 +1042,7 @@ export function ComposerBar({
             borderTop: '1px solid var(--line)',
           }}
         >
-          Type /help to see this session's commands, including your own commands and skills from Agent setup.
+          Type /help to see this session's commands, including your own commands and skills from Agent files.
         </div>
       )}
       {showPanel && (

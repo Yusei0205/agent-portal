@@ -111,7 +111,7 @@ async function codexLimits(userId: string): Promise<EngineLimits> {
   const client = await openUserCodex(userId);
   try {
     const account = await client.request('account/read', { refreshToken: false });
-    if (account.account?.type !== 'chatgpt') return unavailable('codex', 'Sign in to Codex in Connect > Agent sign-ins.');
+    if (account.account?.type !== 'chatgpt') return unavailable('codex', 'Sign in to Codex in My sign-ins › AI engines.');
     return parseCodexLimits(await client.request('account/rateLimits/read'));
   } finally { client.close(); }
 }

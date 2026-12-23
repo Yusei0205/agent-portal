@@ -37,7 +37,7 @@ export interface RepoPrepProblem {
   kind: 'aws-keys' | 'git-access';
   /** What happened and what to do, in plain words. */
   text: string;
-  /** Which settings page fixes it: the project's AWS tab or its repositories. */
+  /** Which settings page fixes it: Project settings › AWS or Repositories. */
   fix: 'aws' | 'repositories';
 }
 
@@ -53,13 +53,13 @@ export function explainCloneFailure(message: string, urls: string[]): RepoPrepPr
     return {
       kind: 'aws-keys',
       fix: 'aws',
-      text: 'CodeCommit refused the AWS keys saved for this project (403). They have most likely expired, or they cannot read this repository. Update the keys in Workspaces → AWS, then try again.',
+      text: 'CodeCommit refused the AWS keys saved for this project (403). They have most likely expired, or they cannot read this repository. Update the keys in Project settings → AWS, then try again.',
     };
   }
   return {
     kind: 'git-access',
     fix: 'repositories',
-    text: 'The git host refused the saved sign-in for this repository. Update its Git connection or token in Workspaces → Repositories, then try again.',
+    text: 'The git host refused the saved sign-in for this repository. Update its Git connection or token in Project settings → Repositories, then try again.',
   };
 }
 

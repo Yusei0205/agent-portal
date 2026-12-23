@@ -30,7 +30,7 @@ export function CreateContextPicker({ projectId, onChange, disabled = false, att
       <legend>What the agent reads</legend>
       {repos.length === 0 && docs.length === 0 && (
         <p className="field-hint">
-          This project has no repositories or uploaded documents yet. Add repositories under Workspaces, or upload files
+          This project has no repositories or uploaded documents yet. Add repositories under Project settings › Repositories, or upload files
           under Knowledge, to give the agent something to write from. You can also attach files below.
         </p>
       )}

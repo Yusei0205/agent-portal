@@ -387,7 +387,7 @@ export async function handleGmailCallback(
   const secure = req.secure;
   const back = (msg: string, good = false): void => {
     setCookie(res, GM_COOKIE, '', { maxAge: 0, secure });
-    redirect(res, `/#/integrations?gmail=${good ? 'connected' : 'error'}&msg=${encodeURIComponent(msg)}`);
+    redirect(res, `/#/connect/tools?gmail=${good ? 'connected' : 'error'}&msg=${encodeURIComponent(msg)}`);
   };
   if (!req.user) { back('Sign in to the portal first, then connect Gmail.'); return; }
   const state = req.query.get('state') ?? '';
@@ -450,7 +450,7 @@ export function registerGmailRoutes(): void {
   router.get('/api/gmail/connect', requireAuth(async (req: PortalRequest, res: PortalResponse) => {
     const creds = await loadGoogleCredentials();
     if (!creds || !process.env.PORTAL_PUBLIC_URL) {
-      redirect(res, `/#/integrations?gmail=error&msg=${encodeURIComponent('Google is not set up on this portal.')}`);
+      redirect(res, `/#/connect/tools?gmail=error&msg=${encodeURIComponent('Google is not set up on this portal.')}`);
       return;
     }
     const state = `gm.${randomBytes(24).toString('base64url')}`;
@@ -560,7 +560,7 @@ function toDraftItem(d: RawDraft): DraftItem {
 
 async function requireSendAllowed(userId: string): Promise<void> {
   const c = await loadConnection(userId);
-  if (!c?.allowSend) throw new Error('Drafting and sending are switched off. Allow it under Connect › Tools & services › Gmail.');
+  if (!c?.allowSend) throw new Error('Drafting and sending are switched off. Allow it under My sign-ins › Tools › Gmail.');
 }
 
 const DRAFT_ID = /^[A-Za-z0-9_-]{3,100}$/;

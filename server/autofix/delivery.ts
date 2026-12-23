@@ -183,7 +183,7 @@ export async function autofixPushRefusal(workflowId: string): Promise<string | n
   else if (!f || f.workflow_id !== workflowId) what = "This auto-fix session's finding is now handled by a later session";
   else if (f.status === 'fixing') what = "This auto-fix session's finding is fixing, but auto-fix is off for the project";
   else what = `This auto-fix session's finding is ${f.status.replace(/_/g, ' ')}`;
-  return `${what}; nothing was pushed. Use Retry on the Auto-fix tab.`;
+  return `${what}; nothing was pushed. Use Retry on the Auto-fix page.`;
 }
 
 // ── The gate ─────────────────────────────────────────────────────────────────

@@ -193,7 +193,7 @@ function ConnectedServices({ projectId }) {
   return (
     <section className="integration-group" aria-labelledby="int-services">
       <h2 id="int-services">Connected services</h2>
-      <p className="muted small">Services agents can use. Git connections are in the other tab of Connect; agent sign-ins are under Agent setup.</p>
+      <p className="muted small">Services agents can use. Git connections are under My sign-ins › Git, and AI engine accounts under My sign-ins › AI engines.</p>
       <div className="integration-services">
         <ServiceRow
           icon="ticket"

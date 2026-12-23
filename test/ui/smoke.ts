@@ -988,7 +988,7 @@ async function main() {
         await cp.locator('.cat-panel-input').fill(q);
         await cp.keyboard.press('Enter');
       };
-      const REPLY = { reply: 'Your last session stopped because the sign-in expired. Reconnect it and start the session again.', links: [{ id: 'inbox', label: 'Inbox', href: '#/inbox' }, { id: 'sign-ins', label: 'Agent sign-ins', href: '#/config/sign-ins' }] };
+      const REPLY = { reply: 'Your last session stopped because the sign-in expired. Reconnect it and start the session again.', links: [{ id: 'inbox', label: 'Inbox', href: '#/inbox' }, { id: 'sign-ins', label: 'AI engines', href: '#/config/sign-ins' }] };
 
       await test('the assistant: a thinking indicator, then the reply with a link button that navigates; "inbox" never calls the route', async () => {
         for (const mode of ['light', 'dark'] as const) {
@@ -1016,7 +1016,7 @@ async function main() {
         }
       }, page);
 
-      await test('the assistant: 402 shows the sign-in message with an Agent sign-ins link; 429 shows the wait message', async () => {
+      await test('the assistant: 402 shows the sign-in message with an AI engines link; 429 shows the wait message', async () => {
         await withCat({ prefs: SIT, mode: 'light' }, async (cp) => {
           await chatMock(cp, () => ({ status: 402, body: { error: 'no sign-in', code: 'no_sign_in' } }));
           await openPanel(cp);
@@ -1024,7 +1024,7 @@ async function main() {
           const msg = cp.locator('.cat-msg-cat').filter({ hasText: 'Connect a sign-in' });
           await msg.waitFor({ timeout: 3000 });
           await shot(cp, 'desktop-light-error-402');
-          await msg.getByRole('button', { name: 'Agent sign-ins', exact: true }).click();
+          await msg.getByRole('button', { name: 'AI engines', exact: true }).click();
           await waitHash(cp, /^#\/config\/sign-ins/);
         });
         await withCat({ prefs: SIT, mode: 'light' }, async (cp) => {
@@ -1073,7 +1073,7 @@ async function main() {
           await pause(cp, 400);
           if (await cp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error('The page scrolls sideways');
           const panel = await cp.locator('[data-testid="cat-panel"]').boundingBox();
-          for (const loc of [reply, reply.getByRole('button', { name: 'Inbox', exact: true }), reply.getByRole('button', { name: 'Agent sign-ins', exact: true })]) {
+          for (const loc of [reply, reply.getByRole('button', { name: 'Inbox', exact: true }), reply.getByRole('button', { name: 'AI engines', exact: true })]) {
             const b = await loc.boundingBox();
             if (!b || !panel || b.x < panel.x - 1 || b.x + b.width > panel.x + panel.width + 1) throw new Error('Something sticks out of the sheet');
           }
@@ -2145,7 +2145,7 @@ async function main() {
     currentSectionId = '10';
     await test('Connections page Git tab renders', async (p) => {
       await goto(p, '/connect/git');
-      await assertHeading(p, 'Connect');
+      await assertHeading(p, 'My sign-ins');
       
     }, page);
     } // end §10 connections
@@ -2156,7 +2156,7 @@ async function main() {
     currentSectionId = '11';
     await test('Integrations page renders', async (p) => {
       await goto(p, '/connect/tools');
-      await assertHeading(p, 'Connect');
+      await assertHeading(p, 'My sign-ins');
     }, page);
     } // end §11 integrations
 
@@ -2166,7 +2166,7 @@ async function main() {
     currentSectionId = '12';
     await test('Connections page renders', async (p) => {
       await goto(p, '/connect/git');
-      await assertHeading(p, 'Connect');
+      await assertHeading(p, 'My sign-ins');
       
     }, page);
     } // end §12 connections/aws-accounts
@@ -3001,7 +3001,7 @@ async function main() {
 
     await test('Credentials page renders with engine sections', async (p) => {
       await goto(p, '/config/sign-ins', 1000);
-      await assertHeading(p, 'Agent setup');
+      await assertHeading(p, 'AI engines');
       // Should show both engine sections
       const bodyText = await p.evaluate(() => document.body.innerText);
       const hasKiro = /kiro/i.test(bodyText);
@@ -3225,7 +3225,7 @@ async function main() {
 
     await test('Agent setup page renders with Agents/Codex/Kiro/Claude tabs; sign-ins are a section beside it', async (p) => {
       await goto(p, '/config/kiro', 1200);
-      await assertHeading(p, 'Agent setup');
+      await assertHeading(p, 'Agent files');
       await p.waitForSelector('.tabs, [role="tablist"]', { timeout: 8000 });
       await assertTabsExist(p, ['Agents', '~/.codex', '~/.kiro', '~/.claude']);
       await assertSections(p, 'My sign-ins', ['Git', 'AI engines', 'Tools', 'Telegram', 'Agent files'], 'Agent files');
@@ -3540,10 +3540,10 @@ async function main() {
           );
         }
 
-        // 4. "Defaults from workspace" note must be visible
+        // 4. "Defaults from group" note must be visible
         const bodyText = await p.evaluate(() => document.body.innerText);
-        if (!/defaults from workspace/i.test(bodyText)) {
-          throw new Error('Expected "Defaults from workspace" note when workspace with defaults is selected');
+        if (!/defaults from group/i.test(bodyText)) {
+          throw new Error('Expected "Defaults from group" note when workspace with defaults is selected');
         }
 
         // 5. Manual engine change must wipe agent and model
@@ -3755,8 +3755,8 @@ async function main() {
 
     await test('Branch scans page renders with "New scan" button', async (p) => {
       await goto(p, `/p/${projectId}/branchscans`, 1000);
-      // Old URL redirects to /reviews/branch-scans; heading says "Reviews"
-      await assertHeading(p, /reviews/i);
+      // Old URL redirects to /reviews/branch-scans; heading says "Branch scans"
+      await assertHeading(p, /branch scans/i);
       // New scan button must be present
       const newBtn = p.locator('button').filter({ hasText: /new scan/i }).first();
       await newBtn.waitFor({ timeout: 8000 });
@@ -3788,8 +3788,8 @@ async function main() {
 
     await test('Branch scan filters bar renders with search + status fields', async (p) => {
       await goto(p, `/p/${projectId}/branchscans`, 1000);
-      // Old URL redirects to /reviews/branch-scans; heading says "Reviews"
-      await assertHeading(p, /reviews/i);
+      // Old URL redirects to /reviews/branch-scans; heading says "Branch scans"
+      await assertHeading(p, /branch scans/i);
       // Filter search input
       await p.locator('[aria-label="Search scans"]').waitFor({ timeout: 6000 });
       // Status filter
@@ -3899,7 +3899,7 @@ async function main() {
 
     await test('Review page filters bar renders with search and status fields', async (p) => {
       await goto(p, `/p/${projectId}/review`, 1000);
-      // Old URL redirects to /reviews/code; heading says "Reviews"
+      // Old URL redirects to /reviews/code; heading says "Code reviews"
       await assertHeading(p, /reviews/i);
       // Filter search must be present
       await p.locator('[aria-label="Search reviews"]').waitFor({ timeout: 6000 });

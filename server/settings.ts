@@ -1075,7 +1075,7 @@ export async function listModelsForProvider(
   const s = getSettings(d);
 
   if (provider === 'codex') {
-    if (!userId) return { provider, source: 'fallback', error: 'Connect your ChatGPT account in Agent sign-ins.', groups: [] };
+    if (!userId) return { provider, source: 'fallback', error: 'Connect your ChatGPT account in My sign-ins › AI engines.', groups: [] };
     const { getEngineModels } = await import('./models.ts');
     const response = await getEngineModels('codex', userId, null, refresh);
     return { provider, source: 'live', error: response.error ?? null, groups: [{ label: 'Your Codex account', models: response.models.map(m => ({ id: m.id, label: m.label })) }] };

@@ -177,7 +177,7 @@ function DocumentsTab({ projectId, onOpenDoc }) {
       {writing.length > 0 && (
         <p className="muted kb-writing" role="status">
           <Icon name="sparkles" size={13} /> Writing from the code: {writing.map((d) => d.name).join('; ')}. They appear below when ready.{' '}
-          <a href={`#/p/${projectId}/create`}>See progress in Create › Documents</a>
+          <a href={`#/p/${projectId}/create/documents`}>See progress in Library › Documents</a>
         </p>
       )}
 

@@ -348,7 +348,7 @@ export function _buildCodeCommitSigV4Password(
  * Always adds GIT_TERMINAL_PROMPT=0 so a missing credential fails fast.
  */
 async function getCloneEnv(repo: Repository): Promise<Record<string, string>> {
-  // A CodeCommit repository clones with the project's default AWS account (Workspaces → AWS) when it has usable keys:
+  // A CodeCommit repository clones with the project's default AWS account (Project settings → AWS) when it has usable keys:
   // refreshing the keys there is enough, no Git connection is needed. Other hosts and projects without such an
   // account fall through to the repository's Git connection.
   if (repo.project_id && /git-codecommit(-fips)?\.[^.]+\.(vpce\.)?amazonaws\.com/.test(repo.url)) {

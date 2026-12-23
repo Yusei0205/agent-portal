@@ -266,7 +266,7 @@ export default function Mail({ projectId }) {
         <div className="empty-state">
           <p>No mail account connected.</p>
           <p className="muted small" style={{ marginTop: 6 }}>
-            Connect Gmail under <a href="#/connect/tools">Connect › Tools &amp; services</a>.
+            Connect Gmail under <a href="#/connect/tools">My sign-ins › Tools</a>.
           </p>
         </div>
       ) : (
@@ -323,7 +323,7 @@ export default function Mail({ projectId }) {
           {draftNotice && <p className="muted small" role="status">{draftNotice}</p>}
           {!allowSend ? (
             <p className="muted small">
-              Turn on “Let agents draft and send email as me” under <a href="#/connect/tools">Connect › Tools &amp; services</a> and the summary will also draft replies here for you to review.
+              Turn on “Let agents draft and send email as me” under <a href="#/connect/tools">My sign-ins › Tools</a> and the summary will also draft replies here for you to review.
             </p>
           ) : draftError ? (
             <p className="error-note" role="alert">{draftError}</p>

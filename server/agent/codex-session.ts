@@ -196,7 +196,7 @@ export async function driveCodexTurn(ctx: CodexSessionContext, options: CodexTur
 
     if (options.managedAuth) {
       const account = await client.request('account/read', { refreshToken: true });
-      if (account.account?.type !== 'chatgpt') throw new Error('Sign in to Codex with ChatGPT in Connect > Agent sign-ins before running Codex.');
+      if (account.account?.type !== 'chatgpt') throw new Error('Sign in to Codex with ChatGPT in My sign-ins › AI engines before running Codex.');
     }
     // Native read-only mode asks for file writes. The portal never uses danger-full-access or bypass flags.
     const threadOptions = { cwd: path.resolve(run.workDir), approvalPolicy: 'untrusted', approvalsReviewer: 'user',

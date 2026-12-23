@@ -29,8 +29,9 @@ This is repository guidance for future coding sessions, not AgentCore memory.
   relevant instructions aligned with Help; changing Help alone does not teach Kyu.
 - `web/src/lib/onboarding-content.js` and `web/src/pages/Onboarding.jsx`:
   developer onboarding, separate from the end-user portal tutorial.
-- `web/src/components/Rail.jsx`, `web/src/App.jsx`, `web/src/lib/uiLevel.js`:
-  canonical navigation labels, routes and Simple/Advanced visibility.
+- `web/src/lib/places.js`: the menu's places and sections, their names, addresses
+  and the redirects from old addresses. `web/src/components/Rail.jsx` and
+  `web/src/App.jsx` draw and route them. There is no Simple/Advanced mode.
 
 ## Update only the affected area
 
@@ -63,10 +64,10 @@ Paths below are relative to `web/src/` unless explicitly prefixed.
 
 | Help topic / tutorial lesson | Primary source to inspect |
 | --- | --- |
-| `getting-started`, `navigation`, lesson 1 | `components/Rail.jsx`, `components/UiLevel.jsx`, `components/SetupChecklist.jsx`, `pages/NewProject.jsx`, `App.jsx` |
+| `getting-started`, `navigation`, lesson 1 | `lib/places.js`, `components/Rail.jsx`, `components/SectionBar.jsx`, `components/SetupChecklist.jsx`, `pages/Overview.jsx`, `pages/NewProject.jsx`, `App.jsx` |
 | `account`, `users`, lesson 1/10 | `pages/Account.jsx`, `pages/settings/Users.jsx`; locate auth/MFA components with targeted `rg` when needed |
 | `agent-setup`, `connections`, lesson 2/9 | `pages/Configuration.jsx`, `pages/ConnectHub.jsx`, `pages/config/`, `pages/Connections.jsx` |
-| `workspaces`, lesson 2 | `pages/Workspaces.jsx`, `pages/sessions/NewSessionDialog.jsx`, `server/workspaces.ts`, `server/repositories/workspaces*.ts`, `pages/hub/ProjectHub.jsx`, `pages/ProjectAws.jsx` |
+| `workspaces`, lesson 2 | `pages/Workspaces.jsx`, `pages/sessions/NewSessionDialog.jsx`, `server/workspaces.ts`, `server/repositories/workspaces*.ts`, `pages/ProjectSettings.jsx`, `pages/hub/Repositories.jsx`, `pages/ProjectAws.jsx` |
 | `code-map`, lesson 2 | `pages/CodeMap.jsx` |
 | `knowledge`, `vault`, lesson 3 | `pages/Knowledge.jsx`, `pages/Vault.jsx`, `server/project-lessons.ts`, `server/loop-iteration.ts`, `server/agentcore-memory.ts`, `server/workflows/loop.ts`, `server/session-delivery.ts`, `server/agent/runner.ts`. Document generation also uses Create. |
 | `sessions`, lesson 4/5 | `pages/sessions/NewSessionDialog.jsx` for engine availability; `lib/session-status.js`, `pages/sessions/SessionList.jsx`, `pages/sessions/SessionLive.jsx`, `pages/sessions/IdeWorkspace.jsx` for status and live activity. Upload receipts use `components/AttachmentPicker.jsx`, `pages/sessions/IdeExplorer.jsx`, `server/session-attachments.ts`, `server/session-files.ts` and the workflow transcript in `server/workflows/crud.ts` |
@@ -76,7 +77,7 @@ Paths below are relative to `web/src/` unless explicitly prefixed.
 | `reviews`, lesson 6 | `pages/ReviewsPage.jsx`, `pages/Review.jsx`, `pages/BranchScans.jsx`; locate specific review UI with `rg --files web/src/pages` |
 | `tests`, lesson 6 | `pages/tests/TestsPage.jsx`, `pages/tests/` |
 | API simulation under Tests | `pages/Simulation.jsx`, `pages/SimulationDetail.jsx`, `pages/SimulationEnvironments.jsx` |
-| `pipelines`, lesson 6 | `pages/hub/ProjectHub.jsx`, `pages/hub/Pipelines.jsx`, `server/pipelines/` |
+| `pipelines`, lesson 6 | `pages/hub/Pipelines.jsx`, `pages/hub/AutoFix.jsx`, `server/pipelines/` |
 | `project-journey`, lesson 6 | `pages/Dashboard.jsx`, `components/ProjectJourney.jsx` (recent PR links across projects, commit checks and verification evidence) |
 | `automations`, lesson 7 | `pages/Automations.jsx`, `server/automations/` |
 | `create`, lesson 8 | `pages/Create.jsx`, `pages/VideoStudio.jsx`, `lib/video-render.js`, `pages/VideoDirector.jsx`, `server/video-director.ts`, `server/video-production.ts`, `server/video-footage.ts`, `server/video.ts`, `server/video-render.ts`, `server/video-render/render.py`, `server/video-motion.ts`; document/diagram/deck page imports identify the exact editor |
@@ -146,7 +147,7 @@ actual tutorial UI for visual review; these are test artifacts, not lesson asset
   during preparation. Regression: `test/review-workspace.test.ts`. Cloud review
   preparation is a separate path and has not been live verified here.
 
-- Simple mode hides advanced navigation; direct advanced links still work.
+- Old addresses redirect (`redirectFor` in `places.js`); help and assistant links use the new ones.
 - Engine availability depends on deployment and sign-ins; do not promise all
   engines for every task. Resume opens a stopped session without starting a run.
 - Tool packs (`server/tool-packs.ts`, `pages/settings/Secrets.jsx`) probe the

@@ -156,7 +156,7 @@ export async function pickTextEngine(userId: string | null, credentialId: string
   if (!userId) return null;
   if (credentialId === 'codex-account') {
     const { hasCodexLogin } = await import('../codex-auth.ts');
-    if (!await hasCodexLogin(userId)) throw new Error('Connect your ChatGPT account in Agent sign-ins.');
+    if (!await hasCodexLogin(userId)) throw new Error('Connect your ChatGPT account in My sign-ins › AI engines.');
     return 'codex';
   }
   const { getCredentialsRepository } = await import('../repositories/credentials.ts');
@@ -227,7 +227,7 @@ async function callKiroViaRunner(
 
   const env = await resolveCredentialEnv('kiro', userId, row.id);
   const token = kiroTokenFromEnv(env);
-  if (!token.accessToken) throw new Error('The Kiro credential has no valid token. Sign in again under Credentials.');
+  if (!token.accessToken) throw new Error('The Kiro credential has no valid token. Sign in again under My sign-ins › AI engines.');
 
   // A minimal run context: nothing to approve, nothing shown live. The reply comes back as text parts.
   const ctx = {
@@ -537,7 +537,7 @@ async function materialiseKiroIdc(env: Record<string, string>): Promise<{ env: N
   const os = await import('node:os');
   const path = await import('node:path');
   const token = env[c.IDC_TOKEN_KEY] ? String(env[c.IDC_TOKEN_KEY]) : '';
-  if (!token) throw new Error('This Kiro sign-in has no token. Sign in again in Connect › Agent sign-ins, or choose another provider.');
+  if (!token) throw new Error('This Kiro sign-in has no token. Sign in again in My sign-ins › AI engines, or choose another provider.');
   const region = String(env[c.IDC_REGION_KEY] ?? 'us-east-1');
   const expiresAt = String(env[c.IDC_EXPIRY_KEY] ?? new Date(Date.now() + 28_800_000).toISOString());
   const tmpHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'portal-kiro-text-'));

@@ -9,13 +9,13 @@ Start with the [Full portal tutorial](#full-portal-tutorial), or use the referen
 1. [Getting started](#1-getting-started)
 2. [Sessions](#2-sessions)
 3. [Delegated sessions](#3-delegated-sessions)
-4. [Workspaces, Connections, Integrations, Vault](#4-workspaces-connections-integrations-vault)
-5. [Credentials](#5-credentials)
-6. [Configuration](#6-configuration)
+4. [Project settings, sign-ins, tools, Vault](#4-project-settings-sign-ins-tools-vault)
+5. [AI engine sign-ins](#5-ai-engine-sign-ins)
+6. [Agent files](#6-agent-files)
 7. [Reviews](#7-reviews)
 8. [Tests](#8-tests)
 9. [API access and MCP](#9-api-access-and-mcp)
-10. [Knowledge, Create, Insights, Inbox, Learn](#10-knowledge-create-insights-inbox-learn)
+10. [Knowledge, Library, Insights, Inbox, Learn](#10-knowledge-library-insights-inbox-learn)
 11. [Users](#11-users)
 12. [Keyboard shortcuts](#12-keyboard-shortcuts)
 13. [Troubleshooting](#13-troubleshooting)
@@ -48,7 +48,7 @@ Follow this complete learning path from your first sign-in to a verified change,
 
 1. Sign in with your account or accept your project invitation. If two-step sign-in is enabled, enter the code from your authenticator app or a recovery code.
 2. Open the project picker at the top of the left rail. Choose a project, or use **New project** to create one in three steps: name it, choose its repositories, and follow the first scan. Project pages use the selected project; portal pages such as Inbox and Settings span the portal.
-3. Use **Simple** mode for the core pages. Choose **Advanced** in the rail to reveal Workspaces, Connections, Agent setup, Tests, Tickets, Mail and the other advanced controls. Admin pages also require an admin role.
+3. The left menu has two parts. **Project** holds Overview, Work, Quality, Readiness, Library and Project settings for the chosen project; **Portal** holds Dashboard, All projects, Inbox, My sign-ins, Account and Admin. The links above a page move between the pages of one of these places. Some Admin pages require an admin role.
 4. Try **Ctrl+K**, type Sessions and choose the result. On a phone, open the menu drawer first. Return to **Help** whenever you need this tutorial.
 5. Checkpoint: the project picker shows the intended project and you can open its Sessions page.
 
@@ -56,13 +56,13 @@ Detailed Help topics: **Getting started** (`#/help/getting-started`), **Finding 
 
 ### 2. Connect an agent and your code
 
-1. In **Advanced** mode, open **Agent setup › Sign-ins**. Add a sign-in for the engine you intend to use, and follow its sign-in instructions. The available engines and models depend on your deployment and credentials; the portal AI provider may also supply a fallback.
-2. Open **Connections › Git connections**, connect your Git host and give it access to the repository. An agent sign-in and a code-host connection serve different purposes; you need both to work on private code.
-3. Open **Workspaces › Repositories** and select **Add repositories**. Create a GitHub repository or add an existing one. For an empty remote, select **Initialize repository** to push a README. Wait for **ready**.
-4. Under **Workspaces**, create a named workspace containing the repositories the task needs. If the task needs AWS, ask an owner to configure the project account under **Workspaces › AWS**.
+1. Open **My sign-ins › AI engines**. Add a sign-in for the engine you intend to use, and follow its sign-in instructions. The available engines and models depend on your deployment and credentials; the portal AI provider may also supply a fallback.
+2. Open **My sign-ins › Git**, connect your Git host and give it access to the repository. An agent sign-in and a code-host connection serve different purposes; you need both to work on private code.
+3. Open **Project settings › Repositories** and select **Add repositories**. Create a GitHub repository or add an existing one. For an empty remote, select **Initialize repository** to push a README. Wait for **ready**.
+4. Under **Named groups** on the same page, choose **New group** and pick the repositories the task needs. If the task needs AWS, ask an owner to configure the project account under **Project settings › AWS**.
 5. Checkpoint: a repository is ready and your intended engine has a usable sign-in. For a task without code, you can use **Playground** instead.
 
-Detailed Help topics: **Agent setup** (`#/help/agent-setup`), **Connections** (`#/help/connections`), **Workspaces** (`#/help/workspaces`), **Code map** (`#/help/code-map`).
+Detailed Help topics: **AI engines and agent files** (`#/help/agent-setup`), **My sign-ins** (`#/help/connections`), **Project settings** (`#/help/workspaces`), **Code map** (`#/help/code-map`).
 
 ### 3. Give the agent useful context
 
@@ -75,7 +75,7 @@ Detailed Help topics: **Knowledge** (`#/help/knowledge`), **Vault** (`#/help/vau
 
 ### 4. Run your first session
 
-1. Open **Sessions** and start a new session (**Alt+N**). Choose your workspace, engine, sign-in, agent and model from the available options.
+1. Open **Sessions** and start a new session (**Alt+N**). Choose your group of repositories, engine, sign-in, agent and model from the available options.
 2. Give a concrete goal, for example: "Read the login flow, explain why invalid email is accepted, add validation using the existing pattern, and run the relevant tests. Report the changed files and evidence." Include acceptance criteria and any restrictions.
 3. For autonomous delivery, **AI may review, fix, verify and merge this session’s PR** is ticked by default. This allows tool calls and continues through PR creation, separate review, fixes, GitHub checks and merge. Untick it when you want to control merging. Set iteration limits for the task.
 4. Start the session and follow the conversation. Send clarifications with **Ctrl+Enter**; use the **Inbox** if the agent is waiting for approval or an answer.
@@ -91,23 +91,23 @@ Detailed Help topics: **Sessions** (`#/help/sessions`), **Inbox** (`#/help/inbox
 4. Open **PR delivery → Deliver the result** to follow PR publication, review, checks and merge. The agent makes the change work; a separate reviewer in a fresh context makes it good, fixes what it finds and pushes the fixes, and a fresh review round checks them. Failed CI goes back to the agent (up to three fix attempts). Anything that needs a person (a decision the reviewer left, no CI, branch protection, conflicts) shows **Needs a person** with the reason. Each merge shows its proof: the reviewed commit and the CI checks that passed on it. Committed and uncommitted changes stay visible against the session comparison commit.
 5. Checkpoint: you can explain what changed and point to a diff and test evidence. A completed agent run by itself does not show that the change is verified or deployed.
 
-Detailed Help topics: **Sessions** (`#/help/sessions`), **Delegated sessions and loop specs** (`#/help/delegation`), **Reviews** (`#/help/reviews`).
+Detailed Help topics: **Sessions** (`#/help/sessions`), **Delegated sessions and loop specs** (`#/help/delegation`), **Code reviews and branch scans** (`#/help/reviews`).
 
 ### 6. Review and verify a change
 
-1. Open **Reviews › Code reviews**, create a review for the repository and base/head branches or pull request, and use **Draft** mode if you want to approve findings before posting them.
+1. Open **Quality › Code reviews**, create a review for the repository and base/head branches or pull request, and use **Draft** mode if you want to approve findings before posting them.
 2. Read each finding, inspect the relevant code, accept or dismiss it, and ask for fixes where needed. Re-run the review after changes.
-3. Open **Tests** in Advanced mode. Choose a test project, set its application URL, create or generate scripts, then run a script or group. Inspect results, logs and screenshots, including failed cases.
-4. For delivery status, use the project settings **Pipelines** tab and the project view on **Dashboard**. Check that pipeline results refer to the reviewed commit. An absent result means the portal has no matching evidence.
+3. Open **Quality › Tests**. Choose a test project, set its application URL, create or generate scripts, then run a script or group. Inspect results, logs and screenshots, including failed cases.
+4. For delivery status, use **Quality › Pipelines** and the project view on **Dashboard**. Check that pipeline results refer to the reviewed commit. An absent result means the portal has no matching evidence.
 5. Checkpoint: the reviewed commit has the checks you require and you have examined the results before merging or deploying.
 
-Detailed Help topics: **Reviews** (`#/help/reviews`), **Tests** (`#/help/tests`), **API simulation** (`#/help/api-simulation`), **Pipelines and delivery** (`#/help/pipelines`), **Project journey** (`#/help/project-journey`).
+Detailed Help topics: **Code reviews and branch scans** (`#/help/reviews`), **Tests** (`#/help/tests`), **API simulation** (`#/help/api-simulation`), **Pipelines and delivery** (`#/help/pipelines`), **Project journey** (`#/help/project-journey`).
 
 On the main **Dashboard**, keep **All projects** selected to see **Recent pull requests**. Open a portal review, its GitHub PR or its recorded merge commit. Select a project for its pull requests and pipeline results.
 
 ### 7. Turn repeat work into a workflow
 
-1. Open **Workflows › New workflow**. Start from a template, or describe the process and generate a draft. Read the assumptions and requested confirmations.
+1. Open **Work › Workflows** and choose **New workflow**. Start from a template, or describe the process and generate a draft. Read the assumptions and requested confirmations.
 2. Name the workflow, inspect each agent task, condition and human approval, and set its engine, repositories, instructions and verification checks.
 3. Choose **Save draft**, then **Publish version**. Open **Runs**, supply a request such as a Jira key and choose **Run published workflow**.
 4. Follow the step timeline, answer human approval steps and use **Open session, logs & artifacts** for evidence. Cancel a run if its request or configuration is wrong.
@@ -118,28 +118,28 @@ Detailed Help topics: **Workflows** (`#/help/automations`), **Delegated sessions
 
 ### 8. Create explanations, documents and cost reviews
 
-1. Open **Create** and choose **Diagrams**, **Documents**, **Decks**, **Video**, **Blueprints** or **Cost review** for the output you need.
+1. Under **Library**, open **Diagrams**, **Documents**, **Decks and video**, **Blueprints** or **Cost review** for the output you need.
 2. Select the repositories and Knowledge documents to read, describe the audience and purpose, and choose a usable sign-in and model. Check the generated result before sharing it.
 3. For a **Blueprint**, choose whether to explain an existing system or design a change. Read its summary, component map, flows, decisions and tasks.
 4. For a **Cost review**, supply workload and region, examine the assumptions and recommendations, then correct and re-run when the inputs are wrong. Optional AWS inspection needs a supported cloud sign-in and the project account.
 5. For a screenshot user guide, choose **User guide**, enable the cloud browser and supply a reachable system URL. Configure test accounts or use live-browser sign-in when required.
 6. Checkpoint: download and open the result, check its sources and assumptions, and keep the useful output in the project knowledge or Vault.
 
-Detailed Help topics: **Create** (`#/help/create`), **Blueprints** (`#/help/blueprints`), **Cost and architecture reviews** (`#/help/cost-reviews`).
+Detailed Help topics: **Diagrams, documents and decks** (`#/help/create`), **Blueprints** (`#/help/blueprints`), **Cost and architecture reviews** (`#/help/cost-reviews`).
 
 ### 9. Use tickets, mail and external tools
 
-1. Connect the needed service under **Connections › Tools & services**. For Jira, check that the connection belongs to the intended project; then use **Tickets** to read a ticket and start a session from it.
-2. For Gmail, open **Mail**, read the messages and use **Summarise mail** to start a session. If drafting is enabled, refresh **Follow-up drafts**, review recipients and content, then explicitly send the draft.
-3. Configure additional MCP tools in **Agent setup**, complete their authentication and enable the integrations the task needs. Check which operations permit writes.
-4. For scripts or other clients, create an API token under **API access** with the required access. Store it as a secret in the client.
+1. Connect the needed service under **My sign-ins › Tools**. For Jira, check that the connection belongs to the intended project; then use **Work › Tickets** to read a ticket and start a session from it.
+2. For Gmail, open **Work › Mail**, read the messages and use **Summarise mail** to start a session. If drafting is enabled, refresh **Follow-up drafts**, review recipients and content, then explicitly send the draft.
+3. Add more MCP tools under **My sign-ins › Tools**, complete their authentication and enable the integrations the task needs. Check which operations permit writes.
+4. For scripts or other clients, create an API token under **Account › API access** with the required access. Store it as a secret in the client.
 5. Checkpoint: the agent can read the intended service and you understand which actions need an approval or explicit send.
 
-Detailed Help topics: **Tickets** (`#/help/tickets`), **Mail** (`#/help/mail`), **Connections** (`#/help/connections`), **Agent setup** (`#/help/agent-setup`), **API access and MCP** (`#/help/api-access`).
+Detailed Help topics: **Tickets** (`#/help/tickets`), **Mail** (`#/help/mail`), **My sign-ins** (`#/help/connections`), **AI engines and agent files** (`#/help/agent-setup`), **API access and MCP** (`#/help/api-access`).
 
 ### 10. Manage your team and keep the portal healthy
 
-1. Use **Project settings** from the picker to manage the team, permissions, pull request policy and deployment/security checklists. Portal admins manage users and portal-wide policy.
+1. Use **Project settings** to manage the team, permissions and pull request policy, and **Readiness** for the deployment and security checklists. Portal admins manage users and portal-wide policy.
 2. Check **Inbox** for approvals, questions and blocked sessions. Use **Usage** to review consumption in each engine's unit; do not add dollars, credits and tokens together.
 3. Ask the Kyu cat assistant how to find a feature or explain project status. It answers from the user guide and available project context; it does not carry out changes for you.
 4. If something fails, read the error and session logs, check the engine sign-in and repository connection, then use **Feedback** with the failed action and reproducible steps.
@@ -174,34 +174,39 @@ Enter your email and password on the sign-in screen. If you do not have an accou
 
 The portal has three main areas.
 
-**Rail (left side)**
-The rail is the navigation sidebar. Some sections are always open; the ones marked "collapsible" show only their heading until you click it (a section also opens by itself when you are on one of its pages, and stays open afterwards):
+**Menu (left side)**
+The menu lists places in two groups. Choosing a place opens its first page; the links above the page move between the pages of that place.
 
-| Section | Pages |
-|---------|-------|
-| *(top, no heading)* | Dashboard, Inbox (with unread count), Usage |
-| **Work** | Sessions, Workflows, Workspaces, Reviews |
-| **Project tools** (collapsible) | Tests, Tickets, Mail |
-| **Knowledge** | Knowledge, Create, Vault |
-| **Connect** (collapsible) | Connections |
-| **Agents** (collapsible) | Agent setup |
-| **Portal** (collapsible) | Settings, Users and AgentCore (admin only), API access, Feedback, Help |
+| Group | Place | Pages |
+|-------|-------|-------|
+| **Project** | Overview | Project status, setup steps and every repository |
+| | Work | Sessions, Workflows, Loop specs, Tickets, Mail |
+| | Quality | Code reviews, Branch scans, Tests, API simulation, Pipelines, Auto-fix |
+| | Readiness | The deployment and security checklist |
+| | Library | Knowledge, Learn, Vault, Documents, Diagrams, Decks and video, Blueprints, Cost review, Code map |
+| | Project settings | Repositories, Team and permissions, AWS, Alerts, Pull requests |
+| **Portal** | Dashboard | Portal-wide overview |
+| | All projects | Every project you can open, and New project |
+| | Inbox (with unread count) | What is waiting for you |
+| | My sign-ins | Git, AI engines, Tools, Telegram, Agent files |
+| | Account | Profile, Usage, API access, Help, Onboarding, Architecture, Feedback |
+| | Admin | Settings; Users and AgentCore (admins only) |
 
-Work, Project tools and Knowledge items need a project to be selected. Inbox is also available as the bell icon in the top bar.
+The **Project** places need a project to be selected. Inbox is also available as the bell icon in the top bar.
 
 **Project picker**
-Below the brand mark is a compact card showing the current project name (or "Choose a project"). Clicking it opens a **Switch project** dialog with a search field, your project list, an **All projects** link, a **New project** link, and — when a project is selected — a **Project settings** link. Project settings opens the project overview, repositories, team, and permissions pages. Use **↑ / ↓** to navigate, **Enter** to select, **Esc** to close. The rail remembers the last chosen project so project items stay linked even when you browse global pages (Credentials, Settings…).
+Below the brand mark is a compact card showing the current project name (or "Choose a project"). Clicking it opens a **Switch project** dialog with a search field, your project list, an **All projects** link, a **New project** link, and, when a project is selected, a **Project settings** link, which opens Project settings at Repositories. Use **↑ / ↓** to navigate, **Enter** to select, **Esc** to close. The menu remembers the last chosen project so project places stay linked even when you browse portal pages.
 
 **Collapse and resize**
-Click **Collapse** at the bottom of the rail to switch to icon-only mode (56 px). Drag the resize handle on the rail's right edge to set the expanded width (200–320 px); double-click it to toggle collapse. Both settings persist across sessions. Keyboard on the focused resize handle: **← →** resize by 8 px, **Home / End** jump to minimum or maximum.
+Click **Collapse** at the bottom of the menu to switch to icon-only mode (56 px). Drag the resize handle on the menu's right edge to set the expanded width (200–320 px); double-click it to toggle collapse. Both settings persist across sessions. Keyboard on the focused resize handle: **← →** resize by 8 px, **Home / End** jump to minimum or maximum.
 
-When the rail is **collapsed** to icon-only mode:
+When the menu is **collapsed** to icon-only mode:
 - Every icon has a tooltip that appears on hover or keyboard focus.
-- Section headings become thin dividers and every page is shown (nothing is collapsed).
+- Group headings become thin dividers.
 - The project picker becomes an avatar button showing the project's initials.
 
 **Mobile**
-On screens narrower than 768 px the rail becomes an off-canvas drawer, opened with the **☰ Menu** button in the top bar. Press **Esc**, click the backdrop, or navigate to a page to close the drawer.
+On screens narrower than 768 px the menu becomes an off-canvas drawer, opened with the **☰ Menu** button in the top bar. Press **Esc**, click the backdrop, or navigate to a page to close the drawer.
 
 **Header (top)**
 The header shows a breadcrumb for the current page. On the right:
@@ -219,7 +224,7 @@ Kyu answers through your own Claude Code subscription using Haiku, or a lightwei
 - **Roaming.** On screens wider than 600 px the cat sits for a few seconds, walks a short way along the bottom, and repeats. It stops where it is while you type in a field or while a dialog is open, and it does not move at all if your system asks for reduced motion. On phones it stays in the corner.
 - **Hover and click.** Pointing at the cat makes it wave and shows a "Chat with Kyu" label. Clicking the cat opens a small shortcut panel (see below). A tip bubble pops up by itself shortly after the page loads on wide screens; **×** closes it, and **Esc** closes any bubble, menu or the panel. To see another tip, right-click (or press and hold) the cat and choose **Show a tip**.
 - **Shortcut panel.** The cat greets you and offers buttons for what exists on the current page: **Start a session**, **What needs me?** (the Inbox), **Auto-fix**, **Pipelines** and **Search knowledge** inside a project, and the Inbox and your projects elsewhere. You can also type a page or action, such as "inbox", "settings" or "auto-fix", and press Enter to go there. Anything else you type, three characters or more, is a question for the assistant (see below). The panel does not block the page behind it: **Esc** or **×** closes it and puts the keyboard focus back on the cat. On a phone it is a sheet across the bottom of the screen. The **Allow cat to roam** box switches between Roam and Sit.
-- **Asking the cat.** Ask a question such as "why did my last session fail" or "how do I connect GitHub" and the cat answers in the panel, with link buttons to the right pages (for example **Inbox** or **Pipelines**). It answers from this guide, what the portal knows about the open project (its knowledge and the project notes its owners approved in project memory), and a live summary of that project (sessions, pipelines, items that need you). It uses your own Agent sign-in, so connect one under Agent sign-ins first; without one the cat tells you so and shows an **Agent sign-ins** button. It is read-only: it can explain and point, never start, change or delete anything. Replies are plain text. You can send up to 8 questions a minute and 100 a day; past that the cat asks you to wait. Nothing is stored on the server: the conversation is kept in this browser, one per project (and one for pages outside a project), so it is still there after you close the panel or reload; a conversation you have not opened for 14 days is dropped. The bin button at the top of the panel (**Clear chat**) empties the current project's conversation. Another browser or device starts with an empty one. Short page or action names (up to three words, such as "inbox" or "new session") still just take you there, without asking the assistant. Longer or question-like text, such as "why did my last session fail", goes to the assistant.
+- **Asking the cat.** Ask a question such as "why did my last session fail" or "how do I connect GitHub" and the cat answers in the panel, with link buttons to the right pages (for example **Inbox** or **Pipelines**). It answers from this guide, what the portal knows about the open project (its knowledge and the project notes its owners approved in project memory), and a live summary of that project (sessions, pipelines, items that need you). It uses your own Agent sign-in, so connect one under My sign-ins › AI engines first; without one the cat tells you so and shows an **AI engines** button. It is read-only: it can explain and point, never start, change or delete anything. Replies are plain text. You can send up to 8 questions a minute and 100 a day; past that the cat asks you to wait. Nothing is stored on the server: the conversation is kept in this browser, one per project (and one for pages outside a project), so it is still there after you close the panel or reload; a conversation you have not opened for 14 days is dropped. The bin button at the top of the panel (**Clear chat**) empties the current project's conversation. Another browser or device starts with an empty one. Short page or action names (up to three words, such as "inbox" or "new session") still just take you there, without asking the assistant. Longer or question-like text, such as "why did my last session fail", goes to the assistant.
 - **Working.** While a session in the open project is running, the cat sits at a tiny laptop and types, and it stays where it is. It follows the live updates the page receives, so a session that was already running before you opened the page shows up once it next changes.
 - **Drag.** Drag the cat anywhere on the screen. It remembers the spot in this browser and stays inside the window when you resize it.
 - **Reactions.** For the project you have open, the cat reacts when a session finishes (it hops), fails (it looks worried) or is blocked, and when something new needs you in the Inbox (it looks alert). The bubble has an **Open** link to the session or the Inbox and closes by itself after 8 seconds. It reacts at most once every 20 seconds and not while the browser tab is in the background.
@@ -227,7 +232,7 @@ Kyu answers through your own Claude Code subscription using Haiku, or a lightwei
 
 ### Projects and switching projects
 
-The **Projects** page lists all projects you have access to. Switch projects at any time using the project picker in the rail, or press **g p** to go to the Projects page.
+The **All projects** page lists all projects you have access to. Switch projects at any time using the project picker at the top of the menu, or press **g p** to go to All projects.
 
 ---
 
@@ -241,7 +246,7 @@ Click **New session** in the sessions list header or press **Alt+N** to open the
 |-------|-------------|
 | **Goal** | Describe the outcome you want. Required. Maximum 8000 characters. |
 | **Engine** | **Demo** (no cost, simulated), **Claude Code** (Anthropic Claude via Claude Code SDK), or **Kiro** (Kiro CLI). An engine is greyed out with a "Not set up yet" link if you have no credential for it and the portal provider does not cover it. |
-| **Workspace** | Select a named workspace or **Playground (no workspace)**. Playground sessions run without a git checkout. Appears when at least one workspace or ready repository exists for the project. |
+| **Group** | Select a named group of repositories or **Playground (no group)**. Playground sessions run without a git checkout. Appears when at least one group or ready repository exists for the project. |
 | **Lead agent** | Choose a named agent from your configuration, or leave as **Engine default**. Not shown for Demo. |
 | **Model** | Choose a model returned by the portal for the selected engine and credential, or leave as **Engine default**. Shown for both Kiro and Claude Code. The model list comes from your credential (sign-in); for subscription tokens, the list is fixed. While models are loading, a spinner appears. If the engine returns an error, the error is shown as a hint with a **Refresh** button; **Engine default** remains selectable. A **Runs as: {label}** line below the dropdown shows which sign-in the session will use (your credential, or the portal AI provider). |
 | **Credential** | Shown only when you have more than one credential for the selected engine. |
@@ -307,9 +312,9 @@ Three tabs: **Activity** (timeline of session events), **Context** (attached con
 
 **Autonomous delivery**
 
-To preselect autonomous delivery, edit a workspace in **Workspaces** and save **AI review and merge by default**. Selecting that workspace in **New session** also selects **Trust all tools**. Clear AI review and merge to keep tool access with manual merging, or clear tool trust to turn both off. Existing sessions keep their settings.
+To preselect autonomous delivery, edit a group under **Project settings › Repositories › Named groups** and save **AI review and merge by default**. Selecting that group in **New session** also selects **Trust all tools**. Clear AI review and merge to keep tool access with manual merging, or clear tool trust to turn both off. Existing sessions keep their settings.
 
-**Repositories without CI.** The portal merges only after passing CI on the reviewed commit. For a GitHub repository with no CI, open **Project › Pull requests › Repositories without CI**: **Add a CI workflow** opens a pull request that adds a GitHub Actions workflow (install, test, build) to a Node project that has none; you review and merge it. Or tick **Merge on a clean review when the repository has no CI** (off by default): autonomous delivery then merges after a clean review in which the reviewer ran the repository’s tests and they passed, and the merge record says that no CI ran.
+**Repositories without CI.** The portal merges only after passing CI on the reviewed commit. For a GitHub repository with no CI, open **Project settings › Pull requests › Repositories without CI**: **Add a CI workflow** opens a pull request that adds a GitHub Actions workflow (install, test, build) to a Node project that has none; you review and merge it. Or tick **Merge on a clean review when the repository has no CI** (off by default): autonomous delivery then merges after a clean review in which the reviewer ran the repository’s tests and they passed, and the merge record says that no CI ran.
 
 Enable **AI may review, fix, verify and merge this session’s PR** when creating the session, in its settings, or under **PR delivery → Deliver the result**. The session creator controls this checkbox; it starts ticked. Enabling it allows tool calls without routine approval. The portal publishes a PR or finds one the agent opened, creates a separate code review in **Reviews**, and merges only the reviewed commit after passing GitHub checks and host branch requirements. Implementation makes the change work; the review makes it good. The reviewer starts with a fresh context, checks the repository's `code_standard.md` (Standards) and the session's task (Spec), keeps only tests that target a module's interface, fixes what it finds, commits only verified fixes, and the portal pushes them to the PR branch. A fresh review round then checks the reviewer's commit (at most four rounds per PR). The reviewer reports only what needs a human decision, so you get a finished PR instead of a list of comments. Failed CI goes back to the implementing agent (up to three fix attempts).
 
@@ -353,7 +358,7 @@ When a session changes code in a project repository, the portal can push the wor
 - Supported: **GitHub** and **AWS CodeCommit**. On other hosts the branch is pushed and the card says no pull request was opened.
 - The token or AWS account behind the repository needs write access: a GitHub token with repository write access, or CodeCommit `GitPush` and `CreatePullRequest`. Without it the card says "No permission to push to <repo>".
 
-**Settings** (project **Setup › Pull requests**, editors only): the switch *Open a pull request when a session fixes code* (on by default), and the list *Branches that are never pushed to* (default `main`, `master`, `develop`, `release/*`; the repository's default branch is always protected too). The portal never pushes to a listed branch and never force-pushes.
+**Settings** (**Project settings › Pull requests**, editors only): the switch *Open a pull request when a session fixes code* (on by default), and the list *Branches that are never pushed to* (default `main`, `master`, `develop`, `release/*`; the repository's default branch is always protected too). The portal never pushes to a listed branch and never force-pushes.
 
 **New code review** lists the repository's branches in the Base and Head fields (from the host, refreshed on request). You can still type a branch or ref that is not listed.
 
@@ -385,15 +390,15 @@ A parent session that has used all of its allowed iterations is not resumed by c
 
 ---
 
-## 4. Workspaces, Connections, Integrations, Vault
+## 4. Project settings, sign-ins, tools, Vault
 
-### Project setup (Repositories, Team, Permissions)
+### Project settings
 
-Open **Project settings** from the project picker or navigate to `#/p/:id/setup`. The setup page has four tabs: **Overview**, **Repositories**, **Team & members**, and **Permissions**.
+**Project settings** (under a project) has five pages: **Repositories**, **Team and permissions**, **AWS**, **Alerts** and **Pull requests**. Open it from the menu or from the project picker.
 
-#### Repositories tab
+#### Repositories page
 
-The Repositories tab lists every git repository attached to the project and lets you add more.
+The Repositories page lists every git repository attached to the project and lets you add more.
 
 **Adding repositories — Browse connection**
 
@@ -405,7 +410,7 @@ Both actions require a signed-in project owner or editor using their own connect
 
 The **Browse connection** tab lets you select repos from an existing Git connection:
 
-1. **Choose a connection** from the dropdown. If no connections are configured, follow the link to **Connections → Git**.
+1. **Choose a connection** from the dropdown. If no connections are configured, follow the link to **My sign-ins › Git**.
 2. **Search** the repo list with the search box (debounced — waits 350 ms after you stop typing).
 3. For **Bitbucket** connections a **workspace filter** dropdown appears when multiple workspaces are available.
 4. **Select repositories** using the checkboxes. Repos already in the project show an **Added** badge and cannot be selected again. Use **Select all** to check every available repo on the current page.
@@ -430,29 +435,24 @@ Click **Sync** on any repo to trigger a fresh clone/pull. Click **Branches** to 
 
 ### Repositories
 
-**Repositories** (rail › Work › Workspaces › **Repositories** tab, project-scoped; `#/p/:id/workspaces/repositories`) is where you add, sync, or remove git repositories for the current project. The old address `#/p/:id/setup/repositories` still opens it.
+**Repositories** (**Project settings › Repositories**, `#/p/:id/settings/repositories`) is where you add, sync, or remove git repositories for the current project.
 
 When a project has no repositories:
-- The **Workspaces** page shows a note with a direct link to add repositories.
+- The **Repositories** page shows a note with a direct link to add repositories.
 - The **New session** dialog shows a note with a direct link to add repositories.
-- Workspace creation still works (you can create workspaces before adding repos) but the repo picker in the workspace modal shows a hint until repos are available.
+- You can still create a named group, but its repository picker shows a hint until repositories are available.
 
-You can also reach the Repositories tab by clicking **Project settings** in the project picker and choosing the **Repositories** tab.
+### Named groups
 
-### Workspaces
+**Named groups**, below the repositories on the same page, are sets of repositories a session can open together. When you start a session, pick a group to give the agent access to its repositories. Create a group with **New group**, and edit or delete it from the table, which lists how many repositories each includes and when it was created.
 
-**Workspaces** (under a project) are named groups of repositories. When you start a session, you can pick a workspace to give the agent access to one or more repos. Create, edit, and delete workspaces from the **Workspaces** page. Each workspace lists how many repos it includes and when it was created.
+### Project AWS accounts
 
-### Connections
+**Project settings › AWS** (`#/p/:id/settings/aws`) lists the AWS accounts of the project.
 
-**Connections** (`#/connections`) is a portal-scoped page with two tabs.
+### Git sign-ins
 
-| Tab | URL | Description |
-|-----|-----|-------------|
-| **Git** | `#/connections/git` | Saved Git credentials for GitHub, AWS CodeCommit, Bitbucket Cloud, and generic Git hosts. Available to all projects. |
-| **AWS accounts** | `#/connections/aws` | Manage the AWS accounts of the currently selected project. The page shows which project is selected and lists its accounts. If no project is selected, use the project picker in the rail to choose one first. |
-
-Old URLs redirect automatically: `#/aws` → `#/connections/aws`; `#/connections` (bare) → `#/connections/git`.
+**My sign-ins › Git** (`#/connect/git`) holds saved Git credentials for GitHub, AWS CodeCommit, Bitbucket Cloud, and generic Git hosts. They are available to all projects. AWS accounts belong to a project: see **Project settings › AWS** above.
 
 #### Git connections
 
@@ -465,7 +465,7 @@ Click **New connection** to open the two-step dialog.
 | Provider | Authentication options |
 |----------|----------------------|
 | **GitHub** | **Sign in with GitHub** (OAuth device flow — requires a GitHub OAuth App configured in Settings → GitHub) or **Personal access token** (classic token with `repo` and `read:user` scopes). |
-| **AWS CodeCommit** | Region + credential source: **Portal AWS account** (references an account from the AWS accounts tab), **Access key ID + secret**, or **Portal AWS SSO identity** (uses the portal's Bedrock SSO session). |
+| **AWS CodeCommit** | Region + credential source: **Portal AWS account** (references a project AWS account), **Access key ID + secret**, or **Portal AWS SSO identity** (uses the portal's Bedrock SSO session). |
 | **Bitbucket Cloud** | Atlassian email + API token (create at `id.atlassian.com → Security → API tokens`). App passwords are not supported. Optional workspace filter. |
 | **Other Git** | Token (preferred) or username + password for any HTTPS git host. |
 
@@ -487,14 +487,14 @@ To enable the GitHub device-code flow, an admin must configure a GitHub OAuth Ap
 
 Once configured, the **Sign in with GitHub** option becomes available in the New Connection dialog. A device-code box appears with a URL and a one-time code — open the link, enter the code, and the portal creates the connection automatically.
 
-### Integrations
+### Tools
 
-**Integrations** (rail › Connect › Connections › **Tools & services** tab, `#/connect/tools`) shows the current project's integrations, or the portal-wide list when no project is selected. The old `#/integrations` address still opens it.
+**My sign-ins › Tools** (`#/connect/tools`) shows the current project's integrations, or the portal-wide list when no project is selected.
 
 - **HTTP integrations**: an MCP server reachable at a URL (`https://...`).
 - **Stdio integrations**: an MCP server launched by command (e.g. `npx my-mcp-server`).
 
-Notes for specific integration types: AWS integration is configured via **Connections › AWS accounts**. Browser integration requires the Browser MCP tool pack. draw.io integration requires the Icon diagrams tool pack installed under **Settings › Tools**. The Integrations page mentions `/aws on` and `/browser on`; the portal does not act on these commands, so a session receives them as ordinary text.
+Notes for specific integration types: AWS integration is configured under **Project settings › AWS**. Browser integration requires the Browser MCP tool pack. draw.io integration requires the Icon diagrams tool pack installed under **Settings › Tools**. The Tools page mentions `/aws on` and `/browser on`; the portal does not act on these commands, so a session receives them as ordinary text.
 
 ### Vault
 
@@ -510,9 +510,9 @@ Upload files from the **Upload file** button. Download individual files or all f
 
 ---
 
-## 5. Credentials
+## 5. AI engine sign-ins
 
-**Agent sign-ins** (rail › Agents › Agent setup, `#/config/sign-ins`; formerly Credentials, and the old `#/credentials` address still opens it) stores your own sign-ins for Kiro and Claude Code. Your sessions use these first; without one they fall back to the portal AI provider (configured in **Settings › Portal AI provider**). Secrets are write-only: after saving, only the last four characters are shown.
+**My sign-ins › AI engines** (`#/config/sign-ins`) stores your own sign-ins for Kiro and Claude Code. Your sessions use these first; without one they fall back to the portal AI provider (configured in **Settings › Portal AI provider**). Secrets are write-only: after saving, only the last four characters are shown.
 
 ### Kiro credentials
 
@@ -564,9 +564,9 @@ If you start a session with an engine but have no matching credential, the porta
 
 ---
 
-## 6. Configuration
+## 6. Agent files
 
-**Configuration** (rail › Agents › Agent setup) lets you manage your personal `~/.kiro`, `~/.claude`, and `~/.aws` folders — exactly as the engines and their tools see them in every session you start. Changes apply to sessions started or resumed afterwards. Sign-ins belong in **Agent sign-ins**, not here.
+**My sign-ins › Agent files** (`#/config/agents`) lets you manage your personal `~/.kiro`, `~/.claude`, and `~/.aws` folders — exactly as the engines and their tools see them in every session you start. Changes apply to sessions started or resumed afterwards. Sign-ins belong under **AI engines**, not here.
 
 The page header shows **Import Zip** and **Export Zip** buttons on the right for the currently active folder.
 
@@ -580,7 +580,7 @@ The page header shows **Import Zip** and **Export Zip** buttons on the right for
 
 A one-line description of the selected tab appears next to the tabs.
 
-The `~/.aws` tab carries a warning: keys stored here are plaintext in zip exports — handle with care. For engine sign-ins, **Agent sign-ins** or the project's **Workspaces › AWS** tab is the safer place.
+The `~/.aws` tab carries a warning: keys stored here are plaintext in zip exports — handle with care. For engine sign-ins, **My sign-ins › AI engines** or **Project settings › AWS** is the safer place.
 
 ### Files panel and editor
 
@@ -657,7 +657,7 @@ Admins see a **Publish as team default** button in the Team default card. Clicki
 
 ## 7. Reviews
 
-**Reviews** (under a project, at `/p/:pid/reviews`) has three tabs: **Code reviews**, **Branch scans**, and **Dashboard**. Old URLs redirect automatically: `/p/:pid/review` → `/p/:pid/reviews/code`; `/p/:pid/branchscans` → `/p/:pid/reviews/branch-scans`; `/reviews` (old portal-level route) → the last-used project's dashboard, or to the Projects page if no project was previously selected.
+**Code reviews** and **Branch scans** are two pages under **Quality** (`/p/:pid/reviews/code` and `/p/:pid/reviews/branch-scans`); Code reviews also has a **Dashboard** tab. Old URLs redirect automatically: `/p/:pid/review` → `/p/:pid/reviews/code`; `/p/:pid/branchscans` → `/p/:pid/reviews/branch-scans`; `/reviews` (old portal-level route) → the last-used project's dashboard, or to the Projects page if no project was previously selected.
 
 ### Code reviews
 
@@ -708,7 +708,7 @@ Download a report directly from the review detail page using the **Excel** and *
 
 ### Dashboard
 
-The **Dashboard** tab opens within the project's Reviews page. By default it shows recent reviews for the current project only. Toggle **Show all projects** to see reviews from every project in the portal. The four summary tiles (estimated spend, total reviews, pull requests, tokens) always reflect portal-wide totals, regardless of the toggle. A period selector at the top right lets you choose Today, 7 days, 30 days, or 90 days.
+The **Dashboard** tab opens within the Code reviews page. By default it shows recent reviews for the current project only. Toggle **Show all projects** to see reviews from every project in the portal. The four summary tiles (estimated spend, total reviews, pull requests, tokens) always reflect portal-wide totals, regardless of the toggle. A period selector at the top right lets you choose Today, 7 days, 30 days, or 90 days.
 
 ### Filters
 
@@ -716,7 +716,7 @@ Both the project reviews list and the dashboard support filters: search by branc
 
 ### Branch scans
 
-**Branch scans** is the Branch scans tab on the Reviews page. It runs a full-branch code review that inspects every file on a branch, not just a diff.
+**Branch scans** is a page under **Quality**. It runs a full-branch code review that inspects every file on a branch, not just a diff.
 
 #### Who can run branch scans
 
@@ -857,7 +857,7 @@ Requests to cloud-metadata endpoints (e.g. `169.254.169.254`) and all link-local
 
 ## 9. API access and MCP
 
-**API access** (rail › Portal) manages personal access tokens and shows the MCP connection details.
+**API access** (**Account › API access**) manages personal access tokens and shows the MCP connection details.
 
 ### Creating tokens
 
@@ -910,7 +910,7 @@ The page lists all available MCP tools grouped by the scope required to call the
 
 ---
 
-## 10. Knowledge, Create, Insights, Inbox, Learn
+## 10. Knowledge, Library, Insights, Inbox, Learn
 
 ### Knowledge
 
@@ -924,11 +924,11 @@ The page lists all available MCP tools grouped by the scope required to call the
 | **Decisions** | Lists answered team questions: question + answer pairs. |
 | **Learn** | See the **Learn** section below. |
 
-### Create
+### Generating with the Library
 
-**Create** (under a project) generates diagrams, documents, slide decks, videos and blueprints.
+Under **Library** (in a project) you can generate diagrams, documents, slide decks, videos and blueprints.
 
-| Tab | Description |
+| Page | Description |
 |-----|-------------|
 | **Diagrams** | Generate and edit Mermaid and other diagrams. |
 | **Documents** | Generate written documents using AI. |
@@ -953,15 +953,14 @@ In a local session, ask for a short motion graphic. The agent can write `video.s
 A blueprint explains a system to people in one place: a plain-language summary, a block diagram of its parts, the main request
 flows step by step, before/after comparisons, a task breakdown, decisions and open questions.
 
-1. In **Create** › **Blueprints** press **New blueprint** and choose what the agent should do:
+1. In **Library** › **Blueprints** press **New blueprint** and choose what the agent should do:
    - **Explain an existing system**: tick the repositories (and optionally say what to focus on). Good for coming back to a system
      after months, or onboarding someone.
    - **Design a new system or change**: describe what to design (repositories are optional). The agent writes the target design, its
      flows, before/after and a buildable task breakdown, and lists what you still have to decide.
 2. Choose the sign-in and model and press **Create blueprint**. The agent writes a `blueprint.json`; the portal checks it and shows it
    when it is ready (**View**).
-3. The viewer has a tab for each part. In **Simple** mode it shows the summary and the pictures; in **Advanced** mode it also shows the
-   engineers' detail and the files each part comes from.
+3. The viewer has a tab for each part. The summary has the plain explanation and, under **For engineers**, the engineering detail; each part names the files it comes from.
 4. **↻** writes a new version from the same repositories and brief; every version is kept, and the download button saves it as
    `blueprint.json`. **Import** adds a `blueprint.json` an agent wrote in any session.
 
@@ -970,7 +969,7 @@ flows step by step, before/after comparisons, a task breakdown, decisions and op
 A cost review lists a solution's AWS components with an estimated monthly cost range each, the assumptions behind the numbers, and
 findings that cut cost or improve reliability, security, performance and operations. The numbers are estimates, not a quote.
 
-1. In **Create** › **Cost review** press **New cost review**. Tick the repositories and Knowledge documents to read, attach files if
+1. In **Library** › **Cost review** press **New cost review**. Tick the repositories and Knowledge documents to read, attach files if
    you like, and describe the expected workload (free text and optional numbers such as users and requests per day). At least one
    source is needed; workload text counts as one. Numbers you leave blank are assumed by the agent and marked as assumed.
 2. Choose the AWS region. **Use the project's AWS account (read-only)** lets the agent list what is deployed; it needs a default AWS
@@ -1016,7 +1015,7 @@ When a project has few documents to upload, the portal can write its knowledge f
 
 **Build knowledge from repositories (one step).** Open the project's **Knowledge** › **Documents** and press **Build from repositories**:
 
-1. Tick the repositories to read (they must be added under Work › Workspaces › **Repositories** first).
+1. Tick the repositories to read (they must be added under **Project settings** › **Repositories** first).
 2. Tick the documents to write: **System overview**, **Architecture**, **API reference** and **Runbook** (all four by default), and any
    of the project's own document types (see below).
 3. Choose the sign-in and model that write them (your default is selected; each document is one agent run on it).
@@ -1027,7 +1026,7 @@ When a project has few documents to upload, the portal can write its knowledge f
 
 Deleting a **From code** document from Knowledge stops it being written there again (the document stays in Create).
 
-**One document at a time.** In **Create** › **Documents**, **New document** writes a single document from the repositories you tick
+**One document at a time.** In **Library** › **Documents**, **New document** writes a single document from the repositories you tick
 under **What the agent reads** (types: System overview, Architecture, API reference, Runbook, User guide, and the project's own types).
 
 **Your own document types.** In **New document**, choose **+ New type…** in the type list, give it a name (for example "Data dictionary")
@@ -1047,7 +1046,7 @@ out again. **Diagrams** (architecture diagrams from the selected repositories) a
 
 For a one-off write-up instead, start a session and ask for it (for example "Write a runbook for this repository").
 
-#### Attaching files to Create actions
+#### Attaching files when generating
 
 When creating or refreshing a diagram, document, or presentation, you can attach up to 5 files (10 MB each) to provide the AI with additional context — for example architecture diagrams, requirement documents, existing content, or reference images.
 
@@ -1059,7 +1058,7 @@ Attach files by dragging and dropping onto the drop zone in the creation form, c
 
 ### Insights
 
-**Insights** is now part of the **Dashboard** (rail, top group); the old `#/insights` and `#/p/:id/insights` addresses open the Dashboard, with that project selected. It shows usage metrics with a period selector: **Today**, **7 days**, or **30 days**.
+**Insights** is now part of the **Dashboard** (in the menu, under **Portal**); the old `#/insights` and `#/p/:id/insights` addresses open the Dashboard, with that project selected. It shows usage metrics with a period selector: **Today**, **7 days**, or **30 days**.
 
 Metrics shown: total cost, total runs, failure rate, average run duration. Charts: daily cost line chart, runs by status pie chart, cost by project bar chart (portal-wide only). Admins also see a cost-by-user table.
 
@@ -1102,7 +1101,7 @@ for versioned feature guidance.
 
 ### Project memory
 
-**Project memory** (rail › Portal › AgentCore, the **Project memory** panel; portal admins) keeps what the agents learn about a project (how its tests run, its conventions) so later sessions and the cat can use it. It needs the cloud portal and is off by default for each project.
+**Project memory** (**Admin › AgentCore**, the **Project memory** panel; portal admins) keeps what the agents learn about a project (how its tests run, its conventions) so later sessions and the cat can use it. It needs the cloud portal and is off by default for each project.
 
 - **Turn it on** for a project by ticking **Use project memory (learn from this project's sessions)** next to the project picker. A few minutes after a session finishes, AgentCore pulls notes out of it. They arrive as **pending**.
 - **Review**: **Approve** a note to use it, **Reject** it to keep it out, or **Delete** it. Only approved notes reach an agent (at the start of a session) or the cat (when it answers about the project).
@@ -1112,7 +1111,7 @@ for versioned feature guidance.
 
 ### Inbox
 
-**Inbox** (rail, top group, and the top bar icon) shows all items that require a person to act on, across all projects. A numeric badge on the Inbox icon in the top bar updates every 30 seconds. Navigate to Inbox by clicking the icon or pressing **g b**.
+**Inbox** (in the menu under **Portal**, and the top bar icon) shows all items that require a person to act on, across all projects. A numeric badge on the Inbox icon in the top bar updates every 30 seconds. Navigate to Inbox by clicking the icon or pressing **g b**.
 
 | Group | Description | Action |
 |-------|-------------|--------|
@@ -1168,7 +1167,7 @@ Three metrics at the top: running sessions, queued sessions, and sessions awaiti
 
 #### Portal AI provider tab
 
-This is the portal's own AI account, used by code reviews, branch scans, Knowledge Ask and test generation. It is also the fallback for sessions when a user has no sign-in under Credentials.
+This is the portal's own AI account, used by code reviews, branch scans, Knowledge Ask and test generation. It is also the fallback for sessions when a user has no sign-in under My sign-ins › AI engines.
 
 Choose the portal's default AI engine and configure its credentials. Providers: Demo, Anthropic API, Amazon Bedrock, Kiro CLI. A **Test connection** button verifies the configuration before saving.
 
@@ -1182,7 +1181,7 @@ For the **Named AWS profile** option, SSO-backed profiles also work — run `aws
 
 **Kiro CLI panel**
 
-The Kiro CLI panel shows whether the CLI is installed on the server and the current sign-in status (not installed, not signed in, or signed in with AWS Builder ID / IAM Identity Center including the email address). Click **Sign in** to start a device-code flow; choose **AWS Builder ID** (free personal account) or **IAM Identity Center** (organization SSO — provide start URL and select the region from the dropdown). The CLI session is portal-wide: all Kiro runs on this server share the same identity. Individual users can still use their own Kiro credential from **Agent sign-ins** to override it. An optional **Kiro API key** field is available as an alternative to the CLI sign-in.
+The Kiro CLI panel shows whether the CLI is installed on the server and the current sign-in status (not installed, not signed in, or signed in with AWS Builder ID / IAM Identity Center including the email address). Click **Sign in** to start a device-code flow; choose **AWS Builder ID** (free personal account) or **IAM Identity Center** (organization SSO — provide start URL and select the region from the dropdown). The CLI session is portal-wide: all Kiro runs on this server share the same identity. Individual users can still use their own Kiro credential from **My sign-ins › AI engines** to override it. An optional **Kiro API key** field is available as an alternative to the CLI sign-in.
 
 #### Tools tab
 
@@ -1260,7 +1259,7 @@ Click **Edit** on any custom template (or **Duplicate** on a built-in template t
 
 | Section | Fields |
 |---------|--------|
-| **Brand** | Product name (shown in rail and login), tagline, and SVG logo (≤ 20 KB — upload and preview before saving; the server sanitises the SVG before storing it). |
+| **Brand** | Product name (shown in the menu and at login), tagline, and SVG logo (≤ 20 KB — upload and preview before saving; the server sanitises the SVG before storing it). |
 | **Fonts** | Display font (headings), body font, and monospace font. Select from the dropdown which shows bundled fonts (loaded immediately) vs. system-fallback fonts. |
 | **Radius** | Three sliders — Small, Medium, Large — controlling border-radius from 0 to 24 px. |
 | **Effects** | Checkboxes for Glow, Dot grid background, and Gradient accent buttons. A Motion dropdown (Full / Reduced / None). |
@@ -1326,28 +1325,28 @@ Press **?** anywhere (outside a text field) to open the shortcuts sheet. All sho
 | Keys | Destination |
 |------|-------------|
 | g s | Sessions |
-| g w | Workspaces |
-| g r | Reviews |
+| g w | Repositories |
+| g r | Code reviews |
 | g k | Knowledge |
 | g v | Vault |
 | g l | Insights |
-| g c | Create |
-| g i | Integrations |
+| g c | Documents, diagrams or decks |
+| g i | Tools |
 | g h | Tests |
 
 ### Navigation — portal (always available)
 
 | Keys | Destination |
 |------|-------------|
-| g p | Projects |
+| g p | All projects |
 | g b | Inbox |
-| g n | Connections |
-| g j | Integrations (portal) |
+| g n | Git sign-ins |
+| g j | Tools (portal) |
 | g e | API access |
 | g m | Users (admin only) |
 | g t | Settings |
-| g y | Credentials |
-| g x | Configuration |
+| g y | AI engines |
+| g x | Agent files |
 
 **Two-key navigation**: press **g**, then the second key within 1.5 seconds.
 
@@ -1361,7 +1360,7 @@ Press **?** anywhere (outside a text field) to open the shortcuts sheet. All sho
 
 **Cause**: You have no credential for that engine and the portal's server-wide provider does not cover it.
 
-**Fix**: Click the "Set up a credential" link to go to **Agent sign-ins** and add one, or ask your admin to configure the portal provider in **Settings › Portal AI provider**.
+**Fix**: Click the "Set up a credential" link to go to **My sign-ins › AI engines** and add one, or ask your admin to configure the portal provider in **Settings › Portal AI provider**.
 
 ---
 
@@ -1445,7 +1444,7 @@ Safety model: Auto-fix is off until a project admin turns it on; checks, protect
 
 ### Turn it on
 
-1. Open the project, **Setup > Auto-fix**. Only a project owner or admin can change the policy.
+1. Open the project, **Quality > Auto-fix**. Only a project owner or admin can change the policy.
 2. Set the **verify command** (for example `npm test`). Auto-fix refuses to leave `off` without one. The fix session must make it pass, and the portal runs it as the check after each iteration.
 3. Choose the **classes** (kinds of finding to fix): `lint`, `tests`, `types`, `build` are on by default. The kind of a CI finding comes from the failed **workflow's name** (words such as lint, type, build or test), so a workflow named just "CI" has kind `other`, which is suppressed until you add `other` to the classes (or name the workflows after what they check). `review` (review findings) and `session` (failed sessions) are optional and off by default. Anything not listed is suppressed and not fixed.
 4. Choose the **mode**: `propose` (the diff waits for your approval in the Inbox, nothing is pushed until you approve) or `draft_pr` (opens a draft PR when the checks pass; see below for what "unattended" means here).
@@ -1461,7 +1460,7 @@ In the GitHub repository: **Settings > Webhooks > Add webhook**.
 
 - **Payload URL**: `<portal>/api/hooks/autofix/<projectId>`
 - **Content type**: `application/json`
-- **Secret**: on the Auto-fix tab press **Rotate secret**. The secret is shown once; copy it into GitHub. Rotating again invalidates the old one.
+- **Secret**: on the Auto-fix page press **Rotate secret**. The secret is shown once; copy it into GitHub. Rotating again invalidates the old one.
 - **Events**: select individual events: **Workflow runs** and **Pull requests**.
 
 Requests with a missing or wrong signature are rejected. Only GitHub repositories are supported.
@@ -1530,15 +1529,15 @@ The default is human approval for every push. Setting `AUTOFIX_ALLOW_UNATTENDED_
 
 *Final report*
 
-Sections written (all 13 requested): Getting started, Sessions, Delegated sessions, Workspaces/Git connections/Integrations/AWS accounts/Vault, Credentials, Configuration, Code review, Branch scans (folded into section 7), Tests, API access and MCP, Knowledge/Create/Insights/Inbox/Learn, Admin, Keyboard shortcuts, Troubleshooting.
+Sections written (all 13 requested): Getting started, Sessions, Delegated sessions, Project settings/Git sign-ins/Tools/AWS accounts/Vault, AI engine sign-ins, Agent files, Code review, Branch scans (folded into section 7), Tests, API access and MCP, Knowledge/Library/Insights/Inbox/Learn, Admin, Keyboard shortcuts, Troubleshooting.
 
-Items left out because they could not be confirmed in the code: the full list of MCP tool names (they are fetched at runtime from `/api/mcp/info` and vary by deployment); exact invite-link flow (Auth.jsx only shows the hint "Ask your admin to create an account or send you an invite link" — no invite page was found); Connections/Integrations/AwsAccounts pages are described briefly as their full form content was not read in detail; the Tests page screenshot feature is partially implemented (state variable exists but rendering was not confirmed in full).
+Items left out because they could not be confirmed in the code: the full list of MCP tool names (they are fetched at runtime from `/api/mcp/info` and vary by deployment); exact invite-link flow (Auth.jsx only shows the hint "Ask your admin to create an account or send you an invite link" — no invite page was found); Git sign-ins/Tools/AWS pages are described briefly as their full form content was not read in detail; the Tests page screenshot feature is partially implemented (state variable exists but rendering was not confirmed in full).
 
 ---
 
 ## 15. Pipelines
 
-The **Setup > Pipelines** tab shows the state of a project's GitHub Actions workflow runs, and alerts the project when a deploy fails. Every project member can read it; only a project owner or admin can change its settings.
+The **Quality > Pipelines** page shows the state of a project's GitHub Actions workflow runs, and alerts the project when a deploy fails. Every project member can read it. Its alert settings are under **Project settings > Alerts**, where only a project owner or admin can change them.
 
 ### What it shows
 
@@ -1546,7 +1545,7 @@ For each GitHub repository of the project, the latest run of every workflow on e
 
 ### Which runs are deploys
 
-A workflow is a deploy workflow when its name contains "deploy" (any case). To use other names, list the exact workflow names under **Deploy workflows** in the tab's settings; the list then replaces the rule. Alerts apply to the repository's default branch; add more branches under **Alert branches**.
+A workflow is a deploy workflow when its name contains "deploy" (any case). To use other names, list the exact workflow names under **Deploy workflows** in **Project settings > Alerts**; the list then replaces the rule. Alerts apply to the repository's default branch; add more branches under **Alert branches**.
 
 ### Alerts and recovery
 
@@ -1554,7 +1553,7 @@ When a deploy workflow ends `failure` or `timed_out` on an alert branch, the pro
 
 ### Slack and Teams
 
-Optionally post the same alerts, and a "recovered" message, to a chat channel. Paste the channel's webhook URL into **Slack or Teams channel** and press **Save URL**; press **Send test message** to check it. The URL is stored as a secret and is never shown again: the tab shows only its host and last 4 characters. A failed post is shown next to the setting.
+Optionally post the same alerts, and a "recovered" message, to a chat channel. Paste the channel's webhook URL into **Slack or Teams channel** and press **Save URL**; press **Send test message** to check it. The URL is stored as a secret and is never shown again: the Alerts page shows only its host and last 4 characters. A failed post is shown next to the setting.
 
 - **Slack**: in a Slack app, turn on **Incoming Webhooks**, add a webhook to the channel and paste its `https://hooks.slack.com/...` URL.
 - **Teams**: in the channel create a **Workflows** flow from the template **Post to a channel when a webhook request is received** and paste the flow's URL (an `https://...webhook.office.com/...` or `https://...logic.azure.com/...` address).
@@ -1563,4 +1562,4 @@ Only those hosts are accepted, over https.
 
 ### Set-up
 
-Pipelines uses the same GitHub webhook as Auto-fix (see "GitHub webhook" in section 14): payload URL `<portal>/api/hooks/autofix/<projectId>` with the **Workflow runs** event enabled. Until the first run arrives the tab says so and repeats these steps. Only runs received after the webhook is set up are shown; there is no polling and no refresh button.
+Pipelines uses the same GitHub webhook as Auto-fix (see "GitHub webhook" in section 14): payload URL `<portal>/api/hooks/autofix/<projectId>` with the **Workflow runs** event enabled. Until the first run arrives the Pipelines page says so and repeats these steps. Only runs received after the webhook is set up are shown; there is no polling and no refresh button.

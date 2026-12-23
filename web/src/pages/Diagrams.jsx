@@ -418,8 +418,8 @@ function DiagramRow({ diagram, selected, onSelect, onRefreshWithAttachments, onD
         {diagram.status === 'error' && diagram.error && (
           <div style={{ fontSize: '0.75rem', color: 'var(--danger)', marginTop: 2 }}>
             {diagram.error}
-            {/Workspaces → AWS/.test(diagram.error) && <> <a href={`#/p/${diagram.project_id}/settings/aws`}>Update AWS keys</a></>}
-            {/Workspaces → Repositories/.test(diagram.error) && <> <a href={`#/p/${diagram.project_id}/settings/repositories`}>Update repository sign-in</a></>}
+            {/(Workspaces|Project settings) → AWS/.test(diagram.error) && <> <a href={`#/p/${diagram.project_id}/settings/aws`}>Update AWS keys</a></>}
+            {/(Workspaces|Project settings) → Repositories/.test(diagram.error) && <> <a href={`#/p/${diagram.project_id}/settings/repositories`}>Update repository sign-in</a></>}
           </div>
         )}
       </td>

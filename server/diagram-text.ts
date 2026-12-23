@@ -43,7 +43,7 @@ export const READABLE_NODES = 40;
 export function diagramRules(title: string): string {
   return [
     'This is a read-only task. Do not create, edit or delete any file.',
-    `The portal stores the diagram from your reply by itself: it appears as "${title}" on the Create page (Diagrams tab) and as a file in the project Vault (generated/diagrams/). Never say that no file was written or that the diagram was not saved.`,
+    `The portal stores the diagram from your reply by itself: it appears as "${title}" under Library › Diagrams and as a file in the project Vault (generated/diagrams/). Never say that no file was written or that the diagram was not saved.`,
     'If you are asked to fix, shrink, split or redraw it, reply again in the same format with the complete new diagram (one mermaid block, then "Description:"); a reply without a diagram changes nothing. If you are asked where the diagram is, say where it is stored, and do not draw it again.',
     `Keep every diagram readable: at most about ${READABLE_NODES} nodes. The portal refuses more than ${DIAGRAM_LIMITS.lines} lines or ${DIAGRAM_LIMITS.mermaidChars} characters.`,
   ].join(' ');

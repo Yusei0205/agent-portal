@@ -260,8 +260,10 @@ export function Configuration({ user, tab: wantedTab }) {
     <div className="page">
       {/* Page header: title + subtitle on left, zip buttons on right */}
       <PageHeader
-        title="Agent setup"
-        description="Your agents, engine sign-ins and configuration in one place. Changes apply to sessions started or resumed afterwards."
+        title={isSignIns ? 'AI engines' : 'Agent files'}
+        description={isSignIns
+          ? 'Your Codex, Kiro, Claude Code and Cursor accounts. Changes apply to sessions started or resumed afterwards.'
+          : 'Your agents and engine configuration files. Changes apply to sessions started or resumed afterwards.'}
       >
         {!isSignIns && !isAgents && <button
           type="button"

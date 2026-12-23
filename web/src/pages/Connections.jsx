@@ -59,7 +59,7 @@ const PROVIDER_LABEL = {
 const CC_CRED_SOURCES = [
   { value: 'keys',        label: 'Access key ID + secret' },
   { value: 'portal-sso',  label: 'Portal AWS SSO identity' },
-  { value: 'aws-account', label: 'Project AWS account (the AWS tab of Workspaces)' },
+  { value: 'aws-account', label: 'Project AWS account (Project settings › AWS)' },
 ];
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -475,9 +475,9 @@ function CodeCommitForm({
             {(awsAccounts || []).map((a) => <option key={a.id} value={a.id}>{a.name} ({a.region})</option>)}
           </select>
           <p className="field-hint">
-            Cloning uses the keys saved in that project's AWS tab (Workspaces), including the session token, so refreshing them there is enough.
+            Cloning uses the keys saved in that project's Project settings › AWS, including the session token, so refreshing them there is enough.
             Browsing a provider's repository list needs a specific account chosen here.
-            {awsAccounts && awsAccounts.length === 0 ? ' This project has no AWS account yet: add one in the AWS tab first.' : ''}
+            {awsAccounts && awsAccounts.length === 0 ? ' This project has no AWS account yet: add one under Project settings › AWS first.' : ''}
           </p>
         </div>
       )}

@@ -1177,7 +1177,7 @@ async function populateRepoWorkDirs(
     const refCloneDir = repoRefDir(slug, repoName);
 
     if (String(repo.status) !== 'ready' || !fs.existsSync(path.join(refCloneDir, '.git'))) {
-      throw new Error(`Repository "${repoName}" is not ready (status: ${repo.status}). Sync it in Workspaces → Repositories, then try again.`);
+      throw new Error(`Repository "${repoName}" is not ready (status: ${repo.status}). Sync it in Project settings → Repositories, then try again.`);
     }
 
     try {

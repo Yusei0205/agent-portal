@@ -334,7 +334,7 @@ export async function getToolPacks(): Promise<ToolPack[]> {
       status: jobStatus('kiro') ?? kiroStatus,
       installable: currentPlatform() !== 'win32',
       detail: kiroStatus === 'available'
-        ? `Kiro CLI detected: ${resolveKiroCmd([]).cmd}. Manage sign-ins under Agent setup.`
+        ? `Kiro CLI detected: ${resolveKiroCmd([]).cmd}. Manage sign-ins under My sign-ins › AI engines.`
         : 'Kiro CLI was not found on PATH or in standard Windows installation folders. The Kiro desktop editor (kiro) is a separate app. For a custom installation, set PORTAL_KIRO_CLI_PATH and restart the portal.',
     },
     {

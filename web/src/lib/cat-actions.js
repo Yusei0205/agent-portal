@@ -60,7 +60,7 @@ export function matchCatInput(text, actions, pages) {
     if (s > best.score) best = { score: s, kind, item };
   };
   for (const a of actions ?? []) consider('action', a, [a.label, ...(a.keywords ?? [])]);
-  for (const pg of pages ?? []) if (pg && pg.href) consider('page', pg, [pg.label]);
+  for (const pg of pages ?? []) if (pg && pg.href) consider('page', pg, [pg.label, ...(pg.keywords ?? [])]);
   if (best.score < 45) return { kind: 'none' };
   // Long or question-like text that merely contains a page or action word is a question for the assistant, not a shortcut.
   if (best.score < 100) {

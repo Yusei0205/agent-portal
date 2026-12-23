@@ -143,7 +143,7 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
           const settings = getPullRequestSettings(w.project_id!);
           const engine = settings.reviewEngine || w.engine as ReviewEngine;
           const credentialId = (!settings.reviewEngine ? w.credential_id : null) || await credentialIdForEngine(w.created_by!, engine);
-          if (!credentialId) throw new Error(`Connect a ${engine} review sign-in under Agent setup, or choose a configured review engine in Project settings.`);
+          if (!credentialId) throw new Error(`Connect a ${engine} review sign-in under My sign-ins › AI engines, or choose a configured review engine in Project settings › Pull requests.`);
           const retrospectiveBase = pr.mergedAt && /^[a-f0-9]{40}$/i.test(entry.base || '') ? entry.base : null;
           review = await deps.review({ projectId: w.project_id!, userId: w.created_by!, repoId: record.repoId, baseRef: retrospectiveBase || pr.base, headRef: pr.head, prNumber: pr.number,
             sourceSha: pr.sourceSha, destSha: retrospectiveBase || pr.destSha, headCommitSha: pr.sourceSha, credentialId, model: settings.reviewModel || w.model || null, postMode: 'draft', trustTools: sessionAutoMerge(id), fixMode: sessionAutoMerge(id) && !pr.mergedAt, spec: String(w.goal ?? '') });

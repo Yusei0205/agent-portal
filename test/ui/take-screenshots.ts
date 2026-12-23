@@ -304,36 +304,39 @@ async function main() {
       await shot(page, `tests-${mode}`);
     }
 
-    // Branch scans (now inside Reviews page)
+    // Quality › Branch scans
     if (projectId) {
       await goto(page, `/p/${projectId}/reviews/branch-scans`, 1000);
       await page.waitForSelector('.shell', { timeout: 8000 });
       await page.waitForTimeout(600);
       await shot(page, `reviews-branchscans-${mode}`);
 
-      // Reviews code tab
+      // Quality › Code reviews
       await goto(page, `/p/${projectId}/reviews/code`, 1000);
       await page.waitForSelector('.shell', { timeout: 8000 });
       await page.waitForTimeout(600);
       await shot(page, `reviews-code-${mode}`);
 
-      // Reviews dashboard tab
+      // Code reviews, Dashboard tab
       await goto(page, `/p/${projectId}/reviews/dashboard`, 1000);
       await page.waitForSelector('.shell', { timeout: 8000 });
       await page.waitForTimeout(800);
       await shot(page, `reviews-dashboard-${mode}`);
     }
 
-    // Connections page
-    await goto(page, '/connections/git', 1000);
+    // My sign-ins › Git
+    await goto(page, '/connect/git', 1000);
     await page.waitForSelector('.shell', { timeout: 8000 });
     await page.waitForTimeout(600);
     await shot(page, `connections-git-${mode}`);
 
-    await goto(page, '/connections/aws', 1000);
-    await page.waitForSelector('.shell', { timeout: 8000 });
-    await page.waitForTimeout(600);
-    await shot(page, `connections-aws-${mode}`);
+    // Project settings › AWS
+    if (projectId) {
+      await goto(page, `/p/${projectId}/settings/aws`, 1000);
+      await page.waitForSelector('.shell', { timeout: 8000 });
+      await page.waitForTimeout(600);
+      await shot(page, `connections-aws-${mode}`);
+    }
 
     await context.close();
   }

@@ -60,7 +60,7 @@ export function GraphExcludes({ projectId, repoId, repoName, branch = '', refres
       setDirty(false);
       if (rebuild) {
         await api.post(`${base}/build`, branch ? { branch } : {});
-        setMsg({ kind: 'ok', text: 'Saved. The graph is being rebuilt without them; follow it under Workspaces › Repositories.' });
+        setMsg({ kind: 'ok', text: 'Saved. The graph is being rebuilt without them; follow it under Project settings › Repositories.' });
         onRebuild?.();
       } else {
         setMsg({ kind: 'ok', text: d.patterns.length ? 'Saved. They are left out the next time the graph is built.' : 'Saved. Nothing is left out any more.' });

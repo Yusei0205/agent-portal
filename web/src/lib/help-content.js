@@ -21,7 +21,7 @@ export const HELP_GROUPS = [
   { id: 'start',     label: 'Getting started' },
   { id: 'work',      label: 'Work' },
   { id: 'knowledge', label: 'Knowledge' },
-  { id: 'connect',   label: 'Connect & agents' },
+  { id: 'connect',   label: 'My sign-ins' },
   { id: 'portal',    label: 'Portal' },
   { id: 'reference', label: 'Reference' },
 ];
@@ -34,15 +34,15 @@ export const HELP_TOPICS = [
       { heading: '1. Sign in and find your project', steps: true, items: [
         'Sign in with your account or accept your project invitation. If two-step sign-in is enabled, enter the code from your authenticator app or a recovery code.',
         'Open the project picker at the top of the left rail. Choose a project, or use **New project** to create one in three steps: name it, choose its repositories, and follow the first scan. Project pages use the selected project; portal pages such as Inbox and Settings span the portal.',
-        'Use **Simple** mode for the core pages. Choose **Advanced** in the rail to reveal Workspaces, Connections, Agent setup, Tests, Tickets, Mail and the other advanced controls. Admin pages also require an admin role.',
+        'The left menu has two parts. **Project** holds Overview, Work, Quality, Readiness, Library and Project settings for the chosen project; **Portal** holds Dashboard, All projects, Inbox, My sign-ins, Account and Admin. The links above a page move between the pages of one of these places. Some Admin pages require an admin role.',
         'Try **Ctrl+K**, type Sessions and choose the result. On a phone, open the menu drawer first. Return to **Help** whenever you need this tutorial.',
         'Checkpoint: the project picker shows the intended project and you can open its Sessions page.',
       ], topics: ['getting-started', 'navigation', 'account'] },
       { heading: '2. Connect an agent and your code', steps: true, items: [
-        'In **Advanced** mode, open **Agent setup › Sign-ins**. Add a sign-in for the engine you intend to use, and follow its sign-in instructions. The available engines and models depend on your deployment and credentials; the portal AI provider may also supply a fallback.',
-        'Open **Connections › Git connections**, connect your Git host and give it access to the repository. An agent sign-in and a code-host connection serve different purposes; you need both to work on private code.',
-        'Open **Workspaces › Repositories** and select **Add repositories**. Create a GitHub repository or add an existing one. For an empty remote, select **Initialize repository** to push a README. Wait for **ready**.',
-        'Under **Workspaces**, create a named workspace containing the repositories the task needs. If the task needs AWS, ask an owner to configure the project account under **Workspaces › AWS**.',
+        'Open **My sign-ins › AI engines**. Add a sign-in for the engine you intend to use, and follow its sign-in instructions. The available engines and models depend on your deployment and credentials; the portal AI provider may also supply a fallback.',
+        'Open **My sign-ins › Git**, connect your Git host and give it access to the repository. An agent sign-in and a code-host connection serve different purposes; you need both to work on private code.',
+        'Open **Project settings › Repositories** and select **Add repositories**. Create a GitHub repository or add an existing one. For an empty remote, select **Initialize repository** to push a README. Wait for **ready**.',
+        'Under **Named groups** on the same page, choose **New group** and pick the repositories the task needs. If the task needs AWS, ask an owner to configure the project account under **Project settings › AWS**.',
         'Checkpoint: a repository is ready and your intended engine has a usable sign-in. For a task without code, you can use **Playground** instead.',
       ], topics: ['agent-setup', 'connections', 'workspaces', 'code-map'] },
       { heading: '3. Give the agent useful context', steps: true, items: [
@@ -52,7 +52,7 @@ export const HELP_TOPICS = [
         'Checkpoint: you can find a requirement in Knowledge or open the relevant file in Vault before asking the agent to implement it.',
       ], topics: ['knowledge', 'vault', 'project-memory'] },
       { heading: '4. Run your first session', steps: true, items: [
-        'Open **Sessions** and start a new session (**Alt+N**). Choose your workspace, engine, sign-in, agent and model from the available options.',
+        'Open **Sessions** and start a new session (**Alt+N**). Choose your group of repositories, engine, sign-in, agent and model from the available options.',
         'Give a concrete goal, for example: "Read the login flow, explain why invalid email is accepted, add validation using the existing pattern, and run the relevant tests. Report the changed files and evidence." Include acceptance criteria and any restrictions.',
         'For autonomous delivery, **AI may review, fix, verify and merge this session’s PR** is ticked by default. This allows tool calls and continues through PR creation, separate review, fixes, GitHub checks and merge. Untick it when you want to control merging. Set iteration limits for the task.',
         'Start the session and follow the conversation. Send clarifications with **Ctrl+Enter**; use the **Inbox** if the agent is waiting for approval or an answer.',
@@ -66,14 +66,14 @@ export const HELP_TOPICS = [
         'Checkpoint: you can explain what changed and point to a diff and test evidence. A completed agent run by itself does not show that the change is verified or deployed.',
       ], topics: ['sessions', 'delegation', 'reviews'] },
       { heading: '6. Review and verify a change', steps: true, items: [
-        'Open **Reviews › Code reviews**, create a review for the repository and base/head branches or pull request, and use **Draft** mode if you want to approve findings before posting them.',
+        'Open **Quality › Code reviews**, create a review for the repository and base/head branches or pull request, and use **Draft** mode if you want to approve findings before posting them.',
         'Read each finding, inspect the relevant code, accept or dismiss it, and ask for fixes where needed. Re-run the review after changes.',
-        'Open **Tests** in Advanced mode. Choose a test project, set its application URL, create or generate scripts, then run a script or group. Inspect results, logs and screenshots, including failed cases.',
-        'For delivery status, use the project settings **Pipelines** tab and the project view on **Dashboard**. Check that pipeline results refer to the reviewed commit. An absent result means the portal has no matching evidence.',
+        'Open **Quality › Tests**. Choose a test project, set its application URL, create or generate scripts, then run a script or group. Inspect results, logs and screenshots, including failed cases.',
+        'For delivery status, use **Quality › Pipelines** and the project view on **Dashboard**. Check that pipeline results refer to the reviewed commit. An absent result means the portal has no matching evidence.',
         'Checkpoint: the reviewed commit has the checks you require and you have examined the results before merging or deploying.',
       ], topics: ['reviews', 'tests', 'api-simulation', 'pipelines', 'project-journey'] },
       { heading: '7. Turn repeat work into a workflow', steps: true, items: [
-        'Open **Workflows › New workflow**. Start from a template, or describe the process and generate a draft. Read the assumptions and requested confirmations.',
+        'Open **Work › Workflows** and choose **New workflow**. Start from a template, or describe the process and generate a draft. Read the assumptions and requested confirmations.',
         'Name the workflow, inspect each agent task, condition and human approval, and set its engine, repositories, instructions and verification checks.',
         'Choose **Save draft**, then **Publish version**. Open **Runs**, supply a request such as a Jira key and choose **Run published workflow**.',
         'Follow the step timeline, answer human approval steps and use **Open session, logs & artifacts** for evidence. Cancel a run if its request or configuration is wrong.',
@@ -81,7 +81,7 @@ export const HELP_TOPICS = [
         'Checkpoint: one published workflow completes with the intended checks and outputs before you reuse it for more work.',
       ], topics: ['automations', 'delegation', 'tickets'] },
       { heading: '8. Create explanations, documents and cost reviews', steps: true, items: [
-        'Open **Create** and choose **Diagrams**, **Documents**, **Decks**, **Video**, **Blueprints** or **Cost review** for the output you need.',
+        'Under **Library**, open **Diagrams**, **Documents**, **Decks and video**, **Blueprints** or **Cost review** for the output you need.',
         'Select the repositories and Knowledge documents to read, describe the audience and purpose, and choose a usable sign-in and model. Check the generated result before sharing it.',
         'For a **Blueprint**, choose whether to explain an existing system or design a change. Read its summary, component map, flows, decisions and tasks.',
         'For a **Cost review**, supply workload and region, examine the assumptions and recommendations, then correct and re-run when the inputs are wrong. Optional AWS inspection needs a supported cloud sign-in and the project account.',
@@ -89,14 +89,14 @@ export const HELP_TOPICS = [
         'Checkpoint: download and open the result, check its sources and assumptions, and keep the useful output in the project knowledge or Vault.',
       ], topics: ['create', 'blueprints', 'cost-reviews'] },
       { heading: '9. Use tickets, mail and external tools', steps: true, items: [
-        'Connect the needed service under **Connections › Tools & services**. For Jira, check that the connection belongs to the intended project; then use **Tickets** to read a ticket and start a session from it.',
-        'For Gmail, open **Mail**, read the messages and use **Summarise mail** to start a session. If drafting is enabled, refresh **Follow-up drafts**, review recipients and content, then explicitly send the draft.',
-        'Configure additional MCP tools in **Agent setup**, complete their authentication and enable the integrations the task needs. Check which operations permit writes.',
-        'For scripts or other clients, create an API token under **API access** with the required access. Store it as a secret in the client.',
+        'Connect the needed service under **My sign-ins › Tools**. For Jira, check that the connection belongs to the intended project; then use **Work › Tickets** to read a ticket and start a session from it.',
+        'For Gmail, open **Work › Mail**, read the messages and use **Summarise mail** to start a session. If drafting is enabled, refresh **Follow-up drafts**, review recipients and content, then explicitly send the draft.',
+        'Add more MCP tools under **My sign-ins › Tools**, complete their authentication and enable the integrations the task needs. Check which operations permit writes.',
+        'For scripts or other clients, create an API token under **Account › API access** with the required access. Store it as a secret in the client.',
         'Checkpoint: the agent can read the intended service and you understand which actions need an approval or explicit send.',
       ], topics: ['tickets', 'mail', 'connections', 'agent-setup', 'api-access'] },
       { heading: '10. Manage your team and keep the portal healthy', steps: true, items: [
-        'Use **Project settings** from the picker to manage the team, permissions, pull request policy and deployment/security checklists. Portal admins manage users and portal-wide policy.',
+        'Use **Project settings** to manage the team, permissions and pull request policy, and **Readiness** for the deployment and security checklists. Portal admins manage users and portal-wide policy.',
         'Check **Inbox** for approvals, questions and blocked sessions. Use **Usage** to review consumption in each engine\'s unit; do not add dollars, credits and tokens together.',
         'Ask the Kyu cat assistant how to find a feature or explain project status. It answers from the user guide and available project context; it does not carry out changes for you.',
         'If something fails, read the error and session logs, check the engine sign-in and repository connection, then use **Feedback** with the failed action and reproducible steps.',
@@ -116,13 +116,13 @@ export const HELP_TOPICS = [
         'All the tasks of a run share one working copy of your repositories and one conversation, so a later step sees what an earlier one wrote (usually in an `artifacts/` folder).',
       ] },
       { heading: 'Before the first run', steps: true, items: [
-        'Connect the repository the agent should work in (**Workspaces › Repositories**).',
-        'Sign in for the engine the workflow uses (Codex, Claude Code or Kiro) under **Agent setup › Sign-ins**. A run uses the sign-in of the person who starts it.',
-        'For Jira workflows, connect Jira for this project (**Connections › Tools & services**, or the **Tickets** page). The portal then reads the ticket, and its images and files up to 2 MB, itself. To let steps **write** to Jira (comments, test results), also add a Jira (Atlassian) integration with writes allowed under **Connections › Tools & services**. Jira is set up per project, so each project reads its own Jira.',
-        'For workflows that deploy, give the project an AWS account (**Workspaces › AWS**) for the dev environment.',
+        'Connect the repository the agent should work in (**Project settings › Repositories**).',
+        'Sign in for the engine the workflow uses (Codex, Claude Code or Kiro) under **My sign-ins › AI engines**. A run uses the sign-in of the person who starts it.',
+        'For Jira workflows, connect Jira for this project (**My sign-ins › Tools**, or the **Tickets** page). The portal then reads the ticket, and its images and files up to 2 MB, itself. To let steps **write** to Jira (comments, test results), also add a Jira (Atlassian) integration with writes allowed under **My sign-ins › Tools**. Jira is set up per project, so each project reads its own Jira.',
+        'For workflows that deploy, give the project an AWS account (**Project settings › AWS**) for the dev environment.',
       ] },
       { heading: 'Create a workflow', steps: true, items: [
-        'Open **Workflows** in the left menu (pick a project first). The page lists the project\'s workflows; press **New workflow**.',
+        'Open **Work › Workflows** (pick a project first). The page lists the project\'s workflows; press **New workflow**.',
         'Choose a template card: **SDLC**, **Development (Jira ticket to reviewed PR)** or **Testing (verify a ticket)**. The canvas shows its steps; click a step to read its instructions. Nothing exists yet.',
         'Or choose **Describe it (generate with AI)**: write what you want in plain words (a few lines are enough, you do not need every detail) and press **Generate workflow**. The AI drafts the steps and adds the ones such a process usually needs (analysis, checks, review, an approval before anything risky). Under the draft, **What the AI assumed** lists what it decided on its own and **Please confirm** lists what you must check. Type what to change under **Change it** and press **Update the draft** as often as you like; nothing is saved until you create it, and you can edit every step afterwards.',
         'Give it a name (a free name is filled in for you; names cannot repeat in a project) and press **Create workflow**.',
@@ -175,10 +175,10 @@ export const HELP_TOPICS = [
         steps: true,
         items: [
           'Sign in with the email and password your admin gave you, or follow your invite link.',
-          'The **Get started** card on the Projects page shows which of these steps are done and what comes next.',
-          'Switch to **Advanced** mode, open **Agent setup › Sign-ins** and add a sign-in for your engine (Codex, Claude Code, Kiro or Cursor), unless your admin has set up a compatible portal AI provider.',
+          'The **Get started** card on the All projects page shows which of these steps are done and what comes next.',
+          'Open **My sign-ins › AI engines** and add a sign-in for your engine (Codex, Claude Code, Kiro or Cursor), unless your admin has set up a compatible portal AI provider.',
           'Pick or create a project with the project picker at the top of the rail.',
-          'Add a repository under **Workspaces › Repositories** (the Git host must be connected under **Connections › Git connections**).',
+          'Add a repository under **Project settings › Repositories** (the Git host must be connected under **My sign-ins › Git**).',
           'Go to **Sessions**, press **Alt+N** and describe your goal. The agent starts working and you can follow it live.',
         ],
       },
@@ -186,7 +186,7 @@ export const HELP_TOPICS = [
         heading: 'Skipped the Get started card?',
         items: [
           'Press **Skip for now** on the card to hide it. It stays hidden in this browser until you bring it back.',
-          'The button below shows it again on the Projects page, with the steps you have already done ticked off.',
+          'The button below shows it again on the All projects page, with the steps you have already done ticked off.',
         ],
         action: { id: 'show-setup-checklist', label: 'Show the Get started card again' },
       },
@@ -203,7 +203,7 @@ export const HELP_TOPICS = [
         heading: 'Projects',
         items: [
           'Everything an agent works on belongs to a project: its repositories, sessions, reviews, tests, tickets, knowledge and vault.',
-          'Switch projects from the card at the top of the rail. The dialog has search, **All projects**, **New project** and **Project settings** (overview, team & members, permissions, pull requests).',
+          'Switch projects from the card at the top of the rail. The dialog has search, **All projects**, **New project** and **Project settings** (repositories, team and permissions, AWS, alerts, pull requests).',
           'The rail remembers your last project, so project pages stay one click away while you browse portal pages.',
         ],
       },
@@ -215,7 +215,7 @@ export const HELP_TOPICS = [
     summary: 'Use a stand-in REST API while the real service is unavailable, with approved specifications and mock responses.',
     sections: [
       { heading: 'Import, approve and try an API', steps: true, items: [
-        'In Advanced mode open **Tests › API simulation › Import specification**. Import OpenAPI or Postman JSON directly, or use **Read with AI** for a Word, PDF or Excel specification.',
+        'Open **Quality › API simulation › Import specification**. Import OpenAPI or Postman JSON directly, or use **Read with AI** for a Word, PDF or Excel specification.',
         'Open **Review** on the imported API. Read the operations, correct missing URL paths and review the flagged assumptions before approving the draft version.',
         'Choose **Approve version** to make that version answer requests. Approved versions cannot be edited; import an updated specification to create another draft.',
         'Use **Mock rules** to configure responses and conditions, then **Try it** to inspect a request and response. Configure the intended environment and mode before pointing an application at the simulation.',
@@ -233,7 +233,7 @@ export const HELP_TOPICS = [
         'Open **Dashboard** and select a project in its project filter. The project journey shows its connections and the work that needs a decision.',
         'Read **Pull requests** for reviews, merge records and pipeline results for the reviewed commit. Open the review or GitHub checks for details.',
         'Expand **Verified work** to compare expected and observed behavior, read the PASS, FAIL or BLOCKED verdict, inspect screenshots and download the report. Open its session for the full evidence.',
-        'Use **Open checklists** to inspect deployment and security readiness. Empty evidence or missing pipeline results means that evidence is not available; refresh if a section could not load.',
+        'Use **Open checklists** (the **Readiness** page) to inspect deployment and security readiness. Empty evidence or missing pipeline results means that evidence is not available; refresh if a section could not load.',
       ] },
     ],
   },
@@ -243,9 +243,9 @@ export const HELP_TOPICS = [
     summary: 'Explain an existing system or design a change with diagrams, flows, decisions and a practical task breakdown.',
     sections: [
       { heading: 'Create and read a blueprint', steps: true, items: [
-        'Open **Create › Blueprints › New blueprint**. Choose **Explain an existing system** and select repositories, or **Design a new system or change** and describe the target.',
+        'Open **Library › Blueprints › New blueprint**. Choose **Explain an existing system** and select repositories, or **Design a new system or change** and describe the target.',
         'Choose a sign-in and model, then press **Create blueprint**. When generation completes, choose **View**.',
-        'Read the summary, component diagram, request flows, before/after comparisons, decisions and tasks. Use **Advanced** mode for engineering detail and source files.',
+        'Read the summary, component diagram, request flows, before/after comparisons, decisions and tasks. The **For engineers** part of the summary holds the engineering detail.',
         'Regenerate with **↻** to keep a new version. Download `blueprint.json`, or use **Import** to add one generated in another session.',
       ] },
     ],
@@ -256,7 +256,7 @@ export const HELP_TOPICS = [
     summary: 'Estimate monthly AWS costs, inspect assumptions and compare recommendations for cost and architecture improvements.',
     sections: [
       { heading: 'Generate a review', steps: true, items: [
-        'Open **Create › Cost review › New cost review**. Select repositories or Knowledge documents, attach context, or describe the workload. Supply at least one source; workload text counts.',
+        'Open **Library › Cost review › New cost review**. Select repositories or Knowledge documents, attach context, or describe the workload. Supply at least one source; workload text counts.',
         'Set the region and workload figures you know. Missing values become assumptions to check in the result.',
         'Optionally select **Use the project\'s AWS account (read-only)** with a supported Claude or Kiro cloud sign-in and a default project account. Codex and Cursor do not receive the account\'s keys. **Try Cost Explorer** adds billed usage lookups and may incur AWS charges.',
         'Choose **Create review**, then follow the linked session while it is generated.',
@@ -289,9 +289,9 @@ export const HELP_TOPICS = [
     summary: 'Inspect GitHub Actions results and deploy failure alerts for this project.',
     sections: [
       { heading: 'Set up and follow delivery', steps: true, items: [
-        'From **Project settings**, open **Pipelines**. An owner or admin configures its GitHub webhook using the instructions shown, with **Workflow runs** events enabled.',
+        'Open **Quality › Pipelines**. Until a run arrives, the page shows how to add the GitHub webhook, with **Workflow runs** events enabled.',
         'Inspect each workflow\'s branch, commit, status and duration. Open **View run** for GitHub logs, **History** for older results or **Show all branches** for other branches.',
-        'Owners can set alert branches and deploy workflow names. A deploy failure or timeout creates an Inbox alert; a later successful run closes it.',
+        'An owner or admin can set alert branches and deploy workflow names under **Project settings › Alerts**. A deploy failure or timeout creates an Inbox alert; a later successful run closes it.',
         'Only webhook events received after setup appear. If no result is recorded for a commit, inspect GitHub directly. Use the Dashboard project journey to connect reviews, commit checks and verification evidence.',
       ] },
     ],
@@ -301,24 +301,35 @@ export const HELP_TOPICS = [
     group: 'start',
     title: 'Finding your way around',
     icon: 'menu',
-    summary: 'The rail on the left holds every page; the header holds search, notifications, theme and your account.',
+    summary: 'The menu on the left lists the places in the portal; the header holds search, notifications, theme and your account.',
     sections: [
       {
-        heading: 'Rail sections',
+        heading: 'Project (the chosen project)',
         rows: [
-          ['Dashboard', 'Portal-wide overview.'],
-          ['Work', 'Sessions, Workflows, Workspaces, Reviews, Tests, Tickets (needs a project).'],
-          ['Knowledge', 'Knowledge, Create, Vault (needs a project).'],
-          ['Connect', 'Connections: Git hosts, tools & services.'],
-          ['Agents', 'Agent setup: your Codex, Kiro and Claude Code sign-ins (with none, sessions fall back to the portal AI provider if the admin set one up) and your `.codex`, `.kiro` and `.claude` folders.'],
-          ['Portal', 'Settings, Users (admins), API access, Feedback, Help.'],
+          ['Overview', 'Project status, setup steps and every repository. While setup is open the menu shows how far it is.'],
+          ['Work', 'Sessions, Workflows, Loop specs, Tickets, Mail.'],
+          ['Quality', 'Code reviews, Branch scans, Tests, API simulation, Pipelines, Auto-fix.'],
+          ['Readiness', 'The deployment and security checklist.'],
+          ['Library', 'Knowledge, Learn, Vault, Documents, Diagrams, Decks and video, Blueprints, Cost review, Code map.'],
+          ['Project settings', 'Repositories, Team and permissions, AWS, Alerts, Pull requests.'],
         ],
       },
       {
-        heading: 'Simple and Advanced mode',
+        heading: 'Portal',
+        rows: [
+          ['Dashboard', 'Portal-wide overview.'],
+          ['All projects', 'Every project you can open, and **New project**.'],
+          ['Inbox', 'What is waiting for you.'],
+          ['My sign-ins', 'Git, AI engines, Tools, Telegram, Agent files.'],
+          ['Account', 'Profile, Usage, API access, Help, Onboarding, Architecture, Feedback.'],
+          ['Admin', 'Settings; Users and AgentCore for admins.'],
+        ],
+      },
+      {
+        heading: 'Moving around',
         items: [
-          'Use the **Simple / Advanced** switch in the rail. Simple keeps the core work pages visible; Advanced reveals Workspaces, Tests, Tickets, Mail, Connections, Agent setup, Usage and other specialist controls. The choice is remembered in this browser.',
-          'An advanced page opened from a direct link still works in Simple mode and offers **Switch to Advanced**. Admin-only pages still require the appropriate role.',
+          'Choose the project at the top of the menu. **Project** places stay unavailable until one is chosen.',
+          'Choose a place in the menu, then use the links above the page to move between its pages.',
         ],
       },
       {
@@ -331,11 +342,11 @@ export const HELP_TOPICS = [
         ],
       },
       {
-        heading: 'Rail size',
+        heading: 'Menu size',
         items: [
           'Click **Collapse** for icon-only mode; every icon then has a tooltip.',
-          'Drag the rail edge to resize it (200–320 px); double-click the edge to collapse or expand.',
-          'On narrow screens the rail becomes a drawer opened with the **☰** button.',
+          'Drag the menu edge to resize it (200–320 px); double-click the edge to collapse or expand.',
+          'On narrow screens the menu becomes a drawer opened with the **☰** button.',
         ],
       },
     ],
@@ -355,7 +366,7 @@ export const HELP_TOPICS = [
           ['Runs per day', 'Runs that finished each day (done, failed, and stopped by you) with the average run time. Days are UTC days.'],
           ['Success Rate', 'Done out of the runs that ended on their own. A run you stopped is shown separately and is not counted as a failure.'],
           ['Active Session', 'The session running right now and its latest steps.'],
-          ['Recent Sessions', 'The latest sessions across your projects; **View all** opens Projects.'],
+          ['Recent Sessions', 'The latest sessions across your projects; **View all** opens All projects.'],
           ['Agent Network', 'A graph of the agents that ran and how they delegated work to each other.'],
           ['Agent Performance', 'Runs, success rate, duration and usage per agent (dollars, or credits for Kiro) for the chosen period. Click a column to sort.'],
         ],
@@ -398,9 +409,9 @@ export const HELP_TOPICS = [
         rows: [
           ['Goal', 'Optional. Start with a goal or send your first message later. Settings can update or clear the goal for the next turn without changing the opening prompt.'],
           ['Engine', '**Codex**, **Claude Code**, **Kiro** or **Cursor**, depending on your deployment and sign-ins. **Demo**, when offered, simulates work. An engine without a usable sign-in or provider shows **Not set up yet**.'],
-          ['Workspace', 'A named workspace, or **Playground** to run without a Git checkout.'],
-          ['Lead agent / Model', 'An agent from **Agent setup** and a model from your sign-in, or the engine defaults. **Runs as** shows which sign-in pays for it.'],
-          ['AI review and merge by default', 'In Workspaces, edit a workspace to preselect AI review and merge for new sessions. This also selects Trust all tools. Clear either permission before creating a session to prevent automatic merging.'],
+          ['Group', 'A named group of repositories, or **Playground** to run without a Git checkout.'],
+          ['Lead agent / Model', 'An agent from **Agent files** and a model from your sign-in, or the engine defaults. **Runs as** shows which sign-in pays for it.'],
+          ['AI review and merge by default', 'Under **Project settings › Repositories › Named groups**, edit a group to preselect AI review and merge for new sessions. This also selects Trust all tools. Clear either permission before creating a session to prevent automatic merging.'],
           ['Trust all tools', 'The agent may run commands and write files without asking you first.'],
           ['AI may review, fix, verify and merge', 'Optional session checkbox. Allows tool calls and continues through PR publication, separate code review, fixes and GitHub checks to merge, without routine human approval. The reviewer fixes its own findings; no merge without recorded CI proof. Also available in session settings and Review.'],
           ['Max iterations', 'Hard limit on agent turns (1–100, default 10).'],
@@ -410,7 +421,7 @@ export const HELP_TOPICS = [
         heading: 'The session workspace',
         rows: [
           ['Conversation', 'Live agent output, tool calls and results. Send messages with **Ctrl+Enter**; `/` starts a slash command. `/continue` carries on with the task the last turn was cut off from. A turn cut off by something other than you (a dropped connection to the runner, a lost process, the runner time limit) is reported in the Inbox under Blocked sessions, and the portal carries on with it by itself, up to twice in a row, until you write. `/clear` starts the conversation again (earlier messages are hidden, with a button to show them, and are no longer sent to the agent). **Up** and **Down** bring back the messages you sent before.'],
-          ['Slash commands', 'Type `/` for the menu, or `/help` for the list. The portal answers `/model`, `/agent`, `/tools`, `/cost`, `/status` and `/rename` itself; `/init` and `/review` ask the agent. Your own commands and skills from **Agent setup** run too (Claude: `commands/<name>.md` and `skills/<name>/SKILL.md`; Kiro: `prompts/<name>.md` and skills; Codex: skills), with any text after the name as their input.'],
+          ['Slash commands', 'Type `/` for the menu, or `/help` for the list. The portal answers `/model`, `/agent`, `/tools`, `/cost`, `/status` and `/rename` itself; `/init` and `/review` ask the agent. Your own commands and skills from **Agent files** run too (Claude: `commands/<name>.md` and `skills/<name>/SKILL.md`; Kiro: `prompts/<name>.md` and skills; Codex: skills), with any text after the name as their input.'],
           ['Attachments', 'Wait for **Attached**, then send. **Uploaded** cards in the conversation show the filename and size. Click a chat attachment to download it. Files added in Explorer appear under **Session files**.'],
           ['Explorer (Ctrl+Shift+E)', 'Files of each repository, **Uploads**, and read-only **My vault** and **Team vault**. Click a file to edit; save with **Ctrl+S**.'],
           ['Source Control (Ctrl+Shift+G)', 'Inspect committed and uncommitted changes against the session comparison commit; commit and push.'],
@@ -435,7 +446,7 @@ export const HELP_TOPICS = [
         heading: 'Pull requests from sessions',
         items: [
           'Sessions started from a Jira ticket open a pull request on their own when they finish and start a draft code review.',
-          'Enable **AI may review, fix, verify and merge** for autonomous delivery. The portal publishes the PR and adds it to **Reviews**. A fresh reviewer checks Standards (`code_standard.md`) and Spec (the task), fixes what it finds and pushes the fixes; it reports only decisions for a person. Failed CI goes back to the agent. The portal merges only the reviewed commit after passing CI on that commit, and records that proof on the session and the Dashboard. Anything that needs a person shows **Needs a person** with the reason.',
+          'Enable **AI may review, fix, verify and merge** for autonomous delivery. The portal publishes the PR and adds it to **Code reviews**. A fresh reviewer checks Standards (`code_standard.md`) and Spec (the task), fixes what it finds and pushes the fixes; it reports only decisions for a person. Failed CI goes back to the agent. The portal merges only the reviewed commit after passing CI on that commit, and records that proof on the session and the Dashboard. Anything that needs a person shows **Needs a person** with the reason.',
           'In **PR delivery → Deliver the result**, use **Sync PR & review** to link an agent-created PR, or **Create PR & start review** to publish completed work. Already merged PRs are recorded as external merges. Project settings can also enable PR creation and review for sessions without Jira; this alone does not authorize automatic merging.',
           'Follow the delivery state and PR/review links in the session. Open **View result on Dashboard** for the confirmed merge. An empty session is **Ready**, not running; Mission control lists active sessions separately from agents inside the selected session.',
           'Nothing is pushed if nothing changed, the portal never force-pushes, and protected branches (`main`, `master`, `develop`, `release/*` by default) are never pushed to. Change these in **Project settings › Pull requests**.',
@@ -487,26 +498,22 @@ export const HELP_TOPICS = [
   {
     id: 'workspaces',
     group: 'work',
-    title: 'Workspaces',
-    icon: 'projects',
+    title: 'Project settings',
+    icon: 'sliders',
     page: { tab: 'settings', sub: 'repositories', project: true },
-    morePages: [{ tab: 'settings', sub: 'team', project: true }, { tab: 'settings', sub: 'aws', project: true }, { tab: 'settings', sub: 'pull-requests', project: true }],
-    summary: 'What agents work on in this project: its repositories, named groups of them, and the AWS account they use.',
+    morePages: [{ tab: 'settings', sub: 'team', project: true }, { tab: 'settings', sub: 'aws', project: true }, { tab: 'settings', sub: 'alerts', project: true }, { tab: 'settings', sub: 'pull-requests', project: true }],
+    summary: 'What agents work on in this project: its repositories, named groups of them, who is in it, and the AWS account they use.',
     sections: [
       {
-        heading: 'Tabs',
+        heading: 'Pages',
         rows: [
-          ['Workspaces', 'Group repositories into named workspaces. Pick one when you start a session to check them all out together. **AI review and merge by default** preselects automatic merging and full tool access for new sessions.'],
           ['Repositories', 'Use **Add repositories → Create repository** to create a private or public GitHub repository. Leave Organization blank for your connected account. Keep README enabled to sync immediately.'],
           ['Empty repositories', 'Use **Browse connection** or **Add by URL** for an existing HTTPS remote. Choose the initial branch and click **Initialize repository** to push README.md and sync. This requires write access. For an existing branch, use **Branches → Make default**, then **Sync**.'],
-          ['Code map', 'Search a repository\'s functions, classes and files and see how they connect (see Code map).'],
+          ['Named groups', 'Below the repositories. A group is a set of repositories a session can open together: pick one when you start a session. **AI review and merge by default** preselects automatic merging and full tool access for new sessions.'],
+          ['Team and permissions', 'Who is in the project and what agents may do.'],
           ['AWS', 'AWS accounts for the project. The account marked **agents use this** is given to every cloud session, so the `aws` CLI and SDKs work in the agent\'s shell.'],
-        ],
-      },
-      {
-        heading: 'Project settings',
-        items: [
-          'From the project picker choose **Project settings** for **Overview**, **Team & members**, **Permissions** and **Pull requests**.',
+          ['Alerts', 'Which deploy failures raise an Inbox alert.'],
+          ['Pull requests', 'Automatic pull requests and reviews, merging and protected branches.'],
         ],
       },
     ],
@@ -517,23 +524,23 @@ export const HELP_TOPICS = [
     summary: 'A searchable map of a repository\'s code: which functions, classes and files exist, and how they call and import each other. Agents use the same map to find the right code without reading everything.',
     sections: [
       { heading: 'What it is', items: [
-        'The portal builds a **code graph** of a repository with graphify, when you press **Build graph** on the repository (**Workspaces › Repositories**). It reads the code itself (no AI model, no network, nothing leaves the runner) and records every function, class and file as a point, and every call, import and inheritance as a line between two points. Points that belong together are grouped into **communities**.',
+        'The portal builds a **code graph** of a repository with graphify, when you press **Build graph** on the repository (**Project settings › Repositories**). It reads the code itself (no AI model, no network, nothing leaves the runner) and records every function, class and file as a point, and every call, import and inheritance as a line between two points. Points that belong together are grouped into **communities**.',
         'Agents get the graph too: before searching they can run `graphify query "<question>"`, `graphify path "A" "B"` or `graphify explain "X"` inside the repository, and open only the files those point to. This makes answers faster and cheaper on large repositories.',
         'It is built once, not in every session: a session just loads the saved graph, so it starts without waiting. A big repository can take several minutes to build. Press **Update graph** when the code has changed a lot; sessions use the new graph from their next clone.',
       ] },
       { heading: 'Graphs per branch', items: [
-        'A repository has one graph **per branch**. On **Workspaces › Repositories**, pick the branch next to **Build graph** (**Other branch…** lists the repository\'s branches) and press the button: that branch\'s graph is built or updated. Up to 5 branches keep a graph; building a 6th drops the one built longest ago (never the default branch).',
+        'A repository has one graph **per branch**. On **Project settings › Repositories**, pick the branch next to **Build graph** (**Other branch…** lists the repository\'s branches) and press the button: that branch\'s graph is built or updated. Up to 5 branches keep a graph; building a 6th drops the one built longest ago (never the default branch).',
         'On the **Code map** page a **Branch** list appears when more than one branch has a map. The search and the graph then show that branch.',
         'A session loads the graph of the branch it clones (the repository\'s default branch). If that branch has no graph, the session reads the code as usual: another branch\'s graph would describe other code.',
       ] },
       { heading: 'Leave out folders or files', items: [
-        'A big repository can map to hundreds of thousands of points, most of them vendored or generated code. Under **Leave out folders or files** (on **Workspaces › Repositories** and on the **Code map** page) list what is not worth mapping, one per line, then press **Save and rebuild**.',
+        'A big repository can map to hundreds of thousands of points, most of them vendored or generated code. Under **Leave out folders or files** (on **Project settings › Repositories** and on the **Code map** page) list what is not worth mapping, one per line, then press **Save and rebuild**.',
         'Write them like a .gitignore: `node_modules/` leaves out that folder anywhere; `src/legacy/` only that path from the top; `*.min.js` files by name; `**` goes through folders. The list is the same for every branch of the repository.',
         'After a build the page names the **biggest folders** in the graph; press one to add it to the list. Your code is not changed: only the graph is built without these paths, so the Code map and the sessions that load the graph do not see them (an agent can still open the files themselves).',
       ] },
       { heading: 'Open the Code map', steps: true, items: [
-        'Open **Workspaces › Code map** (pick a project first) and choose a repository.',
-        'If the repository says **No code map yet**, open **Workspaces › Repositories** and press **Build graph** on it. It shows **building…** with what it is doing, and **ready** when it is done (a few minutes for a big repository). Until then sessions read the code as usual.',
+        'Open **Library › Code map** (pick a project first) and choose a repository.',
+        'If the repository says **No code map yet**, open **Project settings › Repositories** and press **Build graph** on it. It shows **building…** with what it is doing, and **ready** when it is done (a few minutes for a big repository). Until then sessions read the code as usual.',
         'Type in the **search box** to find a function, class or file by name. Press a result to see it and what it connects to.',
       ] },
       { heading: 'Read the graph', rows: [
@@ -556,7 +563,7 @@ export const HELP_TOPICS = [
   {
     id: 'reviews',
     group: 'work',
-    title: 'Reviews',
+    title: 'Code reviews and branch scans',
     icon: 'git-pull-request',
     page: { tab: 'reviews', sub: 'code', project: true },
     morePages: [{ tab: 'reviews', sub: 'branch-scans', project: true }],
@@ -639,7 +646,7 @@ export const HELP_TOPICS = [
         heading: 'How to use it',
         steps: true,
         items: [
-          'Connect Jira once under **Connections › Tools & services** (API token or OAuth app).',
+          'Connect Jira once under **My sign-ins › Tools** (API token or OAuth app).',
           'Browse, search and sort the project\'s tickets; open one to read it or jump to Jira.',
           'Click **Start session with this ticket**: the new session dialog opens with the ticket filled in.',
           'When that session changes code, it opens a pull request named after the ticket by itself.',
@@ -659,10 +666,10 @@ export const HELP_TOPICS = [
         heading: 'How to use it',
         steps: true,
         items: [
-          'Connect Gmail once under **Connect › Tools & services**.',
+          'Connect Gmail once under **My sign-ins › Tools**.',
           'The page lists the mail you received today. Click a message to read it.',
           'Click **Summarise mail**: the new session dialog opens with the request filled in. Start it and the agent reads your inbox through the mail tools and reports what needs a reply.',
-          'To have the agent also draft replies, tick **Let agents draft and send email as me** under **Connect › Tools & services**. The drafts appear under **Follow-up drafts** (press **Refresh** once the session finishes).',
+          'To have the agent also draft replies, tick **Let agents draft and send email as me** under **My sign-ins › Tools**. The drafts appear under **Follow-up drafts** (press **Refresh** once the session finishes).',
           'Check each draft: add or remove people in To, Cc and Bcc, edit the text, then press **Send**. You confirm the recipients first, and the agent never sends mail itself.',
         ],
       },
@@ -696,14 +703,14 @@ export const HELP_TOPICS = [
   {
     id: 'create',
     group: 'knowledge',
-    title: 'Create',
+    title: 'Diagrams, documents and decks',
     icon: 'sparkles',
-    page: { tab: 'create', project: true },
-    morePages: [{ tab: 'create', sub: 'documents', project: true }, { tab: 'create', sub: 'diagrams', project: true }, { tab: 'create', sub: 'decks', project: true }],
+    page: { tab: 'create', sub: 'diagrams', project: true },
+    morePages: [{ tab: 'create', sub: 'documents', project: true }, { tab: 'create', sub: 'decks', project: true }],
     summary: 'Generate architecture diagrams, Word documents and slide decks from your repositories and knowledge, and review a solution\'s AWS cost.',
     sections: [
       {
-        heading: 'Tabs',
+        heading: 'What you can generate (under Library)',
         rows: [
           ['Diagrams', 'Architecture diagrams drawn by an agent from your repositories. View, edit, redraw and download.'],
           ['Documents', 'AI-generated Word documents from your repositories and knowledge.'],
@@ -749,7 +756,7 @@ export const HELP_TOPICS = [
         items: [
           'Create folders, upload files, preview them, and download a file, a folder or everything as a ZIP.',
           'In a session the files appear read-only under **Team vault** in the Explorer; your personal files appear under **My vault**.',
-          'Files produced by sessions and Create can be opened from the vault too.',
+          'Files produced by sessions and the Library pages can be opened from the vault too.',
         ],
       },
     ],
@@ -759,17 +766,17 @@ export const HELP_TOPICS = [
   {
     id: 'connections',
     group: 'connect',
-    title: 'Connections',
+    title: 'My sign-ins',
     icon: 'plug',
     page: { tab: 'connect', sub: 'git' },
     morePages: [{ tab: 'connect', sub: 'tools' }, { tab: 'connect', sub: 'telegram' }],
-    summary: 'What the portal signs in to: Git hosts, the Kiro and Claude accounts that run agents, and the tools agents can use.',
+    summary: 'What the portal signs in to for you: Git hosts, the tools agents can use and the Telegram bot. The accounts that run agents are under **AI engines**.',
     sections: [
       {
-        heading: 'Tabs',
+        heading: 'Pages',
         rows: [
-          ['Git connections', 'Saved Git credentials (GitHub, CodeCommit and others) shared across projects, used to clone and push repositories.'],
-          ['Tools & services', 'Jira and Confluence, Google Workspace, and any MCP server the agent can use in a session.'],
+          ['Git', 'Saved Git credentials (GitHub, CodeCommit and others) shared across projects, used to clone and push repositories.'],
+          ['Tools', 'Jira and Confluence, Google Workspace, and any MCP server the agent can use in a session.'],
         ],
       },
       {
@@ -786,14 +793,14 @@ export const HELP_TOPICS = [
   {
     id: 'agent-setup',
     group: 'connect',
-    title: 'Agent setup',
+    title: 'AI engines and agent files',
     icon: 'file-cog',
-    page: { tab: 'config' },
-    morePages: [{ tab: 'config', sub: 'sign-ins' }, { tab: 'config', sub: 'agents' }],
+    page: { tab: 'config', sub: 'agents' },
+    morePages: [{ tab: 'config', sub: 'sign-ins' }],
     summary: 'Your sign-ins for Codex, Kiro and Claude Code, and the `.codex`, `.kiro` and `.claude` files each engine loads in every session you start.',
     sections: [
       {
-        heading: 'Sign-ins (start here)',
+        heading: 'AI engines (start here)',
         rows: [
           ['Kiro: API key', 'You have a Kiro API key from kiro.dev.'],
           ['Kiro: Company sign-in (AWS SSO)', 'Your company gives you Kiro through AWS. You approve a code in your browser.'],
@@ -1067,16 +1074,16 @@ export const HELP_TOPICS = [
       {
         heading: 'Go to (portal)',
         rows: [
-          ['g d', 'Dashboard'], ['g p', 'Projects'], ['g b', 'Inbox'], ['g n', 'Git connections'],
-          ['g j', 'Tools & services'], ['g y', 'Agent sign-ins'], ['g x', 'Agent setup'],
+          ['g d', 'Dashboard'], ['g p', 'All projects'], ['g b', 'Inbox'], ['g n', 'Git sign-ins'],
+          ['g j', 'Tools'], ['g y', 'AI engines'], ['g x', 'Agent files'],
           ['g e', 'API access'], ['g t', 'Settings'], ['g m', 'Users'],
         ],
       },
       {
         heading: 'Go to (project)',
         rows: [
-          ['g s', 'Sessions'], ['g w', 'Workspaces'], ['g r', 'Reviews'], ['g h', 'Tests'],
-          ['g k', 'Knowledge'], ['g c', 'Create'], ['g v', 'Vault'],
+          ['g s', 'Sessions'], ['g w', 'Repositories'], ['g r', 'Code reviews'], ['g h', 'Tests'],
+          ['g k', 'Knowledge'], ['g c', 'Documents, diagrams or decks'], ['g v', 'Vault'],
         ],
       },
       {
@@ -1098,7 +1105,7 @@ export const HELP_TOPICS = [
       {
         heading: 'Problems and fixes',
         rows: [
-          ['Engine "Not set up yet"', 'Add a sign-in under **Agent setup › Sign-ins**, or ask an admin to set the portal AI provider.'],
+          ['Engine "Not set up yet"', 'Add a sign-in under **My sign-ins › AI engines**, or ask an admin to set the portal AI provider.'],
           ['Delegation limit reached', 'Wait for a child session to finish, or ask an admin to raise the limit in **Settings › Sessions**.'],
           ['Scan not allowed', 'Branch scans need an admin to add you to the full-scan allowlist. PR reviews still work.'],
           ['Browser not available for tests', 'The server has no browser for end-to-end tests; ask your admin.'],

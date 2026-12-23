@@ -653,8 +653,8 @@ export function GeneratedDocs({ projectId }) {
                     {d.status === 'failed' && d.error && (
                       <div style={{ fontSize: '0.75rem', color: 'var(--danger)', marginTop: 2 }}>
                         {d.error}
-                        {/Workspaces → AWS/.test(d.error) && <> <a href={`#/p/${projectId}/settings/aws`}>Update AWS keys</a></>}
-                        {/Workspaces → Repositories/.test(d.error) && <> <a href={`#/p/${projectId}/settings/repositories`}>Update repository sign-in</a></>}
+                        {/(Workspaces|Project settings) → AWS/.test(d.error) && <> <a href={`#/p/${projectId}/settings/aws`}>Update AWS keys</a></>}
+                        {/(Workspaces|Project settings) → Repositories/.test(d.error) && <> <a href={`#/p/${projectId}/settings/repositories`}>Update repository sign-in</a></>}
                       </div>
                     )}
                   </td>

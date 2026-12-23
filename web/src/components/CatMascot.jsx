@@ -24,7 +24,7 @@ export const CAT_TIPS = [
   'Upload a file to the Vault once, and every run gets a copy.',
   'A session can push its changes to a new branch or open a pull request.',
   'Loop specs repeat a goal until it is done, blocked or out of budget.',
-  'Auto-fix lives in each project’s Setup tab. It is off until you turn it on.',
+  'Auto-fix is under Quality in the left menu. It is off until you turn it on.',
 ];
 
 const SHOW_AFTER_MS = 2000;

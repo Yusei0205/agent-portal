@@ -209,7 +209,7 @@ function AdminInbox() {
       </div>
       {list.data && !list.data.target ? (
         <p className="muted small">
-          To let an agent work on feedback, add the portal's own repository to a project (Workspaces → Repositories), then use <em>Send to agent</em> on any
+          To let an agent work on feedback, add the portal's own repository to a project (Project settings → Repositories), then use <em>Send to agent</em> on any
           item and pick that repository. It is remembered for next time.
         </p>
       ) : null}

@@ -1400,7 +1400,7 @@ export function registerScanRoutes(): void {
     if (!effectiveProvider) {
       const mode = getSettings().provider.mode;
       sendJson(res, 400, {
-        error: `No review provider is configured for scans. The current portal provider ("${mode}") does not support code review. Add your own Claude, Kiro or Codex sign-in (Agent setup › Sign-ins), or configure Anthropic, Bedrock or LiteLLM in Settings › Provider.`,
+        error: `No review provider is configured for scans. The current portal provider ("${mode}") does not support code review. Add your own Claude, Kiro or Codex sign-in (My sign-ins › AI engines), or configure Anthropic, Bedrock or LiteLLM in Settings › Provider.`,
         reason: 'no_provider',
       });
       return;

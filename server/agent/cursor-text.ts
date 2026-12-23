@@ -25,7 +25,7 @@ export async function callCursorText(prompt: string, userId: string | null, mode
 
   const arn = process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN;
   if (arn) {
-    if (!auth.apiKey && !auth.authToken) throw new HttpError(400, 'Cloud Cursor needs a Cursor API key or login token. Add one under Credentials, or set the portal Cursor key in Settings.');
+    if (!auth.apiKey && !auth.authToken) throw new HttpError(400, 'Cloud Cursor needs a Cursor API key or login token. Add one under My sign-ins › AI engines, or set the portal Cursor key in Settings.');
     const { invokeAgentCoreOneShot } = await import('./kiro-agentcore.ts');
     const secrets = [auth.apiKey, auth.authToken].filter((s): s is string => Boolean(s));
     const signal = AbortSignal.timeout(TIMEOUT_MS);

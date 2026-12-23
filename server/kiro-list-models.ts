@@ -160,7 +160,7 @@ export async function spawnKiroListModels(
         const isExpired = tail.includes('expired') || tail.includes('token') ||
           tail.includes('sign in') || tail.includes('login');
         const errMsg = isExpired
-          ? `Kiro sign-in has expired. Please re-authenticate in Credentials. (${tail.slice(0, 100)})`
+          ? `Kiro sign-in has expired. Please re-authenticate in My sign-ins › AI engines. (${tail.slice(0, 100)})`
           : `kiro-cli exited with code ${code}. ${tail.slice(0, 200)}`.trim();
         resolve({ models: [], error: errMsg });
         return;

@@ -8,43 +8,44 @@ import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 
 // ── Page catalogue ────────────────────────────────────────────────────────────
 
-// What the palette says about a section beyond its name. `id` keeps the id a page had before the menu changed.
+// What the palette says about a section beyond its name. `id` keeps the id a page had before the menu changed;
+// `keywords` are the names a page was known by, so the palette and the cat still find it.
 const DETAILS = {
-  overview:       { description: 'Project status and setup steps' },
+  overview:       { description: 'Project status and setup steps', keywords: ['setup', 'project setup'] },
   sessions:       { description: 'Start and manage agent sessions', keys: 'g s' },
   workflows:      { description: 'Scheduled and triggered agent runs' },
   'loop-specs':   { description: 'Specs that drive delegated sessions' },
   tickets:        { description: 'Jira tickets for this project' },
   mail:           { description: 'Project mail' },
-  'code-reviews': { id: 'goto_reviews', description: 'Code reviews, branch scans & dashboard', keys: 'g r' },
-  'branch-scans': { description: 'Whole-branch code scans' },
+  'code-reviews': { id: 'goto_reviews', description: 'Code reviews, branch scans & dashboard', keys: 'g r', keywords: ['reviews'] },
+  'branch-scans': { description: 'Whole-branch code scans', keywords: ['reviews branch scans'] },
   tests:          { description: 'AI-assisted end-to-end and API tests', keys: 'g h' },
   'api-simulation': { description: 'A stand-in for an API that is not ready' },
-  pipelines:      { description: 'CI runs and delivery' },
-  autofix:        { description: 'Fix failing checks automatically' },
-  readiness:      { description: 'Readiness checklist' },
+  pipelines:      { description: 'CI runs and delivery', keywords: ['setup pipelines'] },
+  autofix:        { description: 'Fix failing checks automatically', keywords: ['setup auto-fix'] },
+  readiness:      { description: 'Readiness checklist', keywords: ['setup checklists'] },
   knowledge:      { description: 'Documents, decisions and learning', keys: 'g k' },
   learn:          { description: 'Learning material and quizzes' },
   vault:          { id: 'goto_vault_proj', description: 'Project secrets and files', keys: 'g v' },
-  documents:      { description: 'Generate Word documents' },
-  diagrams:       { id: 'goto_create', description: 'Generate diagrams, docs and decks', keys: 'g c' },
-  decks:          { description: 'Generate slide decks and videos' },
-  blueprints:     { description: 'Plans drawn as diagrams and tasks' },
-  'cost-reviews': { description: 'AWS cost and architecture reviews' },
+  documents:      { description: 'Generate Word documents', keywords: ['create'] },
+  diagrams:       { id: 'goto_create', description: 'Draw architecture and flow diagrams', keys: 'g c', keywords: ['create'] },
+  decks:          { description: 'Generate slide decks and videos', keywords: ['create', 'video'] },
+  blueprints:     { description: 'Plans drawn as diagrams and tasks', keywords: ['create blueprints'] },
+  'cost-reviews': { description: 'AWS cost and architecture reviews', keywords: ['create cost review'] },
   'code-map':     { description: 'Functions, classes and files and how they connect' },
-  repositories:   { id: 'goto_workspaces', description: 'Git workspace checkouts', keys: 'g w' },
-  team:           { description: 'Members and what they may do' },
-  aws:            { description: 'AWS accounts for this project' },
+  repositories:   { id: 'goto_workspaces', description: 'Git repositories and named groups of them', keys: 'g w', keywords: ['workspaces', 'setup repositories'] },
+  team:           { description: 'Members and what they may do', keywords: ['setup team', 'permissions'] },
+  aws:            { description: 'AWS accounts for this project', keywords: ['workspaces aws', 'connections aws'] },
   alerts:         { description: 'Deploy failure alerts' },
-  'pull-requests': { description: 'Pull request checks and merging' },
+  'pull-requests': { description: 'Pull request checks and merging', keywords: ['setup pull requests'] },
   dashboard:      { description: 'Portal-wide overview', keys: 'g d' },
   projects:       { description: 'All your projects', keys: 'g p' },
   inbox:          { description: 'Pending PR-review notifications', keys: 'g b' },
-  git:            { id: 'goto_connections', description: 'Git hosts used to clone repositories', keys: 'g n' },
-  engines:        { id: 'goto_credentials', description: 'Your Codex, Kiro and Claude accounts', keys: 'g y' },
-  tools:          { id: 'goto_integrations', description: 'Portal-wide MCP tools and services, Jira and Google', keys: 'g j' },
+  git:            { id: 'goto_connections', description: 'Git hosts used to clone repositories', keys: 'g n', keywords: ['connections', 'git connections', 'connect'] },
+  engines:        { id: 'goto_credentials', description: 'Your Codex, Kiro and Claude accounts', keys: 'g y', keywords: ['agent sign-ins', 'agent setup sign-ins', 'credentials'] },
+  tools:          { id: 'goto_integrations', description: 'MCP tools and services, Jira and Google', keys: 'g j', keywords: ['connections', 'tools and services', 'integrations'] },
   telegram:       { description: 'Telegram bot' },
-  'agent-files':  { id: 'goto_config', description: 'Edit ~/.codex, ~/.kiro and ~/.claude config', keys: 'g x' },
+  'agent-files':  { id: 'goto_config', description: 'Edit ~/.codex, ~/.kiro and ~/.claude config', keys: 'g x', keywords: ['agent setup', 'configuration'] },
   profile:        { description: 'Your account' },
   usage:          { description: 'Dollars, credits and tokens by person, project and day', keys: 'g u' },
   api:            { description: 'Personal access tokens and MCP URL', keys: 'g e' },
@@ -97,7 +98,8 @@ function itemMatchesQuery(item, query) {
   if (!query) return true;
   return (
     fuzzyMatch(query, item.label) ||
-    (item.description && fuzzyMatch(query, item.description))
+    (item.description && fuzzyMatch(query, item.description)) ||
+    !!item.keywords?.some((k) => fuzzyMatch(query, k))
   );
 }
 

@@ -107,10 +107,10 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={workspace ? 'Edit workspace' : 'New workspace'}>
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={workspace ? 'Edit group' : 'New group'}>
       <div className="modal">
         <div className="modal-header">
-          <h2>{workspace ? 'Edit workspace' : 'New workspace'}</h2>
+          <h2>{workspace ? 'Edit group' : 'New group'}</h2>
           <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
             <Icon name="x" size={16} />
           </button>
@@ -162,7 +162,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
                 Session defaults
               </label>
               <p className="field-hint" style={{ marginBottom: 8 }}>
-                Pre-fill engine, agent, and model when this workspace is selected in new sessions.
+                Pre-fill engine, agent, and model when this group is selected in new sessions.
               </p>
               <div className="stack" style={{ gap: 8 }}>
                 <div className="field">
@@ -269,7 +269,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
           <div className="modal-footer">
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving…' : workspace ? 'Save changes' : 'Create workspace'}
+              {saving ? 'Saving…' : workspace ? 'Save changes' : 'Create group'}
             </button>
           </div>
         </form>
@@ -316,7 +316,7 @@ export function WorkspacesList({ projectId, repos }) {
   }, [load]);
 
   const deleteWorkspace = async (ws) => {
-    if (!await requestConfirm(`Delete workspace "${ws.name}"?`, 'Delete', 'danger')) return;
+    if (!await requestConfirm(`Delete group "${ws.name}"?`, 'Delete', 'danger')) return;
     try {
       await api.delete(`/api/projects/${projectId}/workspaces/${ws.id}`);
       setWorkspaces((prev) => prev.filter((w) => w.id !== ws.id));

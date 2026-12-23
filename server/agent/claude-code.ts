@@ -329,19 +329,19 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
     if (mode === 'anthropic') {
       throw new HttpError(
         400,
-        'No Anthropic API key configured. Add one in Settings › Provider › Anthropic API key, or add a credential in Credentials.',
+        'No Anthropic API key configured. Add one in Settings › Provider › Anthropic API key, or add a credential in My sign-ins › AI engines.',
       );
     }
     if (mode === 'bedrock') {
       throw new HttpError(
         400,
         'Amazon Bedrock is selected but AWS credentials are not configured. ' +
-          'Set them in Settings › Provider › Amazon Bedrock, or add a Bedrock credential in Credentials.',
+          'Set them in Settings › Provider › Amazon Bedrock, or add a Bedrock credential in My sign-ins › AI engines.',
       );
     }
     throw new HttpError(
       400,
-      'No Claude Code credentials configured. Add a credential in Credentials, or configure the provider in Settings.',
+      'No Claude Code credentials configured. Add a credential in My sign-ins › AI engines, or configure the provider in Settings.',
     );
   }
 

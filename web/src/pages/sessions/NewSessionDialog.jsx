@@ -2,7 +2,7 @@
  * New session dialog (F6 parity).
  *
  * Enhancements:
- *   - Workspace picker with "Playground (no workspace)" option
+ *   - Workspace picker with "Playground (no group)" option
  *   - Engine cards disabled with setup link when no credential AND no portal provider
  *   - Agent picker from GET /api/user-config/agents?engine=
  *   - Model picker for Kiro and Claude Code: calls GET /api/engines/:engine/models,
@@ -93,7 +93,7 @@ export function AgentPicker({ engine, value, onChange }) {
             <option value="">Engine default</option>
             {/* Workspace default not in loaded list — keep it selectable */}
             {value && !agents.some((a) => a.name === value) && (
-              <option key="__ws_agent__" value={value}>{value} (from workspace)</option>
+              <option key="__ws_agent__" value={value}>{value} (from group)</option>
             )}
             {agents.map((a) => (
               <option key={a.name} value={a.name}>
@@ -186,7 +186,7 @@ export function ModelPicker({ engine, credentialId, value, onChange }) {
           <option value="">Engine default</option>
           {/* Workspace default not in loaded list — keep it selectable */}
           {value && !models.some((m) => m.id === value) && (
-            <option key="__ws_model__" value={value}>{value} (from workspace)</option>
+            <option key="__ws_model__" value={value}>{value} (from group)</option>
           )}
           <ModelOptions models={models} />
         </select>
@@ -385,13 +385,13 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
     const available = isEngineAvailable(defEngine);
     if (!available) {
       const label = defEngine === 'kiro' ? 'Kiro' : defEngine === 'claude-code' ? 'Claude Code' : defEngine === 'cursor' ? 'Cursor' : defEngine;
-      setWsDefaultNote(`Engine "${label}" from workspace "${ws.name}" is not set up — no credential found.`);
+      setWsDefaultNote(`Engine "${label}" from group "${ws.name}" is not set up — no credential found.`);
       return;
     }
     setEngine(defEngine);
     if (ws.default_agent) setLeadAgent(ws.default_agent);
     if (ws.default_model) setModel(ws.default_model);
-    setWsDefaultNote(`Defaults from workspace ${ws.name}`);
+    setWsDefaultNote(`Defaults from group ${ws.name}`);
   }
 
   // Check if engine is available
@@ -414,8 +414,8 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
     const all = ws.repo_ids || [];
     // Repositories that no longer exist in the project cannot be cloned: leave them out and say so.
     const ids = all.filter((id) => repos.some((r) => r.id === id));
-    if (all.length > 0 && ids.length === 0) return 'The repositories of this workspace no longer exist. Edit the workspace (Workspaces page) to pick the current ones.';
-    if (ids.length === 0) return 'No repositories in this workspace.';
+    if (all.length > 0 && ids.length === 0) return 'The repositories of this group no longer exist. Edit the group (Project settings › Repositories) to pick the current ones.';
+    if (ids.length === 0) return 'No repositories in this group.';
     const names = ids
       .map((id) => repos.find((r) => r.id === id)?.name ?? id)
       .join(', ');
@@ -601,16 +601,16 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
             </div>
           </fieldset>
 
-          {/* Workspace */}
+          {/* Group of repositories */}
           {(workspaces.length > 0 || readyRepos.length > 0) && (
             <div className="field">
-              <label htmlFor="ns-workspace">Workspace</label>
+              <label htmlFor="ns-workspace">Group</label>
               <select
                 id="ns-workspace"
                 value={workspaceId}
                 onChange={(e) => selectWorkspace(e.target.value)}
               >
-                <option value="">Playground (no workspace)</option>
+                <option value="">Playground (no group)</option>
                 {workspaces.map((w) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
@@ -798,7 +798,7 @@ export function NewSessionDialog({ project, repos = [], workspaces = [], onClose
           {preflight && !error && (
             <div className="error-note" role="alert">
               <strong>This sign-in did not pass a check ({preflight.runsAs || 'sign-in'}).</strong> {preflight.message}{' '}
-              Pick another sign-in or fix it under <a href="#/config/sign-ins" onClick={() => onClose()}>Agent setup › Sign-ins</a>,
+              Pick another sign-in or fix it under <a href="#/config/sign-ins" onClick={() => onClose()}>My sign-ins › AI engines</a>,
               or press Start session again to go ahead anyway.
             </div>
           )}

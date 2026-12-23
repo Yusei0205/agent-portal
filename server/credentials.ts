@@ -779,7 +779,7 @@ async function buildEnvFromCred(cred: CredentialRow): Promise<Record<string, str
   const label = `"${String(cred.name)}" (${String(cred.engine)}/${mode})`;
 
   if (String(cred.engine) === 'cursor') {
-    if (!cred.secret_enc) throw new HttpError(400, `Cursor credential ${label} has no key stored. Update it in Credentials.`);
+    if (!cred.secret_enc) throw new HttpError(400, `Cursor credential ${label} has no key stored. Update it in My sign-ins › AI engines.`);
     if (mode === 'login_token') {
       // A login token lasts about 60 days; say so plainly instead of letting the CLI fail with a generic sign-in error.
       const left = daysLeft(extra.tokenExpiry);
@@ -795,7 +795,7 @@ async function buildEnvFromCred(cred: CredentialRow): Promise<Record<string, str
   if (String(cred.engine) === 'kiro') {
     if (mode === 'api_key') {
       if (!cred.secret_enc) {
-        throw new HttpError(400, `Kiro credential ${label} has no API key stored. Update it in Credentials.`);
+        throw new HttpError(400, `Kiro credential ${label} has no API key stored. Update it in My sign-ins › AI engines.`);
       }
       let val: string;
       try { val = decrypt(String(cred.secret_enc), config.secretKey); }
@@ -817,7 +817,7 @@ async function buildEnvFromCred(cred: CredentialRow): Promise<Record<string, str
       if (!extra.clientId && !extra.signedInAt) {
         throw new HttpError(400,
           `Kiro Identity Center credential ${label} was created with outdated authentication scopes. ` +
-          `Use Sign in again in Credentials to re-authenticate.`,
+          `Use Sign in again in My sign-ins › AI engines to re-authenticate.`,
         );
       }
 

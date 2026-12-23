@@ -116,7 +116,7 @@ function RunOptions({ projectId, engine, agents, value, onChange }) {
       {value.trustTools && <span className="muted small" style={{ flexBasis: '100%' }}>The agent can run commands and change files without asking, as you. Only for workflows you trust.</span>}
     </fieldset>
     <fieldset className="automation-repos"><legend>Integrations (MCP tools)</legend>
-      {items === null ? <span className="muted">Loading…</span> : items.length === 0 ? <span className="muted">This project has no MCP integrations. Add one under Connections › Tools &amp; services.</span> : <>
+      {items === null ? <span className="muted">Loading…</span> : items.length === 0 ? <span className="muted">This project has no MCP integrations. Add one under My sign-ins › Tools.</span> : <>
         <label><input type="radio" name="run-integrations" checked={!custom} onChange={() => onChange({ ...value, integrationIds: null })} />Project default ({enabled.length} enabled)</label>
         <label><input type="radio" name="run-integrations" checked={custom} onChange={() => onChange({ ...value, integrationIds: enabled.map((i) => i.id) })} />Choose</label>
         {custom && <span style={{ flexBasis: '100%', display: 'flex', gap: 16, flexWrap: 'wrap' }}>{items.map((i) => <label key={i.id}><input type="checkbox" checked={isOn(i)} onChange={() => toggle(i)} />{i.name}</label>)}</span>}
@@ -415,7 +415,7 @@ export default function Automations({ projectId }) {
           <label>Time limit (minutes)<input type="number" min="1" max="1440" value={graph.timeoutMinutes} onChange={(e) => updateGraph({ timeoutMinutes: Number(e.target.value) })} /></label>
           <label>USD budget (optional)<input type="number" min="0.01" max="1000" step="0.01" value={graph.budgetUsd ?? ''} disabled={['codex', 'kiro', 'cursor'].includes(graph.engine)} onChange={(e) => updateGraph({ budgetUsd: e.target.value ? Number(e.target.value) : null })} /></label>
         </div>
-        <fieldset className="automation-repos"><legend>Repositories</legend>{repos.length ? repos.map((r) => <label key={r.id}><input type="checkbox" checked={graph.repoIds.includes(r.id)} onChange={(e) => updateGraph({ repoIds: e.target.checked ? [...graph.repoIds, r.id] : graph.repoIds.filter((id) => id !== r.id) })} />{r.name}</label>) : <span className="muted">Connect a repository in Workspaces to use it here.</span>}</fieldset>
+        <fieldset className="automation-repos"><legend>Repositories</legend>{repos.length ? repos.map((r) => <label key={r.id}><input type="checkbox" checked={graph.repoIds.includes(r.id)} onChange={(e) => updateGraph({ repoIds: e.target.checked ? [...graph.repoIds, r.id] : graph.repoIds.filter((id) => id !== r.id) })} />{r.name}</label>) : <span className="muted">Connect a repository in Project settings › Repositories to use it here.</span>}</fieldset>
       </details>
       <div className="automation-builder">
         <aside className="automation-palette"><h2>Steps</h2>{Object.entries(kinds).map(([kind, label]) => <button className="btn" key={kind} onClick={() => addNode(kind)}>+ {label}</button>)}<p className="muted">Drag steps to arrange them. Drag between handles to connect. Select a step or a connection and press Delete (or use Delete step in its settings) to remove it.</p></aside>

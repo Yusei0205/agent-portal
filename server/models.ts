@@ -424,7 +424,7 @@ export async function getEngineModels(
       }
       client = await openUserCodex(userId);
       const account = await client.request('account/read', { refreshToken: false });
-      if (account.account?.type !== 'chatgpt') return { models: [], source: 'codex', runsAs, error: 'Sign in to Codex in Connect > Agent sign-ins.' };
+      if (account.account?.type !== 'chatgpt') return { models: [], source: 'codex', runsAs, error: 'Sign in to Codex in My sign-ins › AI engines.' };
       const models: EngineModelEntry[] = [];
       let cursor: string | null = null;
       do {
@@ -434,7 +434,7 @@ export async function getEngineModels(
       } while (cursor);
       return toCache('codex', userId, { models, source: 'codex', runsAs });
     } catch {
-      return { models: [], source: 'codex', runsAs, error: 'Could not list Codex models. Check Codex installation and sign-in in Connect > Agent sign-ins.' };
+      return { models: [], source: 'codex', runsAs, error: 'Could not list Codex models. Check Codex installation and sign-in in My sign-ins › AI engines.' };
     } finally { client?.close(); }
   }
 
@@ -520,7 +520,7 @@ export async function getEngineModels(
           });
         }
         if (!cred.secret_enc) {
-          return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Kiro API key credential has no secret stored. Update it in Credentials.' });
+          return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Kiro API key credential has no secret stored. Update it in My sign-ins › AI engines.' });
         }
         let key: string;
         try { key = decrypt(String(cred.secret_enc), config.secretKey); }
@@ -538,7 +538,7 @@ export async function getEngineModels(
         if (!origExtra.clientId && !origExtra.signedInAt) {
           return toCache(engine, cacheId, {
             models: [], source: 'none', runsAs,
-            error: 'Kiro IAM Identity Center credential was created with outdated scopes. Click Sign in again in Credentials to re-authenticate.',
+            error: 'Kiro IAM Identity Center credential was created with outdated scopes. Click Sign in again in My sign-ins › AI engines to re-authenticate.',
           });
         }
 
@@ -767,7 +767,7 @@ export async function getEngineModels(
     if (mine) {
       return toCache(engine, cacheId, { models: SUBSCRIPTION_MODELS, source: 'static', runsAs: { kind: 'credential', label: String(mine.name) } });
     }
-    return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'No Claude Code sign-in is set up. Add one in Connect > Agent sign-ins.' });
+    return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'No Claude Code sign-in is set up. Add one in My sign-ins › AI engines.' });
   }
 
   return { models: [], source: 'none', runsAs: { kind: 'portal', label: 'Unknown' }, error: `Unknown engine: ${engine}` };

@@ -53,7 +53,7 @@ export async function resolveCreateAi(userId: string, body: Record<string, unkno
   const credentialId = typeof body.credentialId === 'string' ? body.credentialId.trim() : '';
   if (credentialId === CODEX_ACCOUNT_ID) {
     const { hasCodexLogin } = await import('./codex-auth.ts');
-    if (!(await hasCodexLogin(userId))) throw badRequest('Sign in to Codex first under Agent setup › Sign-ins, or pick another sign-in.');
+    if (!(await hasCodexLogin(userId))) throw badRequest('Sign in to Codex first under My sign-ins › AI engines, or pick another sign-in.');
     return { engine: 'codex', credential_id: null, model: requestedModel };
   }
   if (credentialId) {
@@ -71,7 +71,7 @@ export async function resolveCreateAi(userId: string, body: Record<string, unkno
   if (first) return { engine: first.engine as 'kiro' | 'claude-code', credential_id: first.id, model: requestedModel };
 
   if (runsInCloud()) {
-    throw badRequest('Add a Kiro or Claude sign-in under Connect › Agent sign-ins first. An agent has to write the file, and it needs a sign-in to run.');
+    throw badRequest('Add a Kiro or Claude sign-in under My sign-ins › AI engines first. An agent has to write the file, and it needs a sign-in to run.');
   }
   return { engine: 'demo', credential_id: null, model: '' };
 }

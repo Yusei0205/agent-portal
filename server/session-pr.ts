@@ -644,7 +644,7 @@ async function runPullRequestSteps(
     if (reviewEngine) {
       const { credentialIdForEngine } = await import('./create-ai.ts');
       credentialId = await credentialIdForEngine(reviewer, reviewEngine);
-      if (!credentialId) throw new Error(`This project reviews pull requests with ${reviewEngine === 'claude-code' ? 'Claude' : reviewEngine === 'kiro' ? 'Kiro' : reviewEngine === 'cursor' ? 'Cursor' : 'Codex'}, but you have no such sign-in (Agent setup › Sign-ins).`);
+      if (!credentialId) throw new Error(`This project reviews pull requests with ${reviewEngine === 'claude-code' ? 'Claude' : reviewEngine === 'kiro' ? 'Kiro' : reviewEngine === 'cursor' ? 'Cursor' : 'Codex'}, but you have no such sign-in (My sign-ins › AI engines).`);
     }
     if (!reviewEngine && sessionAutoMerge(workflowId)) {
       const { credentialIdForEngine } = await import('./create-ai.ts');
