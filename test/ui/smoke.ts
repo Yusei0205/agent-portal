@@ -1651,14 +1651,15 @@ async function main() {
     }, page);
     } // end §7 insights
 
-    // ── 8. Setup (ProjectHub) ─────────────────────────────────────────────
+    // ── 8. Setup (Overview) ─────────────────────────────────────────────
     if (sectionEnabled('setup')) {
     console.log('\n8. Setup');
     currentSectionId = '8';
     await test('Setup overview renders the setup steps and prerequisites, without tabs', async (p) => {
       await goto(p, `/p/${projectId}/overview`, 1200);
       await assertNoPlaceholder(p);
-      await p.getByRole('heading', { level: 1, name: 'Setup' }).waitFor({ timeout: T.long });
+      await p.getByRole('heading', { level: 1 }).waitFor({ timeout: T.long });
+      await p.getByRole('heading', { name: 'Repositories', exact: true }).waitFor({ timeout: T.long });
       await p.getByRole('region', { name: 'Project setup' }).waitFor({ timeout: T.long });
       await p.getByRole('heading', { name: 'Before agents can run' }).waitFor({ timeout: T.long });
       if (await p.getByRole('tab').count() !== 0) throw new Error('The old Setup tabs are still there');

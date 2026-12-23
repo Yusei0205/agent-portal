@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 
+/** What `user` may do in a project with these members (the server decides again on every write). */
+export function projectRights(members, user) {
+  const mine = members.find((m) => m.user_id === user?.id);
+  const isAdmin = Boolean(user?.is_admin);
+  return {
+    canEdit: isAdmin || ['editor', 'owner'].includes(String(mine?.access ?? mine?.role ?? '')),
+    canManage: isAdmin || String(mine?.access ?? '') === 'owner',
+  };
+}
+
 /**
  * A project with its members and repositories, and what `user` may do in it (the server decides again on every write).
  * `canEdit`: editors, owners and admins. `canManage`: owners and admins.
@@ -23,13 +33,10 @@ export function useProjectAccess(projectId, user) {
 
   const setMembers = useCallback((next) => setData((d) => ({ ...d, members: next(d.members) })), []);
 
-  const mine = data.members.find((m) => m.user_id === user?.id);
-  const isAdmin = Boolean(user?.is_admin);
   return {
     ...data,
     setMembers,
     reload,
-    canEdit: isAdmin || ['editor', 'owner'].includes(String(mine?.access ?? mine?.role ?? '')),
-    canManage: isAdmin || String(mine?.access ?? '') === 'owner',
+    ...projectRights(data.members, user),
   };
 }

@@ -60,3 +60,13 @@ export function setupProgress(steps) {
     loading: steps.some((x) => x.state === 'loading'),
   };
 }
+
+/** What the last scan knows about one repository (`checklist.analysis` of its id). Claims nothing the scan did not check. */
+export function repoChecks(analysis) {
+  if (!analysis) return 'Not scanned yet';
+  const findings = Object.values(analysis.findings ?? {});
+  const missing = findings.filter((f) => f.state === 'missing').length;
+  if (missing) return `${missing} missing`;
+  if (analysis.status !== 'ready') return 'Not checked here';
+  return findings.length && !analysis.warnings?.length ? 'Nothing missing' : 'Not fully checked';
+}

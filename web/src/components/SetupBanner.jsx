@@ -4,7 +4,7 @@ const key = (projectId) => `setup-banner-dismissed:${projectId}`;
 const dismissed = (projectId) => { try { return sessionStorage.getItem(key(projectId)) === '1'; } catch { return false; } };
 
 /**
- * Reminds about open required setup steps on Sessions and Workspaces. Never blocks.
+ * Reminds about open required setup steps on Sessions and some Project settings pages. Never blocks.
  * progress: setupProgress() for this project, loaded once in App and shared with the menu.
  */
 export function SetupBanner({ projectId, progress }) {

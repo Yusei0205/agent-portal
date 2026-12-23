@@ -7,6 +7,7 @@ import { useToast, ToastShelf } from '../../components/Toast.jsx';
 import { ModuleLayout } from '../../components/ModuleLayout.jsx';
 import { NewSessionDialog } from '../sessions/NewSessionDialog.jsx';
 import { syncGoal } from '../../lib/repoSync.js';
+import { isRepoInProgress, useRepoProgress, withProgress } from '../../lib/useRepoProgress.js';
 import { GraphExcludes } from './GraphExcludes.jsx';
 import { AddReposModal } from './AddRepositories.jsx';
 import { WorkspacesList } from '../Workspaces.jsx';
@@ -31,11 +32,6 @@ function StatusBadge({ status }) {
 const PHASE_ORDER = ['connecting','counting','compressing','receiving','resolving','checkout','finalizing'];
 const STEP_PHASES = ['connecting','receiving','resolving','checkout'];
 const STEP_LABELS = { connecting:'Connecting', receiving:'Receiving', resolving:'Resolving', checkout:'Checkout' };
-
-/** True while any operation (clone or re-sync) is running on this repo. */
-function isRepoInProgress(r) {
-  return r.status === 'cloning' || r.status === 'syncing' || r.progress != null;
-}
 
 /** "45s" or "1m 12s" since startedAt ISO string. */
 function formatElapsed(startedAt) {
@@ -326,97 +322,41 @@ export function Repositories({ projectId, selectedId }) {
   const [liveMessage, setLiveMessage] = useState('');  // aria-live announcement text
 
   // ── Progress polling ─────────────────────────────────────────────────────
-  // anyInProgress flips true → false as repos finish, which both starts and
-  // stops the effect.  Visibility pausing and cleanup are handled inside.
+  // anyInProgress flips true → false as repos finish, which both starts and stops it.
   const anyInProgress = (repos ?? []).some(isRepoInProgress);
 
-  useEffect(() => {
-    if (!anyInProgress) return;
-
-    let active = true;
-    let timer  = null;
-
-    const poll = async () => {
-      if (!active) return;
-      // Pause while tab is hidden; resume on visibilitychange (see listener below)
-      if (document.visibilityState === 'hidden') {
-        timer = setTimeout(poll, 1500);
-        return;
-      }
-
-      try {
-        const r = await api.get(`/api/projects/${projectId}/repos/progress`);
-        if (!active) return;
-
-        const progressList = r.repos || [];
-        const stillActive  = progressList.some(isRepoInProgress);
-
-        // Merge lightweight progress snapshot into full repo list
-        setRepos((prev) =>
-          prev.map((repo) => {
-            const upd = progressList.find((p) => p.id === repo.id);
-            if (!upd) return repo;
-            return {
-              ...repo,
-              status:     upd.status,
-              progress:   upd.progress    ?? null,
-              last_error: upd.lastError   ?? repo.last_error,
-            };
-          }),
-        );
-
-        if (!stillActive && progressList.length > 0) {
-          // All repos done — full refresh to pick up last_synced_at / default branch.
-          // Not guarded by `active` so it fires even after effect cleanup.
-          const doneIds = progressList.map((p) => p.id);
-          api.get(`/api/projects/${projectId}/repos`)
-            .then((full) => {
-              setRepos(full.repos || []);
-              const synced = {};
-              const failed = [];
-              for (const repo of (full.repos || [])) {
-                if (!doneIds.includes(repo.id)) continue;
-                if (repo.status === 'ready') synced[repo.id] = true;
-                if (repo.status === 'error') failed.push(repo.name);
-              }
-              if (Object.keys(synced).length > 0) {
-                const names = (full.repos || [])
-                  .filter((repo) => synced[repo.id])
-                  .map((repo)  => repo.name)
-                  .join(', ');
-                setJustSynced(synced);
-                setLiveMessage(`${names} synced successfully`);
-                setTimeout(() => { setJustSynced({}); setLiveMessage(''); }, 3500);
-              }
-              if (failed.length > 0) {
-                setLiveMessage(`Sync failed for: ${failed.join(', ')}`);
-                setTimeout(() => setLiveMessage(''), 5000);
-              }
-            })
-            .catch(() => {});
-          return; // stop polling loop
+  useRepoProgress(projectId, anyInProgress, (progressList, done) => {
+    // Merge lightweight progress snapshot into full repo list
+    setRepos((prev) => prev.map((repo) => withProgress(repo, progressList)));
+    if (!done) return;
+    // All repos done — full refresh to pick up last_synced_at / default branch.
+    const doneIds = progressList.map((p) => p.id);
+    api.get(`/api/projects/${projectId}/repos`)
+      .then((full) => {
+        setRepos(full.repos || []);
+        const synced = {};
+        const failed = [];
+        for (const repo of (full.repos || [])) {
+          if (!doneIds.includes(repo.id)) continue;
+          if (repo.status === 'ready') synced[repo.id] = true;
+          if (repo.status === 'error') failed.push(repo.name);
         }
-      } catch { /* non-fatal — keep trying */ }
-
-      timer = setTimeout(poll, 1500);
-    };
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        clearTimeout(timer);
-        poll();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    poll();
-
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyInProgress, projectId]);
+        if (Object.keys(synced).length > 0) {
+          const names = (full.repos || [])
+            .filter((repo) => synced[repo.id])
+            .map((repo)  => repo.name)
+            .join(', ');
+          setJustSynced(synced);
+          setLiveMessage(`${names} synced successfully`);
+          setTimeout(() => { setJustSynced({}); setLiveMessage(''); }, 3500);
+        }
+        if (failed.length > 0) {
+          setLiveMessage(`Sync failed for: ${failed.join(', ')}`);
+          setTimeout(() => setLiveMessage(''), 5000);
+        }
+      })
+      .catch(() => {});
+  });
 
   // With a filter on and no repository in the address, pin the shown one so its change does not drop it from the list.
   const pin = (repoId) => {

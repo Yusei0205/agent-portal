@@ -1,0 +1,18 @@
+/* The project Overview. Theme tokens only, so every template works. */
+.ov-next p { margin: 0; }
+.ov-repos th { white-space: nowrap; }
+.ov-repos td { overflow-wrap: break-word; }
+/* a long error wraps under the state instead of squeezing the other columns */
+.ov-repos .error-note { display: block; max-width: 28rem; margin: 6px 0; overflow-wrap: anywhere; }
+.ov-repos a { color: var(--link, var(--accent)); }
+
+/* On a phone each repository is a block of labelled lines, so nothing scrolls sideways. */
+@media (max-width: 700px) {
+  .table.ov-repos { display: block; overflow-x: visible; }
+  .ov-repos thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ov-repos tbody, .ov-repos tr { display: block; }
+  .ov-repos tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .ov-repos td { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border: 0; padding: 3px 0; }
+  .ov-repos td::before { content: attr(data-label); flex: 0 0 6.5rem; color: var(--ink-3); }
+  .ov-repos td > a { min-width: 0; overflow-wrap: anywhere; }
+}

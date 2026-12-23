@@ -1,6 +1,6 @@
 const stateText = { done: 'Done', open: 'Not done', check: 'Check' };
 
-/** The seven setup steps as rows: label, status and a Do it link on open steps. Shared by the dashboard and Setup → Overview. */
+/** The seven setup steps as rows: label, status and a Do it link on open steps. Shared by the dashboard and the project Overview. */
 export function SetupSteps({ steps }) {
   return (
     <ul className="setup-steps">{steps.map((step) => (

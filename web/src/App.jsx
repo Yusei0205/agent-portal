@@ -19,7 +19,7 @@ import SetupWizard from './pages/setup/SetupWizard.jsx';
 import { SessionsShell } from './pages/sessions/SessionsShell.jsx';
 import Settings from './pages/settings/Settings.jsx';
 import { Projects } from './pages/Projects.jsx';
-import { ProjectHub } from './pages/hub/ProjectHub.jsx';
+import { Overview } from './pages/Overview.jsx';
 import { ProjectSettings, SETTINGS_SECTIONS } from './pages/hub/ProjectSettings.jsx';
 import { ProjectChecklists } from './pages/hub/ProjectChecklists.jsx';
 import { AutoFix } from './pages/hub/AutoFix.jsx';
@@ -401,7 +401,8 @@ function Shell({ user, onSignOut }) {
   // (mirrors Rail's logic: prefer route.projectId, fall back to localStorage)
   const navProjectId = route.projectId || lastProjectId();
   // one load of the setup steps for the menu and the banner; refreshed on every route change
-  const { steps: setupSteps, progress: setupProgress } = useProjectSetup(navProjectId, `${route.tab}/${(route.rest || []).join('/')}`);
+  const { steps: setupSteps, progress: setupProgress, sections: setupSections, reload: reloadSetup } =
+    useProjectSetup(navProjectId, `${route.tab}/${(route.rest || []).join('/')}`, route.tab === 'overview');
 
   // Decide what to render in the main area
   const isSessionsRoute   = route.projectId && route.tab === 'sessions';
@@ -533,7 +534,8 @@ function Shell({ user, onSignOut }) {
           ) : isAgentCoreRoute ? (
             <AgentCore projects={projects} />
           ) : isOverviewRoute ? (
-            <ProjectHub projectId={route.projectId} user={user} setupSteps={setupSteps} />
+            <Overview projectId={route.projectId} project={currentProject} user={user} steps={setupSteps}
+              progress={setupProgress} sections={setupSections} onReload={reloadSetup} />
           ) : isProjectSettingsRoute ? (
             <ProjectSettings projectId={route.projectId} section={settingsSection} itemId={route.rest[1]} user={user} />
           ) : isReadinessRoute ? (

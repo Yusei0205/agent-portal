@@ -109,13 +109,13 @@ async function renderShell(fixtures: Record<string, Record<string, object>>, has
       import { useProjectSetup } from './web/src/lib/useProjectSetup.js';
       import { SectionBar } from './web/src/components/SectionBar.jsx';
       import { ProjectPage } from './web/src/components/ProjectPage.jsx';
-      import { ProjectHub } from './web/src/pages/hub/ProjectHub.jsx';
+      import { Overview } from './web/src/pages/Overview.jsx';
       import { ProjectSettings } from './web/src/pages/hub/ProjectSettings.jsx';
       import { ProjectChecklists } from './web/src/pages/hub/ProjectChecklists.jsx';
       // as App does it: old addresses redirect, one load for the menu, the banner and Setup's overview
       function Shell() {
         const route = useRoute();
-        const { steps, progress } = useProjectSetup(route.projectId, route.tab + '/' + route.rest.join('/'));
+        const { steps, progress, sections, reload } = useProjectSetup(route.projectId, route.tab + '/' + route.rest.join('/'), route.tab === 'overview');
         useEffect(() => { const to = redirectFor(route, ''); if (to) navigateReplace(to); }, [route]);
         const banner = route.projectId && (route.tab === 'sessions' || route.tab === 'settings');
         const user = { id: 'u', is_admin: true };
@@ -123,7 +123,8 @@ async function renderShell(fixtures: Record<string, Record<string, object>>, has
           <Rail route={route} user={{ name: 'T' }} projects={[{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }]} collapsed={false} setupProgress={progress} />
           <main key={(route.projectId || '') + ':' + route.tab}>{banner && <SetupBanner projectId={route.projectId} progress={progress} />}
             <SectionBar route={route} user={user} projectId={route.projectId} />
-            {route.tab === 'overview' && <ProjectHub projectId={route.projectId} user={user} setupSteps={steps} />}
+            {route.tab === 'overview' && <Overview projectId={route.projectId} project={{ id: route.projectId, name: 'One' }} user={user}
+              steps={steps} progress={progress} sections={sections} onReload={reload} />}
             {route.tab === 'settings' && route.rest[0] === 'team' && <ProjectSettings projectId={route.projectId} section="team" user={user} />}
             {route.tab === 'readiness' && <ProjectPage projectId={route.projectId} user={user} title="Readiness">
               {({ repos, canEdit }) => <ProjectChecklists projectId={route.projectId} canEdit={canEdit} repos={repos} />}</ProjectPage>}</main>
@@ -256,10 +257,10 @@ test('a done checklist step is not reloaded on the next navigation in the same p
 
 const hub = { '': { project: { id: 'p1', name: 'One' }, members: [] } };
 
-test('Setup overview lists the seven setup steps above the agent prerequisites', async () => {
+test('Overview lists the seven setup steps above the agent prerequisites', async () => {
   const { browser, page } = await renderShell({ p1: { ...fourDone, ...hub } }, '#/p/p1/overview');
   try {
-    await page.getByRole('heading', { level: 1, name: 'Setup' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'One' }).waitFor();
     const panel = page.getByRole('main');
     const box = panel.getByRole('region', { name: 'Project setup' });
     await box.getByRole('link', { name: 'Do it: Pipeline alerts', exact: true }).waitFor();
@@ -291,7 +292,7 @@ test('project pages follow the address, and leaving after a checklist review rai
     // the menu's Overview entry opens the overview from Project settings
     await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).click();
     await page.waitForFunction(() => location.hash === '#/p/p1/overview');
-    await page.getByRole('heading', { level: 1, name: 'Setup' }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'One' }).waitFor();
     assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
     await page.getByRole('heading', { name: 'Before agents can run' }).waitFor();
   } finally { await browser.close(); }

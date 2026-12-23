@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { setupSteps, setupProgress } from './projectSetup.js';
 
@@ -13,29 +13,45 @@ const sources = (id) => ({
 });
 
 // shortcut: seven requests per project change; move to one server endpoint if the menu feels slow
-/** refreshKey: pass the route (tab and sub-path) so the steps reload when the user moves on. */
-export function useProjectSetup(projectId, refreshKey) {
+/**
+ * refreshKey: pass the route (tab and sub-path) so the steps reload when the user moves on.
+ * fresh: the Overview is open, so what it shows is fetched again even when its step is done.
+ * `reload` fetches the repositories and the checklist again.
+ */
+export function useProjectSetup(projectId, refreshKey, fresh = false) {
   const [loaded, setLoaded] = useState({ id: null, sections: {} });
   const latest = useRef(loaded);
   latest.current = loaded;
+  // the newest request of each source wins, so a slow answer (or another project's) never lands on top
+  const asked = useRef({});
+  const fetchSection = useCallback((id, key) => {
+    const n = (asked.current[key] ?? 0) + 1;
+    asked.current[key] = n;
+    const put = (value) => {
+      if (asked.current[key] === n) setLoaded((o) => ({ id, sections: { ...(o.id === id ? o.sections : {}), [key]: value } }));
+    };
+    api.get(sources(encodeURIComponent(id))[key]).then(
+      (data) => put({ data }),
+      (error) => put({ error: error?.message || String(error) }),
+    );
+  }, []);
   useEffect(() => {
-    if (!projectId) return undefined;
-    let current = true;
+    if (!projectId) return;
     // shortcut: done sections are not refetched until the project changes; a step that regresses shows done until then
     const prev = latest.current.id === projectId ? latest.current.sections : {};
     const done = new Set(setupSteps(projectId, prev).filter((x) => x.state === 'done').map((x) => x.key));
-    for (const [key, url] of Object.entries(sources(encodeURIComponent(projectId)))) {
-      if (done.has(key)) continue;
-      api.get(url).then(
-        (data) => { if (current) setLoaded((o) => ({ id: projectId, sections: { ...(o.id === projectId ? o.sections : {}), [key]: { data } } })); },
-        (error) => { if (current) setLoaded((o) => ({ id: projectId, sections: { ...(o.id === projectId ? o.sections : {}), [key]: { error: error?.message || String(error) } } })); },
-      );
-    }
-    return () => { current = false; };
+    if (fresh) for (const key of ['repos', 'checklists', 'members']) done.delete(key);
+    for (const key of Object.keys(sources(''))) if (!done.has(key)) fetchSection(projectId, key);
   }, [projectId, refreshKey]);
+  const reload = useCallback(() => {
+    if (!projectId) return;
+    fetchSection(projectId, 'repos');
+    fetchSection(projectId, 'checklists');
+  }, [projectId, fetchSection]);
   return useMemo(() => {
     // a stale project's sections never show for the new one
-    const steps = projectId ? setupSteps(projectId, loaded.id === projectId ? loaded.sections : {}) : [];
-    return { steps, progress: setupProgress(steps) };
-  }, [projectId, loaded]);
+    const sections = projectId && loaded.id === projectId ? loaded.sections : {};
+    const steps = projectId ? setupSteps(projectId, sections) : [];
+    return { steps, progress: setupProgress(steps), sections, reload };
+  }, [projectId, loaded, reload]);
 }
