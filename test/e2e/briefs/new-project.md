@@ -45,7 +45,7 @@ Addresses: `#/projects/new` (name), `#/projects/new/<project id>/repositories`, 
 - A repository already added, or added twice (browse or by URL), is reported as skipped and not added again.
 - One of three repositories fails to clone: the other two finish, the failed one shows its error and "Retry", and
   "Open project" still works.
-- A viewer of the project: step 2 says only editors and owners can add repositories; step 3 has no "Retry" and starts no
+- A viewer of the project: step 2 lets them add repositories, as Project settings does; step 3 has no "Retry" and starts no
   scan.
 - A person without access to the project in the address sees "Project not found" and nothing about it.
 - At 390 px nothing scrolls sideways.

@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icon.jsx';
 import { useFocusTrap } from '../../lib/useFocusTrap.js';
 import { MoreOptions } from '../../components/ModuleLayout.jsx';
 
-function CreateRepository({ projectId, connections, onNewRepos, onClose, busy, setBusy }) {
+function CreateRepository({ projectId, connections, onNewRepos, onClose, busy, setBusy, working }) {
   const [readme, setReadme] = useState(true);
   const [error, setError] = useState('');
   const github = connections.filter(c => c.provider === 'github');
@@ -66,7 +66,7 @@ function CreateRepository({ projectId, connections, onNewRepos, onClose, busy, s
       </> : <p className="muted small">The repository will stay empty until you initialize it or push a commit.</p>}
       {error && <p className="error-note" role="alert">{error}</p>}
       <div className="modal-footer">
-        {onClose && <button type="button" className="btn" disabled={busy} onClick={onClose}>Cancel</button>}
+        {onClose && <button type="button" className="btn" disabled={working} onClick={onClose}>Cancel</button>}
         <button className="btn btn-primary" disabled={busy}>{busy ? 'Creating…' : 'Create & connect'}</button>
       </div>
     </form>
@@ -114,7 +114,8 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
   const [urlError,    setUrlError]    = useState(null);
 
   // the caller waits for adds as well as creation before moving on
-  useEffect(() => { onBusyChange?.(creating || adding || urlAdding); }, [creating, adding, urlAdding, onBusyChange]);
+  const working = creating || adding || urlAdding;
+  useEffect(() => { onBusyChange?.(working); }, [working, onBusyChange]);
 
   // Debounce search input
   useEffect(() => {
@@ -190,10 +191,10 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
   };
 
   // Existing repo URLs for "Already added" detection
-  const existingUrls = new Set((existingRepos || []).map((r) => r.url));
+  const existingUrls = new Set((existingRepos || []).map((r) => r.url?.toLowerCase()));
 
   const isAdded = (repo) =>
-    existingUrls.has(repo.url) || existingUrls.has(repo.fullName);
+    existingUrls.has(repo.url?.toLowerCase()) || existingUrls.has(repo.fullName?.toLowerCase());
 
   const toggleSelect = (repo) => {
     if (isAdded(repo)) return;
@@ -259,8 +260,8 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
     e.preventDefault();
     if (!urlName.trim()) { setUrlError('Name is required.'); return; }
     if (!urlUrl.trim())  { setUrlError('URL is required.');  return; }
-    // the server only de-duplicates bulk adds
-    if (existingUrls.has(urlUrl.trim())) { setUrlError('Skipped: this repository is already in the project.'); return; }
+    // the server only de-duplicates bulk adds, ignoring case
+    if (existingUrls.has(urlUrl.trim().toLowerCase())) { setUrlError('Skipped: this repository is already in the project.'); return; }
     setUrlAdding(true);
     setUrlError(null);
     try {
@@ -315,7 +316,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
           onClick={() => setAddTab('create')}>Create repository</button>
       </div>
       {addTab === 'create' && (connsLoading ? <p>Loading connections…</p> :
-        <CreateRepository {...{ projectId, connections, onNewRepos: onAdded, onClose, busy: creating, setBusy: setCreating }} />)}
+        <CreateRepository {...{ projectId, connections, onNewRepos: onAdded, onClose, busy: creating, setBusy: setCreating, working }} />)}
 
       {/* ── Browse tab ──────────────────────────────────────── */}
       {addTab === 'browse' && (
@@ -521,7 +522,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
 
           <div className="modal-footer" style={{ marginTop: 0 }}>
             {onClose && (
-              <button type="button" className="btn" onClick={onClose}>
+              <button type="button" className="btn" disabled={working} onClick={onClose}>
                 {addSummary ? 'Close' : 'Cancel'}
               </button>
             )}
@@ -599,7 +600,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
             {urlError && <p className="error-note" role="alert">{urlError}</p>}
           </div>
           <div className="modal-footer">
-            {onClose && <button type="button" className="btn" onClick={onClose}>Cancel</button>}
+            {onClose && <button type="button" className="btn" disabled={working} onClick={onClose}>Cancel</button>}
             <button type="submit" className="btn btn-primary" disabled={urlAdding}>
               {urlAdding ? 'Adding…' : 'Add repository'}
             </button>
