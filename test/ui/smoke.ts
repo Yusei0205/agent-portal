@@ -1658,7 +1658,7 @@ async function main() {
     await test('Setup overview renders the setup steps and prerequisites, without tabs', async (p) => {
       await goto(p, `/p/${projectId}/overview`, 1200);
       await assertNoPlaceholder(p);
-      await p.getByRole('heading', { level: 1 }).waitFor({ timeout: T.long });
+      await p.getByRole('heading', { level: 1, name: 'Test Project', exact: true }).waitFor({ timeout: T.long });
       await p.getByRole('heading', { name: 'Repositories', exact: true }).waitFor({ timeout: T.long });
       await p.getByRole('region', { name: 'Project setup' }).waitFor({ timeout: T.long });
       await p.getByRole('heading', { name: 'Before agents can run' }).waitFor({ timeout: T.long });

@@ -20,7 +20,9 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
   const data = sections.repos?.data;
   // progress answers apply to the list they were polled for, and lapse when a newer list arrives
   const [polled, setPolled] = useState({ data: null, list: [] });
-  const [busy, setBusy] = useState('');
+  // 'scan' and the ids of repositories being retried, each held until the reload is in
+  const [busy, setBusy] = useState(() => new Set());
+  const hold = (key, on) => setBusy((old) => { const next = new Set(old); if (on) next.add(key); else next.delete(key); return next; });
   const repos = (data?.repos ?? []).map((r) => (polled.data === data ? withProgress(r, polled.list) : r));
   useRepoProgress(projectId, repos.some(isRepoInProgress), (list, done) => {
     setPolled({ data, list });
@@ -31,30 +33,30 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
   const base = `#/p/${encodeURIComponent(projectId)}`;
 
   const retry = async (repo) => {
-    setBusy(repo.id);
+    hold(repo.id, true);
     try {
       await api.post(`/api/projects/${projectId}/repos/${repo.id}/sync`);
-      onReload();
+      await onReload();
     } catch (err) {
       toast(err.message || 'Sync failed', 'error');
     } finally {
-      setBusy('');
+      hold(repo.id, false);
     }
   };
 
   const scan = async () => {
-    setBusy('scan');
+    hold('scan', true);
     try {
       await api.post(`/api/projects/${projectId}/checklists/generate`, { revision: checklist?.revision ?? 0 });
       toast('Scan finished', 'success');
-      onReload();
+      await onReload();
     } catch (err) {
       if (err.status === 409) {
         toast('The checklist changed. Try again.', 'error');
-        onReload();
+        await onReload();
       } else toast(err.message || 'Scan failed', 'error');
     } finally {
-      setBusy('');
+      hold('scan', false);
     }
   };
 
@@ -70,7 +72,7 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
       <div className="row between wrap">
         <h2 id="ov-repos">Repositories</h2>
         {canEdit && repos.length > 0 && sections.checklists?.data && (
-          <button type="button" className="btn btn-sm" onClick={scan} disabled={busy === 'scan'}>{busy === 'scan' ? 'Scanning…' : 'Scan now'}</button>
+          <button type="button" className="btn btn-sm" onClick={scan} disabled={busy.has('scan')}>{busy.has('scan') ? 'Scanning…' : 'Scan now'}</button>
         )}
       </div>
       {!sections.repos && <p className="muted" role="status">Loading…</p>}
@@ -93,7 +95,7 @@ function Repositories({ projectId, sections, canEdit, onReload, toast }) {
                     <span className={`badge ${cls}`}>{label}</span>
                     {repo.status === 'error' && repo.last_error && <span className="error-note small">{repo.last_error}</span>}
                     {repo.status === 'error' && canEdit && (
-                      <button type="button" className="btn btn-sm" onClick={() => retry(repo)} disabled={busy === repo.id} aria-label={`Retry ${repo.name}`}>Retry</button>
+                      <button type="button" className="btn btn-sm" onClick={() => retry(repo)} disabled={busy.has(repo.id)} aria-label={`Retry ${repo.name}`}>Retry</button>
                     )}
                   </td>
                   <td role="cell" data-label="Branch">{repo.default_branch || 'Not set'}</td>
@@ -167,8 +169,8 @@ function Next({ progress }) {
 export function Overview({ projectId, project, steps, progress, sections, user, onReload }) {
   const { toasts, toast, removeToast } = useToast();
   const members = sections.members;
-  // not in the person's projects and refused by the server: say so once
-  const refused = !project && members?.error && sections.repos?.error;
+  // the server says the project is not there for this person; any other failure stays with its own part
+  const refused = [403, 404].includes(members?.status);
   const { canEdit } = projectRights(members?.data?.members ?? [], user);
 
   return (

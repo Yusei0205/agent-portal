@@ -41,6 +41,10 @@ and at 390 px, every template, light and dark.
   column, or a line of "Before agents can run". A setup step that could not be read says "Check setup", and if it is the
   next one the top line says "Could not check: <step>".
 - Switching projects while a request is slow never shows the previous project's rows.
+- Without a Git connection of their own, "Git access" reads "Loading…" until the repositories answer and "Check setup"
+  if they cannot be read; it never asks to connect a host before knowing.
+- Scan now and Retry stay busy until the reloaded answer is in.
+- A late answer, or a scan that returns after switching projects, changes nothing on the new project.
 - A person who is not a member sees "Project not found" and no table.
 
 ## Out of reach for E2E
