@@ -1850,39 +1850,51 @@ async function main() {
           await p.waitForSelector('.section-bar a[href="#/users"]', { state: 'attached', timeout: 8000 });
         }
       }, page);
-      await test('Alerts page: saved settings reach the Pipelines list; a failed status refresh keeps the test-message toast', async (p) => {
-        let listCalls = 0;
-        const countingList = (route: import('playwright').Route) => { listCalls++; return listHandler(route); };
+      await test('Alerts page: an alert branch saved there is listed on Pipelines; a failed status refresh keeps the test-message toast', async (p) => {
+        // The list answers for the branches last saved, as the server does, so only a save can add the run.
+        let savedBranches: string[] = [];
+        const savedList = (route: import('playwright').Route) => {
+          const runs = [mkRun(1, 'Deploy portal', 'main', 'failure')];
+          if (savedBranches.includes('release/smoke')) runs.push(mkRun(3, 'Deploy portal', 'release/smoke', 'success'));
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ webhookSeen: true, repos: [{ repoId: 'r1', fullName: 'acme/portal', defaultBranch: 'main', runs }] }) });
+        };
         // The status refresh that follows "Send test message" must fail. Switch the failure on right before that
         // click: counting GETs ("fail from the 2nd") was racy, because the panel can mount, and so load, twice.
         let failSettingsGet = false;
         const flakySettings = (route: import('playwright').Route) => {
           if (route.request().method() === 'GET' && failSettingsGet) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) });
+          if (route.request().method() === 'PUT') {
+            const sent = route.request().postDataJSON() as { deploy_workflows: string[]; alert_branches: string[] };
+            savedBranches = sent.alert_branches;
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ settings: sent }) });
+          }
           return settingsHandler(route);
         };
         const testFilter = (url: URL) => url.pathname === `${listPath}/chat/test`;
         const testHandler = (route: import('playwright').Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
-        await p.route(listFilter, countingList);
+        await p.route(listFilter, savedList);
         await p.route(settingsFilter, flakySettings);
         await p.route(testFilter, testHandler);
         try {
           await openTab(p);
           await p.locator('[data-testid="pipeline-run"]', { hasText: 'Deploy portal' }).waitFor({ timeout: 5000 });
           if (await p.locator('[data-testid="pipelines-settings"]').count() !== 0) throw new Error('The alert settings are still on the Pipelines page');
-          const before = listCalls;
+          const released = p.locator('[data-testid="pipeline-run"]', { hasText: 'release/smoke' });
+          if (await released.count() !== 0) throw new Error('The extra alert branch is listed before it was saved');
           await p.getByRole('link', { name: 'Alert settings' }).click();
+          await p.locator('#pl-br').fill('release/smoke');
+          await p.locator('#pl-br').press('Enter');
           await p.getByRole('button', { name: 'Save settings' }).click();
           await p.getByText('Pipeline settings saved').first().waitFor({ timeout: 5000 });
           await goto(p, `/p/${projectId}/pipelines`, 300);
-          for (let i = 0; i < 20 && listCalls === before; i++) await pause(p, 100);
-          if (listCalls === before) throw new Error('Saving the settings did not reload the list');
+          await released.waitFor({ timeout: 5000 });
           await openAlerts(p);
           failSettingsGet = true;
           await p.getByRole('button', { name: 'Send test message' }).click();
           await p.getByText('Test message sent').first().waitFor({ timeout: 5000 });
           if (await p.getByText('boom').count() !== 0) throw new Error('The status refresh error replaced the toast');
         } finally {
-          await p.unroute(listFilter, countingList);
+          await p.unroute(listFilter, savedList);
           await p.unroute(settingsFilter, flakySettings);
           await p.unroute(testFilter, testHandler);
         }

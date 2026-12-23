@@ -15,7 +15,7 @@ export function useProjectAccess(projectId, user) {
       const [p, r] = await Promise.all([api.get(`/api/projects/${projectId}`), api.get(`/api/projects/${projectId}/repos`)]);
       setData({ state: 'ready', project: p.project, members: p.members || [], repos: r.repos || [], error: '' });
     } catch (err) {
-      setData((d) => (d.state === 'ready' ? d : { ...d, state: err.status === 403 ? 'denied' : 'error', error: err.message || 'Failed to load project' }));
+      setData((d) => (d.state === 'ready' ? d : { ...d, state: err.status === 403 || err.status === 404 ? 'denied' : 'error', error: err.message || 'Failed to load project' }));
     }
   }, [projectId]);
 

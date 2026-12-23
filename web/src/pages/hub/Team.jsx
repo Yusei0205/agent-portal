@@ -76,22 +76,27 @@ function AddMemberModal({ projectId, onClose, onAdded }) {
 
 // ── Permission rules ────────────────────────────────────────
 
+const RULE_GROUPS = [{ id: 'standard', name: 'Standard' }, { id: 'core-safe', name: 'Core Safe' }];
+
 function Permissions({ projectId, toast }) {
   const [groups, setGroups] = useState([]);
   const [currentGroupId, setCurrentGroupId] = useState(null);
   const [toolRules, setToolRules] = useState([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [newTool, setNewTool] = useState('');
   const [newAction, setNewAction] = useState('allow');
 
   useEffect(() => {
     api.get(`/api/projects/${projectId}/permissions`).then((r) => {
-      setCurrentGroupId(r.rule_group_id || null);
-      setToolRules(r.tool_rules || []);
-    }).catch(() => {});
+      setCurrentGroupId(r.groupOverride || null);
+      setToolRules(r.toolRules || []);
+      setLoaded(true);
+    }).catch((err) => setLoadError(err.message || 'Request failed'));
     api.get('/api/admin/permissions').then((r) => {
       // We only have built-in groups for now
-      setGroups([{ id: 'standard', name: 'Standard' }, { id: 'core-safe', name: 'Core Safe' }]);
+      setGroups(RULE_GROUPS);
     }).catch(() => {});
   }, [projectId]);
 
@@ -134,6 +139,7 @@ function Permissions({ projectId, toast }) {
   return (
     <div className="stack">
       <h2>Permissions</h2>
+      {loadError && <p className="error-note" role="alert">Could not load the permission rules: {loadError}</p>}
 
       <div className="field">
         <label htmlFor="perm-group">Rule group override</label>
@@ -147,12 +153,16 @@ function Permissions({ projectId, toast }) {
           {groups.map((g) => (
             <option key={g.id} value={g.id}>{g.name}</option>
           ))}
+          {/* Only admins are offered groups; a saved override must still show for other owners. */}
+          {currentGroupId && !groups.some((g) => g.id === currentGroupId) && (
+            <option value={currentGroupId}>{RULE_GROUPS.find((g) => g.id === currentGroupId)?.name ?? currentGroupId}</option>
+          )}
         </select>
       </div>
 
       <div>
         <h3>Project tool rules</h3>
-        {toolRules.length === 0 && (
+        {loaded && toolRules.length === 0 && (
           <p className="muted small">No custom tool rules for this project.</p>
         )}
         <div className="stack">
@@ -237,6 +247,14 @@ export function Team({ projectId, user, selectedId }) {
     }
   };
 
+  // Members only: a failing repositories request must not hide who was just added.
+  const refreshMembers = async () => {
+    try {
+      const r = await api.get(`/api/projects/${projectId}/members`);
+      setMembers(() => r.members || []);
+    } catch { /* best effort */ }
+  };
+
   const missing = state === 'ready' && selectedId && !members.some((m) => m.user_id === selectedId);
 
   const details = (m) => (
@@ -300,7 +318,7 @@ export function Team({ projectId, user, selectedId }) {
           onClose={() => setShowModal(false)}
           onAdded={() => {
             setShowModal(false);
-            reload();
+            refreshMembers();
           }}
         />
       )}
