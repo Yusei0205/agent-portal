@@ -1380,6 +1380,16 @@ Press **?** anywhere (outside a text field) to open the shortcuts sheet. All sho
 
 ## 13. Troubleshooting
 
+### A run shows Failed with a message from the model
+
+**Symptom**: A session, workflow step, document or review shows **Failed** with text such as "There's an issue with the selected model" or "API Error: ...".
+
+**Cause**: The AI answered with an error instead of doing the work: your sign-in or plan does not offer the model, the sign-in was refused, or the model service failed. A run that reaches its spend cap or turn limit is not an error; it stops as before.
+
+**Fix**: Pick another model, or check the sign-in under **My sign-ins › AI engines**, then run it again.
+
+---
+
 ### Engine not set up
 
 **Symptom**: In the New Session dialog, an engine card is greyed out with the message "Not set up yet — Set up a credential."

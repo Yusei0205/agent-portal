@@ -65,7 +65,8 @@ export async function callClaudePlan(prompt: string, token: string, model: strin
       if (event.type==='assistant-text' && typeof event.text==='string') text += event.text;
       if (event.type==='error') throw new Error('Claude subscription request failed');
       if (event.type==='result') {
-        if (event.apiError || event.subtype && event.subtype!=='success') throw new Error('Claude subscription request did not complete');
+        if (event.apiError) throw new Error(String(event.apiError).slice(0, 2000));
+        if (event.subtype && event.subtype!=='success') throw new Error('Claude subscription request did not complete');
         complete=true;
       }
     }
@@ -80,7 +81,8 @@ export async function callClaudePlan(prompt: string, token: string, model: strin
     const response=query({prompt,options:{...(model?{model}:{}),...(effort?{effort}:{}),maxTurns:1,tools:[],settingSources:[],persistSession:false,abortController:controller,
       env:{...engineEnv('claude-code',{CLAUDE_CODE_OAUTH_TOKEN:token}),ANTHROPIC_BASE_URL:undefined}}});
     for await (const message of response) if (message.type==='result') {
-      if (message.subtype==='success') return message.result;
+      if (message.subtype==='success' && !message.is_error) return message.result;
+      if (message.subtype==='success') throw new Error(message.result);
       throw new Error('Claude subscription request did not complete');
     }
     throw new Error('Claude returned no completed response');

@@ -234,6 +234,8 @@ ${REVIEW_SYSTEM_APPEND}`;
     });
   }
 
+  if (res.apiError) throw new HttpError(502, res.apiError);
+
   const summary = res.text || 'Run complete.';
   emit('run-complete', { result: summary, cost_usd: costUsd });
   // Spend is recorded and the run is done: now the pull request step (never fails the run).
@@ -392,6 +394,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   // Priced per model reply (one request): used when the SDK reports no total (a stopped run).
   let estimatedCostUsd = 0;
   const textParts: string[] = [];
+  // The engine's error when its answer is one (a refused model or sign-in, an API failure): the run fails with it.
+  let engineError = '';
 
   // ── canUseTool callback ────────────────────────────────────────────────────
 
@@ -696,6 +700,10 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
 
       } else if (msgType === 'result') {
         sawResult = true;
+        // The spend cap and the turn limit end a run as before; any other error result is a failed run.
+        const result = msg as { is_error?: boolean; subtype?: string; result?: unknown; errors?: unknown[] };
+        engineError = result.is_error === true && !isBudgetStop(msg as Record<string, unknown>) && result.subtype !== 'error_max_turns'
+          ? String(result.result || result.errors?.join(' ') || 'The model call failed.').slice(0, 2000) : '';
         // SDK-reported total cost (authoritative over our estimate)
         const sdkCost = (msg as Record<string, unknown>).total_cost_usd;
         if (typeof sdkCost === 'number' && sdkCost > 0) {
@@ -789,6 +797,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       totalInputTokens = 0; totalOutputTokens = 0;
       totalCacheWriteTokens = 0; totalCacheReadTokens = 0;
       totalCostUsd = 0; estimatedCostUsd = 0;
+      engineError = '';
       pendingToolUses.clear();
       try {
         await runSdkQuery();
@@ -826,6 +835,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   }
 
   await recordSpend();
+  if (engineError) throw new HttpError(502, engineError);
 
   const summary = textParts.join('\n').trim() || 'Run complete.';
   emit('run-complete', { result: summary, cost_usd: totalCostUsd });
