@@ -12,6 +12,7 @@ import type { PortalRequest, PortalResponse } from './http.ts';
 import { resolveRepos, createPullRequestForSession } from './session-pr.ts';
 import { inspectWorkspace } from './agent/runner-inspect.ts';
 import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.ts';
+import { COMMIT_ID } from './agent/runner-repos.ts';
 import { createReview, computeMergeVerdict, getMergeThreshold, prDeliveryStatusKey } from './review.ts';
 import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, commitCheckResults, scrubSecrets } from './pull-requests.ts';
 import { credentialIdForEngine } from './create-ai.ts';
@@ -144,7 +145,7 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
           const engine = settings.reviewEngine || w.engine as ReviewEngine;
           const credentialId = (!settings.reviewEngine ? w.credential_id : null) || await credentialIdForEngine(w.created_by!, engine);
           if (!credentialId) throw new Error(`Connect a ${engine} review sign-in under My sign-ins › AI engines, or choose a configured review engine in Project settings › Pull requests.`);
-          const retrospectiveBase = pr.mergedAt && /^[a-f0-9]{40}$/i.test(entry.base || '') ? entry.base : null;
+          const retrospectiveBase = pr.mergedAt && COMMIT_ID.test(entry.base || '') ? entry.base : null;
           review = await deps.review({ projectId: w.project_id!, userId: w.created_by!, repoId: record.repoId, baseRef: retrospectiveBase || pr.base, headRef: pr.head, prNumber: pr.number,
             sourceSha: pr.sourceSha, destSha: retrospectiveBase || pr.destSha, headCommitSha: pr.sourceSha, credentialId, model: settings.reviewModel || w.model || null, postMode: 'draft', trustTools: sessionAutoMerge(id), fixMode: sessionAutoMerge(id) && !pr.mergedAt, spec: String(w.goal ?? '') });
         }

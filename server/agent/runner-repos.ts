@@ -16,6 +16,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { loadStoredGraph, type GraphEvent } from './runner-graph.ts';
 
+/** A full commit id: SHA-1 (40 hexadecimal characters) or SHA-256 (64). */
+export const COMMIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+
 export interface RunnerRepo {
   /** Folder name under repos/. */
   name: string;

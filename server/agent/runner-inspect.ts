@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { COMMIT_ID } from './runner-repos.ts';
 
 export interface InspectRequest {
   op: 'tree' | 'file' | 'git-status' | 'git-diff';
@@ -165,7 +166,7 @@ export async function reviewBase(dir: string): Promise<string | null> {
   const reflog = await git(['reflog', 'show', '--format=%H%x09%gs', 'HEAD'], dir).catch(() => '');
   for (const line of reflog.split('\n').reverse()) {
     const [commit, message] = line.split('\t');
-    if (/^[a-f0-9]{40}$/i.test(commit) && message?.startsWith('clone:')) return commit;
+    if (COMMIT_ID.test(commit) && message?.startsWith('clone:')) return commit;
   }
   for (const ref of ['refs/remotes/origin/HEAD', '@{u}', 'origin/main', 'origin/master', 'main', 'master']) {
     try { return await git(['rev-parse', '--verify', `${ref}^{commit}`], dir); } catch { /* next */ }

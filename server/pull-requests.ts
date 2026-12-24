@@ -16,6 +16,7 @@ import { redactCredentials } from './git-progress.ts';
 import { getAwsAccountsRepository } from './repositories/aws-accounts.ts';
 import { getGitConnectionsRepository } from './repositories/git-connections.ts';
 import { parseCodeCommitRepoName, parseGitHubOwnerRepo } from './review.ts';
+import { COMMIT_ID } from './agent/runner-repos.ts';
 import type { Repository } from './repos.ts';
 
 export interface CreatePrInput {
@@ -48,7 +49,7 @@ export async function findPullRequestForBranch(repo: Repository, branch: string)
   const hit = list.find((pr: any) => pr.head?.ref === branch && pr.base?.repo?.full_name?.toLowerCase() === `${slug.owner}/${slug.repo}`.toLowerCase()
     && pr.head?.repo?.full_name?.toLowerCase() === `${slug.owner}/${slug.repo}`.toLowerCase() && (pr.state === 'open' || pr.merged_at));
   if (!hit) return null;
-  if (!Number.isSafeInteger(hit.number) || !/^[a-f0-9]{40}$/i.test(hit.head?.sha || '') || !/^[a-f0-9]{40}$/i.test(hit.base?.sha || '')) throw failed('GitHub returned an incomplete PR identity.');
+  if (!Number.isSafeInteger(hit.number) || !COMMIT_ID.test(hit.head?.sha || '') || !COMMIT_ID.test(hit.base?.sha || '')) throw failed('GitHub returned an incomplete PR identity.');
   return { number: hit.number, url: hit.html_url, title: hit.title || branch, base: hit.base.ref, head: hit.head.ref, sourceSha: hit.head.sha, destSha: hit.base.sha, mergedAt: hit.merged_at || null, mergeCommitSha: hit.merge_commit_sha || null };
 }
 
@@ -120,7 +121,7 @@ export async function mergeSessionPullRequest(repo: Repository, number: number, 
     body: JSON.stringify({ sha, merge_method: 'squash' }), signal: AbortSignal.timeout(20000),
   });
   const result: any = await response.json().catch(() => null);
-  if (!response.ok || result?.merged !== true || !/^[a-f0-9]{40}$/i.test(result.sha || '')) throw failed(`GitHub did not confirm the merge (${response.status}).`);
+  if (!response.ok || result?.merged !== true || !COMMIT_ID.test(result.sha || '')) throw failed(`GitHub did not confirm the merge (${response.status}).`);
   return result.sha;
 }
 
@@ -445,7 +446,7 @@ export async function proposeCiWorkflow(repo: Repository): Promise<CreatedPr & {
 
   const head = await call('GET', `git/ref/heads/${ref}`);
   const sha = String(head.json?.object?.sha ?? '');
-  if (head.status !== 200 || !/^[a-f0-9]{40}$/i.test(sha)) throw failed(`GitHub did not return the ${base} branch (${head.status}).`);
+  if (head.status !== 200 || !COMMIT_ID.test(sha)) throw failed(`GitHub did not return the ${base} branch (${head.status}).`);
   const made = await call('POST', 'git/refs', { ref: `refs/heads/${CI_BRANCH}`, sha });
   if (made.status !== 201 && !(made.status === 422 && /already exists/i.test(String(made.json?.message ?? '')))) throw failed(`GitHub could not create the ${CI_BRANCH} branch (${made.status}).`);
   const put = await call('PUT', 'contents/.github/workflows/ci.yml', {

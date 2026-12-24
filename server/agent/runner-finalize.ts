@@ -2,7 +2,8 @@
  * Finalize helpers for the runners (server/agent/runner-finalize.ts): find what a session changed in a repository,
  * pick a branch name, check protected branches, and push one new branch.
  *
- * Shared with the runner build (agent-runner/build.mjs copies it into shared/), so it imports only node: modules.
+ * Shared with the runner build (agent-runner/build.mjs copies it into shared/), so it imports only node: modules and
+ * ./runner-repos.ts, which is copied with it.
  * Every git call goes through execFile with an argument array (never a shell), and nothing here ever forces a push.
  */
 

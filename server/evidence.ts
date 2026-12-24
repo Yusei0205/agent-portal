@@ -53,7 +53,7 @@ export function parseCitation(v: unknown, where: string, opts: { allowPerson?: b
   switch (o.kind) {
     case 'repo': {
       const commit = str(o, 'commit', where);
-      if (!/^[0-9a-f]{7,40}$/i.test(commit)) throw new Error(`${where}.commit must be a git commit hash`);
+      if (!/^[0-9a-f]{7,64}$/i.test(commit)) throw new Error(`${where}.commit must be a git commit hash`);
       return { kind: 'repo', repo: str(o, 'repo', where), path: str(o, 'path', where), lines: lines(o, where), commit };
     }
     case 'doc': return { kind: 'doc', doc: str(o, 'doc', where), section: str(o, 'section', where) };

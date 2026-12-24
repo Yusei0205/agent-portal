@@ -34,7 +34,7 @@ async function loadEvidence(workflowId) {
       title: typeof report.title === 'string' ? report.title.slice(0, 160) : 'Browser verification',
       expected: report.expected.slice(0, 600), observed: report.observed.slice(0, 600),
       verdict: report.verdict,
-      commit: typeof report.commit === 'string' && /^[a-f0-9]{40}$/i.test(report.commit) ? report.commit : null,
+      commit: typeof report.commit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(report.commit) ? report.commit : null,
       screenshotUrl: screenshot ? `${base}/${encodeURIComponent(screenshot.id)}/download?inline=1` : null,
       reportUrl: `${base}/${encodeURIComponent(manifest.id)}/download`,
     };
