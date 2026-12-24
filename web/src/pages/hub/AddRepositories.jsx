@@ -513,7 +513,7 @@ export function AddRepositories({ projectId, existingRepos, onAdded, onBusyChang
                     <span>{addSummary.skipped.length} skipped (already in project). </span>
                   )}
                   {addSummary.errors.length > 0 && (
-                    <span>{addSummary.errors.length} failed.</span>
+                    <span>{addSummary.errors.length} failed. {addSummary.errors.map((e) => `${e.url}: ${e.error}`).join(' ')}</span>
                   )}
                 </div>
               )}

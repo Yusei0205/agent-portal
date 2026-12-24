@@ -431,7 +431,9 @@ After adding, the repo list in the dialog updates so newly added repos show the 
 
 **Adding repositories — Add by URL**
 
-Switch to the **Add by URL** tab to add a single repository by its HTTPS URL. Provide a display name, the full URL, and the provider type, then click **Add repository**.
+Switch to the **Add by URL** tab to add a single repository by its HTTPS or SSH address (`https://…`, `ssh://…` or `git@host:owner/name`). Provide a name, the address and the provider type, then click **Add repository**.
+
+The name can use only letters, numbers, dots, dashes and underscores (up to 120), and must be different from the other repositories of the project. Folders on the server can be added only when the person who runs it sets `PORTAL_ALLOW_LOCAL_REPOS=1`.
 
 **Repository status badges**
 

@@ -99,9 +99,39 @@ function withProgress(repo: Repository): Repository & { progress: ProgressInfo |
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+const NAME_RULE = 'Repository name can use only letters, numbers, dots, dashes and underscores.';
+const ADDRESS_RULE = 'Use an https or SSH address.';
+
+/** Why a name cannot be given to a new repository, or null. The name becomes a folder and a git argument. */
+function repoNameProblem(name: string): string | null {
+  return /^[A-Za-z0-9._-]{1,120}$/.test(name) && !name.startsWith('-') && !['.', '..', '.git'].includes(name.toLowerCase())
+    ? null : NAME_RULE;
+}
+
+/** Why an address cannot be cloned from, or null. Folders on this machine need PORTAL_ALLOW_LOCAL_REPOS=1. */
+function repoAddressProblem(url: string): string | null {
+  if (/^(https|ssh):\/\/[^/-]/i.test(url) && URL.canParse(url)) return null;
+  if (/^git@[A-Za-z0-9][A-Za-z0-9.-]*:[^:]/.test(url)) return null;
+  if (process.env.PORTAL_ALLOW_LOCAL_REPOS === '1' &&
+      (path.isAbsolute(url) || /^(file:\/\/|http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/])/i.test(url))) return null;
+  return ADDRESS_RULE;
+}
+
+/** Two repositories with one name would share one folder (and file systems ignore case). */
+async function nameTaken(projectId: string, name: string): Promise<boolean> {
+  return (await getGitReposRepository().listByProject(projectId)).some((r) => r.name.toLowerCase() === name.toLowerCase());
+}
+const NAME_TAKEN = 'This project already has a repository with that name.';
+
 /** Resolve the directory on disk for a cloned repo. Uses the raw repo name (no slugification). */
 function repoCloneDir(projectSlug: string, repoName: string): string {
-  return path.join(config.dataDir, 'projects', projectSlug, 'repos', repoName);
+  const base = path.resolve(config.dataDir, 'projects', projectSlug, 'repos');
+  const dir = path.resolve(base, repoName);
+  // Rows saved before names were checked may point elsewhere.
+  if (path.dirname(dir) !== base) {
+    throw badRequest(`The repository name "${repoName}" cannot be used as a folder. Remove the repository and add it again with another name.`);
+  }
+  return dir;
 }
 
 /**
@@ -455,7 +485,6 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
     return;
   }
 
-  const cloneDir = repoCloneDir(slug, repo.name);
   const cloneEnv = await getCloneEnv(repo);
 
   // In the cloud the agents clone the repository themselves inside their own microVM, and Lambda's disk is
@@ -487,6 +516,7 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
   const onChunk = (chunk: Buffer) => tracker.feedChunk(chunk);
 
   try {
+    const cloneDir = repoCloneDir(slug, repo.name); // inside the try: an unusable name is recorded on the repository
     if (fs.existsSync(path.join(cloneDir, '.git'))) {
       // A clone interrupted before setting up origin can leave no fetch refspec.
       const fetchSpec = '+refs/heads/*:refs/remotes/origin/*';
@@ -613,7 +643,8 @@ export function registerRepoRoutes(): void {
     const name = str(body.name, 'name', { max: 100 }).trim();
     const org = String(body.organization ?? '').trim();
     const branch = str(body.branch, 'branch', { max: 255 }).trim();
-    if (!/^[\w.-]+$/.test(name) || /\.$|\.git$/i.test(name) ||
+    if (repoNameProblem(name)) return sendJson(res, 400, { error: NAME_RULE });
+    if (/\.$|\.git$/i.test(name) ||
         (org && !/^[a-z\d][a-z\d-]{0,38}$/i.test(org)) || !await validBranch(branch) ||
         !['private', 'public'].includes(String(body.visibility)) || typeof body.readme !== 'boolean' ||
         !['', 'Node', 'Python', 'Java', 'VisualStudio'].includes(String(body.ignore ?? '')) ||
@@ -626,9 +657,7 @@ export function registerRepoRoutes(): void {
       return sendJson(res, 403, { error: 'Choose your own GitHub connection. Only administrators may create with a shared connection.' });
     }
     const store = getGitReposRepository();
-    if ((await store.listByProject(req.params.id)).some(r => r.name.toLowerCase() === name.toLowerCase())) {
-      return sendJson(res, 409, { error: 'This project already has a repository with that name.' });
-    }
+    if (await nameTaken(req.params.id, name)) return sendJson(res, 409, { error: NAME_TAKEN });
     const id = generateId();
     let created = false;
     try {
@@ -720,6 +749,9 @@ export function registerRepoRoutes(): void {
       return;
     }
     if (!url) { sendJson(res, 400, { error: 'url is required' }); return; }
+    const problem = repoNameProblem(name) ?? repoAddressProblem(url);
+    if (problem) { sendJson(res, 400, { error: problem }); return; }
+    if (await nameTaken(req.params.id, name)) { sendJson(res, 409, { error: NAME_TAKEN }); return; }
 
     const connectionId = typeof body.connectionId === 'string' ? body.connectionId.trim() : null;
 
@@ -925,15 +957,16 @@ export function registerRepoRoutes(): void {
 
       try {
         let name = typeof repoInput.name === 'string' ? repoInput.name.trim() : '';
-        if (!name) {
-          const urlObj = new URL(url);
-          name = urlObj.pathname.replace(/\.git$/, '').split('/').filter(Boolean).pop() ?? 'repo';
-        }
+        // The last part of the address; it works for git@host:owner/name too.
+        if (!name) name = url.replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop() || 'repo';
+        const problem = repoNameProblem(name) ?? repoAddressProblem(url) ??
+          (await nameTaken(req.params.id, name) ? NAME_TAKEN : null);
+        if (problem) { errors.push({ url, error: problem }); continue; }
         const defaultBranch = typeof repoInput.defaultBranch === 'string' ? repoInput.defaultBranch.trim() : null;
 
         const id = generateId();
         const repo = await getGitReposRepository().create({
-          id, project_id: req.params.id, name: name.slice(0, 120), url,
+          id, project_id: req.params.id, name, url,
           provider: conn.provider, status: 'cloning', default_branch: defaultBranch,
           identity: null, last_synced_at: null, last_error: null, created_at: ts,
           connection_id: connectionId,

@@ -90,7 +90,7 @@ function commandOf(toolInput: unknown): string {
 
 async function resolveRepo(c: Extract<Citation, { kind: 'repo' }>, ctx: ResolveContext): Promise<Resolved> {
   const rel = path.posix.normalize(c.path.replace(/\\/g, '/'));
-  if (path.isAbsolute(c.path) || path.posix.isAbsolute(rel) || rel === '..' || rel.startsWith('../') || /[\\/]/.test(c.repo) || c.repo === '..') {
+  if (path.isAbsolute(c.path) || path.posix.isAbsolute(rel) || rel === '..' || rel.startsWith('../') || /[\\/]/.test(c.repo) || ['', '.', '..'].includes(c.repo)) {
     return missing(`${c.repo}:${c.path} is outside the repository`);
   }
   const cwd = repoRefDir(ctx.projectSlug, c.repo);

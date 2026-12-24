@@ -59,6 +59,7 @@ describe('GET /api/projects/:id/repos/:repoId/branches', () => {
     git(remoteDir, 'branch', 'feature/RLP-1-first');
     git(remoteDir, 'branch', 'bugfix/RLP-2-second');
     remoteUrl = pathToFileURL(remoteDir).href;
+    process.env.PORTAL_ALLOW_LOCAL_REPOS = '1';
 
     const ts = await createTestServer();
     baseUrl = ts.baseUrl;

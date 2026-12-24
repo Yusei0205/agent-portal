@@ -250,6 +250,7 @@ async function startServer(): Promise<void> {
       PORTAL_SECRET_KEY: SECRET,
       PORT,
       NODE_ENV: 'test',
+      PORTAL_ALLOW_LOCAL_REPOS: '1', // repositories are local folders: the suite uses no network
     };
 
     serverProc = cp.spawn(
