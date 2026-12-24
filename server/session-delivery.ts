@@ -273,11 +273,21 @@ export async function processPendingSessionMerges(): Promise<void> {
         } else await requestFix(w, record, JSON.stringify(open.map((f) => ({ severity: f.severity, file: f.file_path, title: f.title, detail: f.body }))));
         continue;
       }
-      // A clean fix-mode review does not erase what another review of the same commit left open: a person dismisses it first.
-      const earlier = fixMode ? await blockingFindings((await prReviews(record.projectId, record.repoId, review.pr_number)).filter((v) => v.id !== review.id && v.source_sha === review.source_sha)) : [];
+      // A clean review does not erase what others left open: every fix-mode round of this PR (its fixes moved the commit),
+      // and any other review of the same commit. A person dismisses those first.
+      const others = (await prReviews(record.projectId, record.repoId, review.pr_number)).filter((v) => v.id !== review.id);
+      // A review of this commit (or of an unknown one) that has not finished may still find something.
+      const unfinished = others.find((v) => (v.status === 'pending' || v.status === 'running') && (!v.source_sha || v.source_sha === review.source_sha));
+      if (unfinished) {
+        await save({ ...record, state: 'reviewing', message: `Review ${unfinished.id.slice(0, 8)} of this commit is still ${unfinished.status}. The portal merges after it finishes; if it is stuck, delete it in Reviews.` });
+        continue;
+      }
+      const counted = [];
+      for (const v of others) if (v.source_sha === review.source_sha || await isFixReview(v)) counted.push(v);
+      const earlier = await blockingFindings(counted);
       if (earlier.length) {
         const list = earlier.slice(0, 5).map((f) => `${f.severity}: ${f.title}${f.file_path ? ` (${f.file_path})` : ''}`).join('; ');
-        await save({ ...record, state: 'needs-decision', message: `An earlier review of this commit left ${earlier.length} finding${earlier.length === 1 ? '' : 's'} open: ${list}. Resolve or dismiss them in Reviews; delivery then continues.` });
+        await save({ ...record, state: 'needs-decision', message: `An earlier review of this pull request left ${earlier.length} finding${earlier.length === 1 ? '' : 's'} open: ${list}. Resolve or dismiss them in Reviews; delivery then continues.` });
         continue;
       }
       const repo = await getGitReposRepository().getById(record.repoId);

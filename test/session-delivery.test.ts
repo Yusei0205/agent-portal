@@ -7,7 +7,7 @@ import { _setSessionDeliveryDeps, reconcileSessionDelivery, processPendingSessio
 import { setSessionAutoMerge } from '../server/session-delivery-settings.ts';
 import { getReviewsRepository } from '../server/repositories/reviews.ts';
 import { saveReviewFixResult } from '../server/review-lifecycle.ts';
-import { reviewFixInstructions } from '../server/review.ts';
+import { processReviewReport, reviewFixInstructions } from '../server/review.ts';
 import { MAX_REVIEW_ROUNDS, NO_CI_GRACE_MS } from '../server/session-delivery.ts';
 import { setPullRequestSettings, getPullRequestSettings } from '../server/project-settings-pr.ts';
 
@@ -354,4 +354,31 @@ test('a PR the agent merged before proof was stored gets its CI results recorded
   assert.equal(after.proof?.backfilled, true);
   assert.deepEqual(after.proof?.ciChecks, passing.checks);
   assert.equal(after.state, 'merged');
+});
+
+test('a finding a fix review left open still blocks after its own fix starts a clean round', async () => {
+  await setSessionAutoMerge(session, true);
+  let round = 0;
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => {
+    const id = fixModeReview(input.sourceSha!);
+    if (++round === 1) {
+      head = 'e'.repeat(40);
+      run('INSERT INTO p10_findings (id,review_id,file_path,severity,title,body) VALUES (?,?,?,?,?,?)', generateId(), id, 'app.ts', 'critical', 'Retention period unclear', 'body');
+      await saveReviewFixResult(id, fixResult({ pushedSha: head }));
+    } else await saveReviewFixResult(id, fixResult());
+    return (await getReviewsRepository().getById(id))!;
+  } });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  await processPendingSessionMerges();
+  const [record] = await sessionDeliveries(session);
+  assert.equal(merges.length, 0);
+  assert.equal(record.state, 'needs-decision');
+  assert.match(record.message, /Retention period unclear/);
+});
+
+test('findings are not lost when an earlier JSON block of the reply says there are none', async () => {
+  const id = fixModeReview(head);
+  await getReviewsRepository().update(id, { raw_output: 'Draft:\n```json\n{"findings": []}\n```\nFinal:\n```json\n{"summary":"s","findings":[{"file":"app.ts","line":1,"severity":"critical","title":"Auth bypass","body":"b"}]}\n```' } as any);
+  assert.deepEqual(await processReviewReport(id), { count: 1, reported: true });
 });
