@@ -47,7 +47,9 @@ const DENYLIST_EXACT = new Set([
  */
 const DENYLIST_PATTERN: RegExp[] = [
   /PASSWORD|PASSWD|SECRET|TOKEN(?!S)|CREDENTIAL|ASKPASS/i,
-  /_KEY$/i,
+  /_KEY$|_PWD$|_PAT$|__AUTH$|APIKEY|CONNECTION_?STRING|_CUSTOM_HEADERS$/i,
+  // Git settings given through the environment often carry an Authorization header; the three go together.
+  /^GIT_CONFIG_(COUNT$|KEY_|VALUE_|PARAMETERS$)/,
   /^SSH_AUTH_SOCK$|^VSCODE_GIT_|^DATABASE_URL$/i,
 ];
 
@@ -61,15 +63,19 @@ const NOT_SECRET = new Set([
   'CLAUDE_CODE_CLIENT_KEY', // the path of a client certificate's key file
 ]);
 
-/** An address that carries a user name and password, e.g. a proxy or database URL. */
-const URL_WITH_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*:[^\s/?#@]*@/i;
+/** Addresses that carry a sign-in, e.g. a proxy, database or jdbc address. */
+const URL_WITH_SECRET: RegExp[] = [
+  /:\/\/[^\s/?#@]*:(?!\d+(\/|$))[^\s@]*@/, // user:password@ (a slash in the password too), but not host:port/…@
+  /https?:\/\/[^\s/?#@]+@/i, // a token alone before the @
+  /[?&;](password|pwd|access_token|api_?key)=/i,
+];
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
 /**
  * Return a copy of `env` with all credential variables removed.
  *
- * Uses a combined denylist: exact names and name patterns (above), plus any value that is an address with a password.
+ * Uses a combined denylist: exact names and name patterns (above), plus any value that is an address with a sign-in.
  * Everything else (PATH, HOME, USER, NODE_*, etc.) passes through.
  *
  * This is the function to call in AgentCore shell-tool wrappers and in any
@@ -81,7 +87,7 @@ export function scrubEnvForShell(
   const result: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
-    if (isDeniedVar(k) || URL_WITH_PASSWORD.test(v)) continue;
+    if (isDeniedVar(k) || URL_WITH_SECRET.some((r) => r.test(v))) continue;
     result[k] = v;
   }
   return result;
@@ -96,31 +102,42 @@ export function isDeniedVar(name: string): boolean {
   return !NOT_SECRET.has(name) && DENYLIST_PATTERN.some((r) => r.test(name));
 }
 
+/** The sign-in variables of each engine. */
+const CLAUDE_SIGN_IN = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS'];
+const SIGN_IN = {
+  'claude-code': [...CLAUDE_SIGN_IN, 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_PROFILE'],
+  kiro: ['KIRO_API_KEY'],
+  cursor: ['CURSOR_API_KEY', 'CURSOR_AUTH_TOKEN'],
+};
+
 /**
  * The environment of an engine started on this machine for a person: the portal's own environment without its secrets,
- * then the run's own settings and sign-in (`runEnv`, from resolveCredentialEnv). When the run brings no sign-in of its
- * own, the one this machine was started with for that engine is kept, so a portal signed in that way keeps working.
+ * then the run's own settings and sign-in (`runEnv`, from resolveCredentialEnv) without any other engine's sign-in.
+ * When the run brings no sign-in of its own, the one this machine was started with for that engine is kept, so a portal
+ * signed in that way keeps working. The machine's AWS role and credential files go only to Claude on Bedrock.
  */
 export function engineEnv(
-  engine: 'claude-code' | 'kiro' | 'cursor',
+  engine: keyof typeof SIGN_IN,
   runEnv: Record<string, string> = {},
   processEnv: Record<string, string | undefined> = process.env,
 ): Record<string, string> {
+  const own: Record<string, string> = { ...runEnv };
+  for (const [other, names] of Object.entries(SIGN_IN)) if (other !== engine) for (const k of names) delete own[k];
   let keep: readonly string[] = [];
-  if (engine === 'claude-code' && !runEnv.ANTHROPIC_API_KEY && !runEnv.CLAUDE_CODE_OAUTH_TOKEN) {
-    if (!(runEnv.CLAUDE_CODE_USE_BEDROCK || processEnv.CLAUDE_CODE_USE_BEDROCK)) {
-      keep = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
-    } else if (!runEnv.AWS_ACCESS_KEY_ID && !runEnv.AWS_PROFILE && !runEnv.AWS_BEARER_TOKEN_BEDROCK) {
-      keep = RUNNER_ROLE_VARS; // Bedrock with this machine's own AWS sign-in
-    }
-  } else if (engine === 'kiro' && !runEnv.KIRO_API_KEY && !runEnv._PORTAL_IDC_TOKEN) {
-    keep = ['KIRO_API_KEY'];
-  } else if (engine === 'cursor' && !runEnv.CURSOR_API_KEY && !runEnv.CURSOR_AUTH_TOKEN) {
-    keep = ['CURSOR_API_KEY', 'CURSOR_AUTH_TOKEN'];
+  const bedrock = engine === 'claude-code' && Boolean(own.CLAUDE_CODE_USE_BEDROCK || processEnv.CLAUDE_CODE_USE_BEDROCK);
+  if (engine === 'claude-code' && !own.ANTHROPIC_API_KEY && !own.CLAUDE_CODE_OAUTH_TOKEN) {
+    if (!bedrock) keep = CLAUDE_SIGN_IN;
+    else if (own.AWS_PROFILE) keep = ['AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE'];
+    else if (!own.AWS_ACCESS_KEY_ID && !own.AWS_BEARER_TOKEN_BEDROCK) keep = RUNNER_ROLE_VARS; // this machine's own AWS sign-in
+  } else if (engine === 'kiro' && !own.KIRO_API_KEY && !own._PORTAL_IDC_TOKEN) {
+    keep = SIGN_IN.kiro;
+  } else if (engine === 'cursor' && !own.CURSOR_API_KEY && !own.CURSOR_AUTH_TOKEN) {
+    keep = SIGN_IN.cursor;
   }
   const env = scrubEnvForShell(processEnv);
+  for (const k of RUNNER_ROLE_VARS) delete env[k];
   for (const k of keep) if (processEnv[k] !== undefined) env[k] = processEnv[k]!;
-  return { ...env, ...runEnv };
+  return { ...env, ...own };
 }
 
 /**

@@ -128,7 +128,7 @@ Key facts to remember:
 Rules that every engine must obey:
 
 1. **One decision point for tools.** Every tool call goes through `agent/tool-policy.ts` (folder check, `guard.ts`, the run's permission rules from `guardrails.ts`, then approvals). There are no hard-coded blocked-command lists elsewhere; changing a rule means changing the data or this module.
-2. **The policy file is shared.** `tool-policy.ts`, `guard.ts` and `env-scrub.ts` are copied into the runner images at build time, so a call is judged identically on your machine and inside a microVM. Keep these modules dependency-free.
+2. **The policy file is shared.** `tool-policy.ts`, `guard.ts` and `env-scrub.ts` are copied into the runner images at build time, so a call is judged identically on your machine and inside a microVM. Keep these modules dependency-free. After a change to them, rebuild and redeploy the runner images (agent-runner for the stricter asking): until then cloud runs behave as before.
 3. **Writes stay inside the working folder**, links followed. Secrets are scrubbed from the agent's environment (`env-scrub.ts`).
 4. **No silent engine fallback.** If an engine cannot run, the session pauses and asks a person to switch (`engine_switch` event).
 5. **Cloud approvals** travel as `approval-request` events from the microVM; `agent/agentcore-bridge.ts` re-checks them with the portal's own rules, asks a person, and answers the same microVM.

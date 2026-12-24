@@ -164,9 +164,15 @@ describe('Approval utility functions', () => {
   });
 
   it('rememberKey falls back to tool for other tools', () => {
-    const r = rememberKey('Read', { file_path: 'foo.txt' });
+    const r = rememberKey('Write', { file_path: 'foo.txt' });
     assert.equal(r.scope, 'tool');
-    assert.equal(r.key, 'Read');
+    assert.equal(r.key, 'Write');
+  });
+
+  it('rememberKey scopes a read to the file that was approved', () => {
+    const r = rememberKey('Read', { file_path: 'foo.txt' }, process.cwd());
+    assert.equal(r.scope, 'command');
+    assert.ok(r.key.endsWith('foo.txt'));
   });
 
   it('MAX_REVIEWABLE_COMMAND is 20000', () => {

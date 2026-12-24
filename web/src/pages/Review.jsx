@@ -8,7 +8,7 @@ import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
-import ReviewWaiting from '../components/ReviewWaiting.jsx';
+import ReviewWaiting, { useWaitingApprovals } from '../components/ReviewWaiting.jsx';
 
 // ── URL hash query helpers ────────────────────────────────────────────────────
 
@@ -546,7 +546,7 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
 
 // ── Review row ─────────────────────────────────────────────────────────────────
 
-function ReviewRow({ review, projectId, isAdmin, onDelete }) {
+function ReviewRow({ review, projectId, isAdmin, onDelete, waiting }) {
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -598,7 +598,7 @@ function ReviewRow({ review, projectId, isAdmin, onDelete }) {
           <Icon name="trash" size={14} />
         </button>
       </div>
-      <ReviewWaiting projectId={projectId} workflowId={review.workflow_id} active={['pending', 'running'].includes(review.status)} />
+      {waiting && <ReviewWaiting projectId={projectId} workflowId={review.workflow_id} />}
       {review.summary && (
         <p className="muted" style={{ margin: '6px 0 0', fontSize: '0.84rem' }}>{review.summary}</p>
       )}
@@ -617,6 +617,7 @@ function ReviewRow({ review, projectId, isAdmin, onDelete }) {
 
 export default function Review({ projectId, user }) {
   const [reviews, setReviews] = useState([]);
+  const waiting = useWaitingApprovals(projectId, reviews.some((r) => ['pending', 'running'].includes(r.status)));
   const [repos, setRepos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -745,6 +746,7 @@ export default function Review({ projectId, user }) {
               projectId={projectId}
               isAdmin={isAdmin}
               onDelete={deleteReview}
+              waiting={['pending', 'running'].includes(r.status) && waiting.has(r.workflow_id)}
             />
           ))}
         </ul>

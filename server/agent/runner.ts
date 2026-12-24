@@ -989,6 +989,9 @@ ${portalToolsBriefing({
 
 // ── Approval wait ─────────────────────────────────────────────────────────────
 
+/** Runs in which an approval expired (keyed on the run's own approval map). */
+const unanswered = new WeakSet<Map<string, PendingApproval>>();
+
 async function awaitApproval(
   runId: string,
   workflowId: string,
@@ -1003,7 +1006,13 @@ async function awaitApproval(
 
   // Fingerprint — the approver must send this back so the call that runs is always the one they saw.
   const hash = inputFingerprint(toolName, toolInput);
-  const remember = rememberKey(toolName, toolInput);
+  // Nobody answered an earlier question of this run: asking again would only use up the run's time.
+  if (unanswered.has(runApprovals)) {
+    const message = `Nobody answered an earlier approval in this run, so "${toolName}" was declined without asking. Finish now and say in your answer what was not approved. A new message from the person asks again.`;
+    emitRunEvent(runId, run.projectId, workflowId, 'status', { text: message });
+    return { decision: 'deny', remember: false, message, expired: true };
+  }
+  const remember = rememberKey(toolName, toolInput, run.workDir);
   const view = approvalView(toolInput);
 
   // Expiry: forgotten approvals must not hold a run (and an AgentCore microVM) for ever.
@@ -1106,6 +1115,7 @@ async function awaitApproval(
           status: 'expired', answered_at: now(), run_id: runId,
         }).then((changed) => {
           if (!changed) return;
+          unanswered.add(runApprovals);
           runApprovals.delete(inputId);
           if (run.projectId) emit(run.projectId, { type: 'input.resolved', inputId, status: 'expired' });
           emitRunEvent(runId, run.projectId, workflowId, 'approval-expired', { inputId, minutes });

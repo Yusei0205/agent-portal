@@ -11,7 +11,7 @@
 
 import { getPermissionsRepository } from './repositories/permissions.ts';
 import type { PermissionRule, ProjectToolRule } from './repositories/permissions.ts';
-import { asksWithoutRule, evaluateRules } from './agent/tool-policy.ts';
+import { asksWithoutRule, evaluateRules, toolCategory } from './agent/tool-policy.ts';
 
 // Re-export types for callers that import from guardrails.ts
 export type { PermissionRuleGroup, PermissionRule, ProjectToolRule } from './repositories/permissions.ts';
@@ -81,7 +81,10 @@ export function evaluateCommand(
   // One implementation, shared with the AgentCore runners (server/agent/tool-policy.ts).
   const decision = evaluateRules(cmd, perms.rules, trusted);
   if (decision.ruleId !== null || trusted) return decision;
-  const toolName = cmd.category === 'write' ? 'Write' : cmd.category === 'read' ? 'Read'
-    : cmd.command.startsWith('mcp__') ? cmd.command : 'Bash';
-  return asksWithoutRule(toolName, { command: cmd.command }, null) ? { ...decision, action: 'ask' } : decision;
+  // "Read /etc/hosts", "WebFetch <url>" or "TodoWrite" name their tool first; anything else is a shell command.
+  const [first, ...rest] = cmd.command.split(' ');
+  const named = cmd.category !== 'bash' && (/^mcp__|^(TodoWrite|Task|Agent|Skill)$/.test(first) || (/^[A-Z]/.test(first) && toolCategory(first) !== null));
+  const toolName = named ? first : cmd.category === 'write' ? 'Write' : cmd.category === 'read' ? 'Read' : 'Bash';
+  const input = toolName === 'Bash' ? { command: cmd.command } : /^Web/.test(toolName) ? {} : { file_path: named ? rest.join(' ') : cmd.command };
+  return asksWithoutRule(toolName, input, null) ? { ...decision, action: 'ask' } : decision;
 }

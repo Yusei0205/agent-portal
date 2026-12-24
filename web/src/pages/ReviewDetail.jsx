@@ -15,7 +15,7 @@ import { Icon } from '../components/Icon.jsx';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 import { formatRelative, formatDate } from '../lib/util.js';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
-import ReviewWaiting from '../components/ReviewWaiting.jsx';
+import ReviewWaiting, { useWaitingApprovals } from '../components/ReviewWaiting.jsx';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -818,6 +818,8 @@ function PostResult({ result }) {
 
 export default function ReviewDetail({ projectId, reviewId, user }) {
   const [review, setReview] = useState(null);
+  const running = review?.status === 'pending' || review?.status === 'running';
+  const waiting = useWaitingApprovals(projectId, running);
   const [findings, setFindings] = useState([]);
   const [settings, setSettings] = useState(null);
   const [repos, setRepos] = useState([]);
@@ -1137,7 +1139,7 @@ export default function ReviewDetail({ projectId, reviewId, user }) {
         </p>
       )}
 
-      <ReviewWaiting projectId={projectId} workflowId={review.workflow_id} active={review.status === 'pending' || review.status === 'running'} />
+      {running && waiting.has(review.workflow_id) && <ReviewWaiting projectId={projectId} workflowId={review.workflow_id} />}
 
       {/* ── Verdict banner ── */}
       <VerdictBanner

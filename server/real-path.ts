@@ -1,11 +1,7 @@
 /**
  * Symlink-safe path utilities for guardrails.
  *
- * Kept separate from server/agent/guard.ts so the guard module stays free of
- * filesystem side-effects (guard.ts contains only pure string operations).
- * This module is server-side only; it is not needed inside the AgentCore microVM
- * because the container's workDir is already the real path and no symlinks can
- * escape it.
+ * Used by server/agent/guard.ts and tool-policy.ts, so the cloud runners copy it too.
  */
 
 import fs from 'node:fs';

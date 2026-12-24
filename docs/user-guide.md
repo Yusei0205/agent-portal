@@ -250,7 +250,7 @@ Click **New session** in the sessions list header or press **Alt+N** to open the
 | **Lead agent** | Choose a named agent from your configuration, or leave as **Engine default**. Not shown for Demo. |
 | **Model** | Choose a model returned by the portal for the selected engine and credential, or leave as **Engine default**. Shown for both Kiro and Claude Code. The model list comes from your credential (sign-in); for subscription tokens, the list is fixed. While models are loading, a spinner appears. If the engine returns an error, the error is shown as a hint with a **Refresh** button; **Engine default** remains selectable. A **Runs as: {label}** line below the dropdown shows which sign-in the session will use (your credential, or the portal AI provider). |
 | **Credential** | Shown only when you have more than one credential for the selected engine. |
-| **Trust all tools** | When checked, the agent may run shell commands and write files without asking first. Unchecked, it asks first (see **Approvals** below). Hidden for Demo. The portal refuses a command or file tool that names its own data folder or `.env` file, but that is a check on the text: a trusted shell command can get round it, so trust only work you would run yourself. |
+| **Trust all tools** | When checked, the agent may run shell commands and write files without asking first. Unchecked, it asks first (see **Approvals** below). Hidden for Demo. For Claude Code, and for what Codex or Kiro ask about, the portal refuses file and search tools that reach its own data folder or `.env` file, and shell commands that name them. For shell commands that is a check on the text: a trusted command can get round it, so trust only work you would run yourself. |
 | **Max iterations** | Hard limit on agent iterations. Range 1–100. Default 10. |
 
 A session started on the portal's own computer gets only the settings it needs from the portal's environment. The portal's secret key, admin password, database address, SSH agent, the code editor's Git sign-in and other variables that look like passwords, tokens or keys (a proxy address with a password too) are left out. The session still has its own AI sign-in, and it runs as the same computer user as the portal.
@@ -339,9 +339,16 @@ Shows the current agent, model, token counts for this turn and session total, co
 
 **Load earlier turns**: Use the **↑ Load earlier turns** button at the top of the conversation panel to page back through previous turns.
 
-**Approvals**: When trust-tools is off and no portal rule says otherwise, the agent asks before it runs a shell command, changes a file, or reads a file outside the session's folder. Plain look-only commands inside that folder (such as `ls`, `cat`, `grep` or `git status`) and reading or searching its files do not ask. This applies to Claude Code; Codex and Kiro ask through their own permission requests, and Cursor has no per-call approval. A code review you start yourself asks the same way, except for writing its own result files; while it waits, the review page says **Waiting for your approval** with a link to the reviewer's session (the Inbox lists it too). An approval nobody answers expires and the call is declined.
+**Approvals**: When trust-tools is off, what asks depends on the engine.
 
-An approval card appears in the conversation. Click **Approve**, **Approve all** (approves this and all similar requests for the rest of the run), or **Deny**. You can also handle approvals from the **Inbox** page without opening the session.
+- **Claude Code**: the agent asks before it runs a shell command, changes a file, or reads a file outside the session's folder, unless a portal rule says otherwise. Reading and searching files in the folder do not ask, and neither do plain look-only commands on them (such as `ls`, `cat`, `grep` or `git status`). A command that holds a wildcard (`*`), `$`, `~`, brackets, a pipe or a backslash, or an option that follows links (such as `grep -R`), asks.
+- **Codex**: asks when Codex sends a command or file change for approval. Its own sandbox lets some run without that.
+- **Kiro**: asks when Kiro asks for permission. What Kiro does without asking is not checked, and that includes the portal's refusal of its own files.
+- **Cursor**: cannot ask per call. Without trust-tools it follows Cursor's own permission settings, and portal rules and the refusal of the portal's own files do not apply to it.
+
+A code review you start yourself asks the same way, except for writing its own result files; while it waits, the review page says **Waiting for your approval** with a link to the reviewer's session (the Inbox lists it too). An approval nobody answers expires and the call is declined. After the first one expires, later questions in the same run are declined at once, so the run finishes and says what was not approved; send a new message to be asked again.
+
+An approval card appears in the conversation. Click **Approve**, **Approve all** (for the rest of the run, also approves the same thing again: the same shell command, the same file or folder being read, the same web site, or the same editing tool), or **Deny**. You can also handle approvals from the **Inbox** page without opening the session.
 
 ### Rename
 

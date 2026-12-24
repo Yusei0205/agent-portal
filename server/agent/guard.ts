@@ -12,16 +12,18 @@
  */
 
 import path from 'node:path';
+import { realPath } from '../real-path.ts';
 
 // ── Write-tool names ───────────────────────────────────────────────────────────
 
 const WRITE_TOOLS = new Set([
+  'apply_patch', 'fs_write',
   'Write', 'Edit', 'MultiEdit', 'NotebookEdit',
   'write', 'edit', 'str_replace_editor',
 ]);
 
 const BASH_TOOLS = new Set([
-  'Bash', 'bash', 'execute_bash', 'execute_command', 'computer', 'PowerShell', 'Monitor',
+  'Bash', 'bash', 'execute_bash', 'execute_command', 'computer', 'PowerShell', 'Monitor', 'REPL', 'shell',
 ]);
 
 // ── Protected file patterns ────────────────────────────────────────────────────
@@ -111,7 +113,7 @@ export function protectedCommandReason(command: string): string | null {
 
 // ── The portal's own files ─────────────────────────────────────────────────────
 
-const READ_FILE_TOOLS = new Set(['Read', 'read', 'Glob', 'glob', 'Grep', 'grep', 'LS', 'ls', 'view', 'cat', 'NotebookRead']);
+const SEARCH_TOOLS = new Set(['Glob', 'glob', 'Grep', 'grep']);
 
 let portalFiles: { dataDir: string; envFile: string } | null = null;
 
@@ -120,22 +122,54 @@ export function protectPortalFiles(dataDir: string, envFile: string): void {
   portalFiles = { dataDir: path.resolve(dataDir), envFile: path.resolve(envFile) };
 }
 
-/** A text check: a command that builds the path another way gets past it, so it is not a wall for trusted runs. */
+/** macOS and Windows file names ignore letter case. */
+const fold = (p: string): string => (process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p);
+const inside = (base: string, p: string): boolean => p === base || p.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
+
+/**
+ * File and search tools are compared on real paths (links followed). A shell command is only compared as text, so a
+ * trusted run can get past that part by building the path another way.
+ */
 function portalFileReason(toolName: string, input: Record<string, unknown>, workDir: string): string | null {
-  if (!portalFiles) return null;
-  const { dataDir, envFile } = portalFiles;
-  const own = workDir ? path.resolve(workDir) : '';
-  const inside = (base: string, p: string): boolean => p === base || p.startsWith(base + path.sep);
+  if (!portalFiles || toolName.startsWith('mcp__')) return null;
+  const real = (p: string): string => fold(realPath(p));
+  const dataDir = real(portalFiles.dataDir);
+  const envFile = real(portalFiles.envFile);
+  const own = workDir ? real(workDir) : '';
   let hit = false;
-  if (BASH_TOOLS.has(toolName)) {
-    let command = String(input.command ?? input.cmd ?? '');
-    if (own && !command.includes(`${own}/..`)) command = command.split(own).join('');
+
+  if (typeof input.command === 'string' || typeof input.cmd === 'string') {
+    // Quotes and doubled slashes do not change which file the shell opens.
+    let command = fold(String(input.command ?? input.cmd)).replace(/["']/g, '').replace(/\/(\.?\/)+/g, '/');
+    const literal = (p: string): string => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Each spelling: as configured, with links followed, and macOS's /tmp and /var without /private.
+    const spellings = (p: string): string[] => [...new Set([fold(path.resolve(p)), real(p)].flatMap((s) => [s, s.replace(/^\/private(?=\/)/, '')]))];
+    // Only the run folder itself: "run1" must not also excuse "run10" next to it.
+    for (const o of workDir ? spellings(workDir) : []) if (!command.includes(`${o}/..`)) command = command.replace(new RegExp(`${literal(o)}(?![\\w.-])`, 'g'), '');
     // The whole name only: `.env.example` or a `data-backup` folder next door are not the portal's files.
-    hit = [dataDir, envFile].some((p) => new RegExp(`${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`).test(command));
-  } else if (WRITE_TOOLS.has(toolName) || READ_FILE_TOOLS.has(toolName)) {
-    const given = String(input.file_path ?? input.path ?? input.new_path ?? input.notebook_path ?? '');
-    const file = given ? path.resolve(own || '.', given) : '';
-    hit = file === envFile || (inside(dataDir, file) && !(own && inside(own, file)));
+    hit = [...spellings(portalFiles.dataDir), ...spellings(portalFiles.envFile)]
+      .some((p) => new RegExp(`${literal(p)}(?![\\w.-])`).test(command));
+  }
+
+  const search = SEARCH_TOOLS.has(toolName);
+  const base = String(input.path ?? '');
+  const targets = [input.file_path, input.path, input.new_path, input.notebook_path,
+    ...(Array.isArray(input.operations) ? input.operations.map((o) => (o as { path?: unknown } | null)?.path) : [])]
+    .filter((p): p is string => typeof p === 'string' && p !== '');
+  if (toolName.toLowerCase() === 'glob') {
+    // The folder a glob starts in: the part before its first wildcard.
+    const pattern = String(input.pattern ?? '');
+    const wild = pattern.search(/[*?[{]/);
+    const fixed = wild < 0 ? pattern : pattern.slice(0, pattern.lastIndexOf('/', wild) + 1);
+    targets.push(path.resolve(workDir || '.', base, fixed || '.'));
+  } else if (search && !base && workDir) targets.push(workDir);
+
+  for (const given of targets) {
+    if (!workDir && !path.isAbsolute(given)) continue;
+    const file = real(path.resolve(workDir || '.', given));
+    if (file === envFile || (inside(dataDir, file) && !(own && inside(own, file)))) hit = true;
+    // A search that starts above a protected place would read it.
+    if (search && !(own && inside(own, file)) && (inside(file, dataDir) || inside(file, envFile))) hit = true;
   }
   return hit ? "Blocked by Agent Portal: this belongs to the portal itself (its data folder or .env file), so agents may not open it." : null;
 }

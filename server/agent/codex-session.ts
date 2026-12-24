@@ -41,23 +41,25 @@ export async function approveCodexRequest(
     ])
     : [{ command, cwd: params.cwd ?? item.cwd, reason: params.reason,
         networkApprovalContext: params.networkApprovalContext, additionalPermissions: params.additionalPermissions }];
-  let policyAllows = true;
-  for (const input of inputs) {
-    if (fileChange && !input.file_path) return { decision: 'decline' };
-    const decision = decideToolCall({ toolName, input, workDir: ctx.run.workDir,
-      rules: ctx.run.permissions.rules, trusted: ctx.run.trusted, allowed: ctx.allowed, planMode: (ctx.run as { planMode?: boolean }).planMode });
-    if (decision.action === 'deny') {
-      ctx.emit('status', { text: decision.reason });
-      return { decision: 'decline' };
-    }
-    if (decision.action !== 'allow') policyAllows = false;
-  }
   // Keep native interception so portal block/ask rules are checked. Trust covers
   // ordinary requests only, never sandbox/network expansion or an explained retry.
   const expands = params.networkApprovalContext != null || params.additionalPermissions != null || params.grantRoot != null;
   const ordinary = params.reason == null && !expands;
   // An approved sandbox escape is remembered under its own key: remembering the plain command never covers an escape.
   const key = (input: Record<string, unknown>) => rememberKey(toolName, input).key + (ordinary ? '' : '\u0000sandbox-escape');
+  // What was approved for this kind of request also answers the policy's "ask" for it.
+  const allowed = new Set([...ctx.allowed, ...inputs.filter(input => ctx.allowed.has(key(input))).map(input => rememberKey(toolName, input).key)]);
+  let policyAllows = true;
+  for (const input of inputs) {
+    if (fileChange && !input.file_path) return { decision: 'decline' };
+    const decision = decideToolCall({ toolName, input, workDir: ctx.run.workDir,
+      rules: ctx.run.permissions.rules, trusted: ctx.run.trusted, allowed, planMode: (ctx.run as { planMode?: boolean }).planMode });
+    if (decision.action === 'deny') {
+      ctx.emit('status', { text: decision.reason });
+      return { decision: 'decline' };
+    }
+    if (decision.action !== 'allow') policyAllows = false;
+  }
   if (!expands && policyAllows && ((ordinary && ctx.run.trusted)
     || inputs.every(input => ctx.allowed.has(key(input))))) return { decision: 'accept' };
   // Bind the exact JSON input that is stored/transported. Native optional fields can be

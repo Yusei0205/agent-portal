@@ -17,47 +17,50 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { guardToolCall } from './guard.ts';
-import { isReallyInsideDir } from '../real-path.ts';
+import { isReallyInsideDir, realPath } from '../real-path.ts';
 import { SKILL_TOOL_FULL_NAME } from './skill-library.ts';
 
 // ── Tool families ─────────────────────────────────────────────────────────────
 
 export const WRITE_TOOLS = new Set([
+  'apply_patch', 'fs_write',
   'Write', 'Edit', 'MultiEdit', 'NotebookEdit',
   'write', 'edit', 'str_replace_editor',
 ]);
 
 export const BASH_TOOLS = new Set([
-  'Bash', 'bash', 'execute_bash', 'execute_command', 'computer', 'PowerShell', 'Monitor',
+  'Bash', 'bash', 'execute_bash', 'execute_command', 'computer', 'PowerShell', 'Monitor', 'REPL', 'shell',
 ]);
 
 export const READ_TOOLS = new Set([
   'Read', 'read', 'Glob', 'glob', 'Grep', 'grep',
-  'LS', 'ls', 'view', 'cat',
+  'LS', 'ls', 'view', 'cat', 'fs_read',
   'WebSearch', 'WebFetch', 'web_search', 'web_fetch',
 ]);
 
 /** Read-only tools besides READ_TOOLS: planning aids and sub-agents (a sub-agent's own tool calls are decided the same way). */
 const PLAN_ALLOWED_EXTRA = new Set(['TodoWrite', 'Task', 'Agent', 'ExitPlanMode', 'NotebookRead']);
-/** A shell command that only looks: one simple command from a short list, with no chaining, redirection or substitution. */
-const READ_ONLY_COMMAND = /^\s*(ls|cat|head|tail|grep|rg|find|pwd|wc|tree|file|stat|du|df|which|echo|git\s+(status|log|diff|show|rev-parse|ls-files|blame))(\s|$)/;
-const SHELL_METACHARS = /[;&|<>`\n\r]|\$\(/;
 
-/** Options that make a look-only command write a file or start a program. */
-const WRITES_OR_RUNS = [
-  /^find\b.*(\s-(exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)\b|[$\{])/,
-  /^tree\b.*\s-[a-zA-Z]*[oR]/,
-  /^rg\b.*\s--(pre(=|\s|$)|hostname-bin)/,
-  /^git\b.*\s--(outp|ext-|textc)/,
-  /^file\b.*\s(-[a-zA-Z]*C|--compile)/,
-];
-
-/** One plain command that only looks: nothing chained, redirected, substituted or written. */
-function isLookOnly(command: string): boolean {
-  if (!READ_ONLY_COMMAND.test(command) || SHELL_METACHARS.test(command.trim())) return false;
-  const unquoted = command.replace(/["'\\]/g, '').trim();
-  return !WRITES_OR_RUNS.some((r) => r.test(unquoted));
-}
+/**
+ * The only text a look-only command may hold: letters, digits, spaces, `_ . / - = : , @ % +`, and quotes around those.
+ * Everything a shell expands (globs, brackets, braces, $, ~, !, #, ^, backslash, new lines) is left out, so it asks.
+ */
+const PLAIN_COMMAND = /^(?:[A-Za-z0-9 _./\-=:,@%+]|'[A-Za-z0-9 _./\-=:,@%+]*'|"[A-Za-z0-9 _./\-=:,@%+]*")+$/;
+const GIT_LOOKS = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'blame']);
+/** The look-only programs, each with the options that make it write a file, start a program or follow links. */
+const LOOK_ONLY: Record<string, RegExp | null> = {
+  cat: null, head: null, tail: null, pwd: null, df: null, which: null, echo: null,
+  ls: /^-[^-]*L|^--deref/,
+  grep: /^-[^-]*[RS]|^--deref/,
+  rg: /^-[^-]*L|^--(fol|pre($|=)|hostname)/,
+  find: /^-(follow|exec|ok|delete|fls|fprint|files0)|^-[EHPXdsx]*L/,
+  wc: /^--f/,
+  du: /^-[^-]*L|^--(deref|f)/,
+  tree: /^-[^-]*[oRl]|^--output/,
+  stat: /^-[^-]*L|^--deref/,
+  file: /^-[^-]*[CLf]|^--(compile|deref|files)/,
+  git: /^--(out|ext|textc|open)/,
+};
 
 /** Without a working folder to compare with (the rule preview), only a relative path counts as inside. */
 function isInside(workDir: string | null, target: string): boolean {
@@ -70,13 +73,29 @@ function isInside(workDir: string | null, target: string): boolean {
   return [workDir, repos, repo].some((root) => isReallyInsideDir(root, abs));
 }
 
-/** Whether a shell command names only files of the run folder: no expansion the shell could turn into another path. */
-function staysInside(command: string, workDir: string | null): boolean {
-  if (/\$[\w{(*@#?!$'"-]|[{}]/.test(command)) return false;
-  return command.replace(/["'\\]/g, '').trim().split(/[\s=]+/).slice(1).every((word) => {
-    if (/(^|\/)\.[^/]*[*?[]/.test(word)) return false; // ".*" can match ".."
-    const target = word.startsWith('-') ? (word.includes('/') ? word.slice(word.indexOf('/')) : '') : word;
-    return !target || isInside(workDir, target);
+/**
+ * One plain command that only looks at files of the run folder: a known program, no character the shell expands, no
+ * option that writes, runs or follows links, and every word that could name a file resolving to a place inside.
+ */
+function isLookOnly(command: string, workDir: string | null): boolean {
+  if (!PLAIN_COMMAND.test(command)) return false;
+  const words = (command.match(/(?:[^ '"]|'[^']*'|"[^"]*")+/g) ?? []).map((w) => w.replace(/['"]/g, ''));
+  const [program, ...args] = words;
+  if (!program || !Object.hasOwn(LOOK_ONLY, program)) return false;
+  let gitDir = '';
+  if (program === 'git') {
+    if (args[0] === '-C') gitDir = args[1] ?? '';
+    if (!GIT_LOOKS.has(args[args[0] === '-C' ? 2 : 0] ?? '')) return false;
+  }
+  const risky = LOOK_ONLY[program];
+  return args.every((word) => {
+    // zsh replaces a word that starts with "=" by the path of a program.
+    if (word.startsWith('=') || risky?.test(word)) return false;
+    const names = word.startsWith('-')
+      ? [...word.split('=').slice(1), word.startsWith('--') ? '' : word.slice(2), word.includes('/') ? word.slice(word.indexOf('/')) : '']
+      : [word, ...word.split('=')];
+    return names.every((name) => !name || (isInside(workDir, name)
+      && (!gitDir || path.isAbsolute(name) || isInside(workDir, path.join(gitDir, name)))));
   });
 }
 
@@ -88,11 +107,13 @@ function staysInside(command: string, workDir: string | null): boolean {
 export function asksWithoutRule(toolName: string, input: Record<string, unknown>, workDir: string | null): boolean {
   if (BASH_TOOLS.has(toolName)) {
     const command = String(input.command ?? input.cmd ?? '');
-    return !(isLookOnly(command) && staysInside(command, workDir));
+    return !isLookOnly(command, workDir);
   }
   if (WRITE_TOOLS.has(toolName)) return true;
   if (!READ_TOOLS.has(toolName) && toolName !== 'NotebookRead') return false;
   const paths = [input.file_path, input.path, input.notebook_path, ...(toolName.toLowerCase() === 'glob' ? [input.pattern] : [])];
+  // A glob such as "{..,a}/x" climbs out without a plain ".." part.
+  if (toolName.toLowerCase() === 'glob' && String(input.pattern ?? '').includes('..')) return true;
   return paths.some((p) => typeof p === 'string' && p !== '' && !isInside(workDir, p));
 }
 
@@ -100,11 +121,11 @@ export function asksWithoutRule(toolName: string, input: Record<string, unknown>
  * Why plan mode refuses a tool call, or null when it is allowed: reads, searches, planning aids and read-looking shell
  * commands pass; writes, other commands and tools that are not clearly reads are refused.
  */
-export function planModeDenial(toolName: string, input: Record<string, unknown>): string | null {
+export function planModeDenial(toolName: string, input: Record<string, unknown>, workDir: string | null = null): string | null {
   if (READ_TOOLS.has(toolName) || PLAN_ALLOWED_EXTRA.has(toolName)) return null;
   if (BASH_TOOLS.has(toolName)) {
     const command = String(input.command ?? input.cmd ?? '');
-    if (isLookOnly(command)) return null;
+    if (isLookOnly(command, workDir)) return null;
   } else if (/^mcp__/.test(toolName) && /(^|_)(get|list|read|search|fetch|find|view|describe|query|lookup)/i.test(toolName.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, ''))) {
     return null;
   }
@@ -167,10 +188,17 @@ export function approvalView(input: Record<string, unknown>): Record<string, unk
 }
 
 /**
- * What "allow for the rest of this run" covers: one exact shell command, one web host for WebFetch,
- * or one other tool name. This prevents a single approval from covering any later variant.
+ * What "allow for the rest of this run" covers: one exact shell command, one web host for WebFetch, the real path of a
+ * file read or search, or one other tool name. This prevents a single approval from covering any later variant.
  */
-export function rememberKey(toolName: string, input: Record<string, unknown>): { key: string; scope: 'command' | 'host' | 'tool'; label: string } {
+export function rememberKey(toolName: string, input: Record<string, unknown>, workDir: string | null = null): { key: string; scope: 'command' | 'host' | 'tool'; label: string } {
+  if ((READ_TOOLS.has(toolName) && !/web/i.test(toolName)) || toolName === 'NotebookRead') {
+    const real = [input.file_path, input.path, input.notebook_path]
+      .filter((p): p is string => typeof p === 'string' && p !== '')
+      .map((p) => realPath(path.resolve(workDir ?? '/', p)));
+    if (toolName.toLowerCase() === 'glob') real.push(String(input.pattern ?? ''));
+    if (real.length) return { key: `${toolName}\u0000${real.join('\u0000')}`, scope: 'command', label: real.join(' ') };
+  }
   if (BASH_TOOLS.has(toolName) && toolName !== 'computer') {
     const command = String(input.command ?? input.cmd ?? canonicalJson(input));
     return { key: `Bash\u0000${command}`, scope: 'command', label: command };
@@ -277,7 +305,7 @@ export function decideToolCall(c: ToolCallCheck): ToolDecision {
   if (toolName === SKILL_TOOL_FULL_NAME) return { action: 'allow' };
 
   if (c.planMode) {
-    const denial = planModeDenial(toolName, input);
+    const denial = planModeDenial(toolName, input, c.workDir);
     if (denial) return { action: 'deny', reason: denial };
   }
 
@@ -299,7 +327,7 @@ export function decideToolCall(c: ToolCallCheck): ToolDecision {
     return { action: 'allow' };
   }
 
-  const rk = rememberKey(toolName, input);
+  const rk = rememberKey(toolName, input, c.workDir);
   if (c.allowed.has(rk.key)) return { action: 'allow' };
 
   if (BASH_TOOLS.has(toolName)) {

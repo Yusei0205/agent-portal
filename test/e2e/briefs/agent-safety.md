@@ -38,3 +38,10 @@ tries portal rules with the rule test on the permissions page.
 ## Out of reach for E2E
 Real engines need a real AI sign-in. Kiro and Codex ask through their own permission requests; Cursor has no
 per-call approval. The cloud runner needs AWS.
+
+## Added in fix round 1
+- A command with a shell expansion (`echo a*(e:'sh x.sh':)`, `cat *`, `echo $HOME`) asks with trust off and is refused in plan mode.
+- `cat` of a link that leads outside the folder, `grep -R x .`, `rg -L x` and `find -L .` ask; `git -C repos/app diff` does not.
+- After "Allow for the rest of this run" on one outside file, another outside file still asks; a link to the portal's .env is refused, trusted or not.
+- A Codex session: after "Allow for the rest of this run" on a request that states a reason, the same request does not ask again.
+- After one approval expires, the next question in that run is declined at once and the run ends with a result that says what was not approved; a new message asks again.
