@@ -18,6 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { engineEnv } from '../agent/env-scrub.ts';
+import { DEFAULT_ANTHROPIC_RUN_MODEL } from '../agent/anthropic-models.ts';
 
 // ── Bedrock client abstraction ────────────────────────────────────────────────
 
@@ -399,7 +400,10 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   }
 
   // ── 2. Resolve credential env (user cred first, then portal fallback) ─────
-  const env = personalEnv ?? await resolveCredentialEnv('claude-code', createdBy, credentialId);
+  // A Kiro portal keeps doing text work itself unless the person chose, or marked as default, their own Claude sign-in.
+  const own = settings.provider.mode !== 'kiro' || credentialId
+    || (createdBy && await (await import('../repositories/credentials.ts')).getCredentialsRepository().getDefaultByUserAndEngine(createdBy, 'claude-code'));
+  const env = personalEnv ?? await resolveCredentialEnv('claude-code', own ? createdBy : null, credentialId);
 
   // ── 2a. Claude plan sign-in: Claude Code, never the Messages API (no tools, one turn, text only) ──
   // A default (unchosen) plan with images keeps the earlier routing, so image requests are not refused.
@@ -426,7 +430,9 @@ Reply with the requested output only: no explanation, no markdown fences, no que
     return callKiroCli({ ...kiroCall, model: settings.defaultModel, kiroApiKeyEnc: settings.kiroApiKeyEnc });
   }
 
-  const modelId = modelOverride || (settings.defaultModel ? settings.defaultModel : null);
+  // A demo portal has no model setting to ask for: an API key gets the model its sessions would.
+  const modelId = modelOverride || settings.defaultModel
+    || (settings.provider.mode === 'demo' && env.ANTHROPIC_API_KEY && !env.CLAUDE_CODE_USE_BEDROCK ? DEFAULT_ANTHROPIC_RUN_MODEL : null);
 
   if (!modelId) {
     throw new Error(
