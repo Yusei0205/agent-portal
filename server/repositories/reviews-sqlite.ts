@@ -87,6 +87,10 @@ export class SqliteReviewsRepository implements ReviewsRepository {
     return row ? toReview(row) : null;
   }
 
+  async listByPullRequest(projectId: string, repoId: string, prNumber: number | null): Promise<ReviewRecord[]> {
+    return all<Row>('SELECT * FROM p10_reviews WHERE project_id = ? AND repo_id = ? AND pr_number IS ? ORDER BY created_at DESC', projectId, repoId, prNumber).map(toReview);
+  }
+
   async listByProject(
     projectId: string,
     opts: { limit: number; offset: number },

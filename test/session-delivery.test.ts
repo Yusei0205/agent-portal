@@ -414,3 +414,16 @@ test('a reported check counts only when the reviewer is recorded running it and 
   const got = confirmChecks(claimed.map((command) => ({ command, result: 'pass' as const, detail: '' })), events);
   assert.deepEqual(got.filter((c) => c.confirmed).map((c) => c.command), ['npm test', 'npm run build']);
 });
+
+test('an open critical finding of an earlier fix review still blocks after 200 newer reviews in the project', async () => {
+  await setSessionAutoMerge(session, true);
+  const old = fixModeReview('9'.repeat(40));
+  run('INSERT INTO p10_findings (id,review_id,file_path,severity,title,body) VALUES (?,?,?,?,?,?)', generateId(), old, 'app.ts', 'critical', 'Auth bypass', 'body');
+  run("UPDATE p10_reviews SET created_at='2020-01-01T00:00:00Z' WHERE id=?", old);
+  for (let i = 0; i < 200; i++) run('INSERT INTO p10_reviews (id,project_id,repo_id,pr_number,base_ref,head_ref,status,source_sha,dest_sha) VALUES (?,?,?,?,?,?,?,?,?)', generateId(), project, repo, 8, 'main', 'other', 'done', '8'.repeat(40), 'b'.repeat(40));
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => { const id = fixModeReview(input.sourceSha!); await saveReviewFixResult(id, fixResult()); return (await getReviewsRepository().getById(id))!; } });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  assert.equal(merges.length, 0);
+  assert.match((await sessionDeliveries(session))[0].message, /Auth bypass/);
+});

@@ -202,9 +202,7 @@ async function requestFix(w: WorkflowRecord, record: DeliveryRecord, explanation
   catch (error) { await getSessionsRepository().updateWorkflow(w.id, { status: 'failed', updated_at: now() }); throw error; }
 }
 
-async function prReviews(projectId: string, repoId: string, prNumber: number | null): Promise<ReviewRecord[]> {
-  return (await getReviewsRepository().listByProject(projectId, { limit: 200, offset: 0 })).items.filter((v) => v.repo_id === repoId && v.pr_number === prNumber);
-}
+const prReviews = (projectId: string, repoId: string, prNumber: number | null): Promise<ReviewRecord[]> => getReviewsRepository().listByPullRequest(projectId, repoId, prNumber);
 async function isFixReview(review: ReviewRecord): Promise<boolean> {
   return isFixModeReview(review.workflow_id ? (await getSessionsRepository().getWorkflowById(review.workflow_id))?.goal : null);
 }
