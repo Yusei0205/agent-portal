@@ -18,7 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { engineEnv } from '../agent/env-scrub.ts';
-import { DEFAULT_ANTHROPIC_RUN_MODEL } from '../agent/anthropic-models.ts';
+import { anthropicModelFor, DEFAULT_ANTHROPIC_RUN_MODEL } from '../agent/anthropic-models.ts';
 
 // ── Bedrock client abstraction ────────────────────────────────────────────────
 
@@ -430,9 +430,11 @@ Reply with the requested output only: no explanation, no markdown fences, no que
     return callKiroCli({ ...kiroCall, model: settings.defaultModel, kiroApiKeyEnc: settings.kiroApiKeyEnc });
   }
 
-  // A demo portal has no model setting to ask for: an API key gets the model its sessions would.
-  const modelId = modelOverride || settings.defaultModel
-    || (settings.provider.mode === 'demo' && env.ANTHROPIC_API_KEY && !env.CLAUDE_CODE_USE_BEDROCK ? DEFAULT_ANTHROPIC_RUN_MODEL : null);
+  // A demo or Kiro portal has no Claude model setting, and its default may be a Kiro or Bedrock name: an API key gets the
+  // model its sessions would.
+  const chosen = modelOverride || settings.defaultModel || null;
+  const modelId = (settings.provider.mode === 'demo' || settings.provider.mode === 'kiro') && env.ANTHROPIC_API_KEY && !env.CLAUDE_CODE_USE_BEDROCK
+    ? anthropicModelFor(chosen) ?? DEFAULT_ANTHROPIC_RUN_MODEL : chosen;
 
   if (!modelId) {
     throw new Error(
