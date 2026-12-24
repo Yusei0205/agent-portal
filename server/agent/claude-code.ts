@@ -728,7 +728,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
         }
         // Capture session_id for conversation continuity (F-SESSION-RESUME)
         const sdkSessionId = (msg as Record<string, unknown>).session_id;
-        if (!engineError && typeof sdkSessionId === 'string' && sdkSessionId) {
+        if (typeof sdkSessionId === 'string' && sdkSessionId) {
           await repo.updateWorkflow(run.workflowId, {
             engine_session_id: sdkSessionId,
             engine_session_engine: 'claude-code',
