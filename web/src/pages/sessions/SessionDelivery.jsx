@@ -63,7 +63,7 @@ export function SessionDelivery({ workflow, projectId, onPolicyChanged }) {
       <strong>{progress(record, reviews[record.reviewId])}</strong>
       {reviews[record.reviewId]?.source_sha && <span>Review commit <code>{reviews[record.reviewId].source_sha.slice(0, 8)}</code> · Findings {reviews[record.reviewId].finding_count}</span>}
       <p role="status">{record.state === 'needs-decision' && <strong>Needs a person: </strong>}{record.message}</p>
-      {record.held && <p className="error-note">{record.unpushed === 1 ? '1 commit is' : record.unpushed ? `${record.unpushed} commits are` : 'The session has commits that are'} not in the pull request{record.state === 'merged' ? '.' : <> yet. The portal does not merge until then: push to <code>{record.branch}</code> from the session, or reset the session, then select Sync PR &amp; review. Or merge the pull request yourself.</>}</p>}
+      {record.held && !record.message.includes('not in the pull request yet') && <p className="error-note">{record.unpushed === 1 ? '1 commit is' : record.unpushed ? `${record.unpushed} commits are` : 'The session has commits that are'} not in the pull request{record.state === 'merged' ? '.' : <> yet. The portal does not merge until then: push to <code>{record.branch}</code> from the session, or reset the session, then select Sync PR &amp; review. Or merge the pull request yourself.</>}</p>}
       <MergeProof delivery={{ proof: record.proof }} merged={record.state === 'merged' && reviews[record.reviewId]?.merge_source === 'agent'} />
       <nav aria-label={`${record.repo} delivery links`}>
         {record.url && <a href={record.url} target="_blank" rel="noreferrer">PR #{record.prNumber}</a>}
