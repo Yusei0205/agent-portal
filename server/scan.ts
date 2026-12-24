@@ -568,8 +568,9 @@ const SCAN_FILE_CHARS = 60_000;
 export function buildScanPrompts(filePath: string, fileContent: string, backgroundText: string): { system: string; user: string } {
   const system = [
     'You are a senior code reviewer. Review the provided code file and identify security vulnerabilities, bugs, and code quality issues.',
-    'Return ONLY this JSON object: {"reviewed": true, "findings": [{ file, line, severity, title, body }]}.',
+    'Return ONLY this JSON object: {"reviewed": true, "note": "", "findings": [{ file, line, severity, title, body }]}.',
     ' An empty findings array means you reviewed the file and found nothing. If you could not review the file, set "reviewed" to false.',
+    ' Put any remark, or why you could not review the file, in note; write nothing outside the object.',
     'severity must be one of: critical, high, medium, low, info.',
     backgroundText ? `\n\nBackground context:\n${backgroundText.slice(0, 12000)}` : '',
   ].join('');

@@ -24,7 +24,7 @@ Branch scans, My sign-ins > AI engines. Use the stand-in model server (test/mock
    the message names "My sign-ins › AI engines".
 5. Branch scan where every AI call fails, or some files cannot be read: status Failed on the list and the page, "Scan
    failed: N file(s) was/were not reviewed: <reason>", Files reviewed counts only reviewed ones, the review's merge
-   verdict is blocked, and Resume scan retries the unreviewed files. The AI is asked for {"reviewed": true, "findings": [...]}. An empty list counts only when
+   verdict is blocked, and Resume scan retries the unreviewed files. The AI is asked for {"reviewed": true, "note": "", "findings": [...]}. An empty list counts only when
    the whole reply (a code fence aside) is that object with "reviewed": true, or a bare [] ("I cannot review this. []" and
    "reviewed": false do not). A file GitHub refuses as too_large asks for a new scan that excludes it; any other 403 is
    retried by Resume. A reply with no list of findings ("Sorry ...") counts

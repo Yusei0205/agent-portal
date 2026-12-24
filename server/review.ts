@@ -985,29 +985,25 @@ function jsonList(text: string): unknown[] | null {
 }
 
 /**
- * Whether an empty list means "reviewed, nothing found". A refusal can hold one too, and so can the source it quotes, so
- * the whole reply (a code fence around it aside) must be the asked-for object with "reviewed": true, or a bare list.
- */
-function saysReviewed(text: string): boolean {
-  const whole = text.trim().replace(/^```(json)?\s*|\s*```$/gi, '');
-  if (/^`?\[\s*\]`?\.?$/.test(whole)) return true;
-  try { return (JSON.parse(whole) as { reviewed?: unknown } | null)?.reviewed === true; } catch { return false; }
-}
-
-/**
  * One file's reply to a branch scan. Stricter than readFindingsReport, because a file counted as reviewed can make a
- * branch mergeable: when in doubt, `found` is false.
+ * branch mergeable: when in doubt, `found` is false. A refusal can hold an empty list too, and so can the source it
+ * quotes, so an empty list means "nothing found" only when the whole reply (a code fence around it aside) says so.
  */
-function readScanReply(text: string): { found: boolean; findings: Array<Partial<Finding>> } {
+export function readScanReply(text: string): { found: boolean; findings: Array<Partial<Finding>> } {
   const none = { found: false, findings: [] };
+  const whole = text.trim().replace(/^```(json)?\s*|\s*```$/gi, '');
+  let form: { reviewed?: unknown; findings?: unknown } | null = null;
+  try { form = JSON.parse(whole); } catch { /* not the object alone */ }
+  const asked = Array.isArray(form?.findings) ? form.findings as unknown[] : null;
+  if (form?.reviewed === false || (form?.reviewed === true && !asked)) return none;
   // A closing fence at the end of the reply is complete, so its content is read on its own (prose before it may hold brackets).
   const fenced = text.match(/```[a-z]*[ \t]*\n((?:(?!```)[\s\S])*)```[\s.]*$/i)?.[1];
-  const list = (fenced === undefined ? null : jsonList(fenced)) ?? jsonList(text);
+  const list = asked ?? (fenced === undefined ? null : jsonList(fenced)) ?? jsonList(text);
   if (!list) {
     const table = text.includes('[') ? [] : parseFindingsFromMarkdown(text);
     return { found: table.length > 0, findings: table };
   }
-  if (!list.length) return saysReviewed(text) ? { found: true, findings: [] } : none;
+  if (!list.length) return form?.reviewed === true || /^`?\[\s*\]`?\.?$/.test(whole) ? { found: true, findings: [] } : none;
   // A line number that is not one is no line number, not a reason to lose the finding.
   const items = list.map((item) => {
     if (!item || typeof item !== 'object') return item;

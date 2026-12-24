@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
 import { _scanProviders, buildScanPrompts, engineCredentialOf } from '../server/scan.ts';
 import { one, run } from '../server/db.ts';
+import { readScanReply } from '../server/review.ts';
 import { generateId, now } from '../server/util.ts';
 import { getCredentialsRepository } from '../server/repositories/credentials.ts';
 
@@ -17,6 +18,26 @@ async function pollUntil(check: () => boolean, timeoutMs = 5000): Promise<void> 
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+describe('reading a scan reply', () => {
+  const finding = { file: 'a.ts', line: 1, severity: 'high', title: 'T', body: 'b' };
+  const form = (more: object) => JSON.stringify({ reviewed: true, note: '', findings: [], ...more });
+  const cases: [string, string, boolean, number][] = [
+    ['the object with nothing', form({}), true, 0],
+    ['the object with a note, fenced', `\`\`\`json\n${form({ note: 'Minified [line 1].' })}\n\`\`\``, true, 0],
+    ['the object with a finding', form({ findings: [finding] }), true, 1],
+    ['a bare empty list', '[]', true, 0],
+    ['a refusal with an empty list', 'I cannot review this file. []', false, 0],
+    ['reviewed false', form({ reviewed: false, note: 'Minified.' }), false, 0],
+    ['reviewed true without findings', '{"reviewed": true, "note": "[]"}', false, 0],
+  ];
+  for (const [name, reply, found, count] of cases) {
+    it(name, () => {
+      const read = readScanReply(reply);
+      assert.deepEqual([read.found, read.findings.length], [found, count]);
+    });
+  }
+});
 
 describe('scan prompts', () => {
   it('asks for the reviewed-and-findings object and carries the file and the background', () => {
