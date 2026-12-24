@@ -12,7 +12,11 @@ import { setPlanMode } from '../server/agent/plan-guidance.ts';
 
 it('a command Claude Code holds to be read-only reaches the portal, in ask mode and in plan mode', async () => {
   // `cat a*`: the engine runs it on its own; the portal asks about a wildcard. `ls`: both let it pass.
-  const calls = ['cat a*', 'ls'].map((command) => ({ tool: 'Bash', input: { command, description: 'x' } }));
+  // A sub-agent in a worktree of its own would work outside the session folder: refused in both modes.
+  const calls = [
+    ...['cat a*', 'ls'].map((command) => ({ tool: 'Bash', input: { command, description: 'x' } })),
+    { tool: 'Agent', input: { description: 'x', prompt: 'look', subagent_type: 'general-purpose', isolation: 'worktree' } },
+  ];
   const mock = await startMockAnthropic({ script: [...calls, { text: 'done' }, ...calls, { text: 'done' }] });
   const before = { url: process.env.ANTHROPIC_BASE_URL, key: process.env.ANTHROPIC_API_KEY };
   process.env.ANTHROPIC_BASE_URL = mock.url;
@@ -36,6 +40,8 @@ it('a command Claude Code holds to be read-only reaches the portal, in ask mode 
       assert.match(commands(plan ? 'tool-blocked' : 'approval-request'), /cat a\*/, `plan mode ${plan}: ${events.map((e) => e.type).join(' ')}`);
       assert.match(commands('tool-start'), /\bls\b/, 'a look-only command reaches the decision and passes');
       assert.doesNotMatch(commands('tool-start'), /cat a\*/);
+      assert.match(commands('tool-blocked'), /worktree.*Start it without isolation/, `plan mode ${plan}: a sub-agent in a worktree is refused`);
+      assert.doesNotMatch(commands('tool-start'), /worktree/);
     }
   } finally {
     for (const [name, value] of [['ANTHROPIC_BASE_URL', before.url], ['ANTHROPIC_API_KEY', before.key]] as const) {

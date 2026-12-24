@@ -57,3 +57,9 @@ per-call approval. The cloud runner needs AWS.
 - I8: `git -C repos/<name> blame -sSx file`, where `x` is a link out of the session folder, asks.
 - I9: a Claude session cannot use `EnterWorktree` or `ExitWorktree`.
 - Still passing without a card: `ls | head`, `grep -rnE "a|b" repos`, `find . -name '*.ts'`, `git -C repos/<name> branch`, `git -C repos/<name> diff HEAD~1`.
+
+## Added in fix round 4
+
+- A Claude session, trusted or not and also in plan mode, cannot start a sub-agent in a worktree: the call is refused with "A sub-agent works in the folder of its session. Start it without isolation and without cwd." A plain sub-agent starts without a card and works in the session's folder. `git worktree list` in the portal's own checkout stays the same.
+- With "Trust all tools" off, Claude Code's own skills (the `Skill` tool, for example `security-review`) show a card; plan mode refuses them.
+- `find -- . -delete`, `grep --context WORD FILE`, `grep --context 3 WORD FILE` and `grep -m WORD FILE` ask. `grep --context=3 WORD FILE`, `grep -A 3 WORD FILE`, `head -n 5 FILE`, `tail -n +5 FILE` and `find . -maxdepth 2` still pass.

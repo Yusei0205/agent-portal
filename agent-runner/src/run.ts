@@ -70,7 +70,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { scrubEnvForShell, claudeRunnerAwsEnv } from '../shared/agent/env-scrub.ts';
-import { ASK_EVERY_CALL, DISALLOWED_TOOLS, decideToolCall, inputFingerprint } from '../shared/agent/tool-policy.ts';
+import { ASK_EVERY_CALL, DISALLOWED_TOOLS, NO_WORKTREES, decideToolCall, inputFingerprint } from '../shared/agent/tool-policy.ts';
 import { SKILL_SERVER, parseSkillLibrary, skillToolSpec } from '../shared/agent/skill-library.ts';
 import { estimateCost } from '../shared/agent/pricing.ts';
 import type { ApprovalBroker } from '../shared/agent/agentcore-approvals.ts';
@@ -584,7 +584,7 @@ export async function runInvocation(
         // After a tool call during which the memory guard (or the kernel) stopped a command, tell the agent why it
         // ended, so it uses less memory instead of running the same command again.
         // The PreToolUse hook sends every call to canUseTool, also those Claude Code would approve by itself.
-        hooks: { ...(memoryNote ? claudeCodeMemoryHooks(memoryNote) : {}), PreToolUse: [ASK_EVERY_CALL] },
+        hooks: { ...(memoryNote ? claudeCodeMemoryHooks(memoryNote) : {}), PreToolUse: [ASK_EVERY_CALL], WorktreeCreate: [NO_WORKTREES] },
         disallowedTools: DISALLOWED_TOOLS,
       },
     }) as AsyncIterable<Record<string, unknown>>;

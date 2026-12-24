@@ -42,10 +42,11 @@ export const READ_TOOLS = new Set([
 /**
  * Engine tools besides READ_TOOLS that change nothing outside the session: planning aids, task lists and sub-agents (a
  * sub-agent's own tool calls are decided the same way). Any other tool name the portal does not know asks, except
- * connector tools (`mcp__*`), so a new engine version cannot add a silent tool.
+ * connector tools (`mcp__*`), so a new engine version cannot add a silent tool. `Skill` asks too: some of the engine's
+ * own skills run commands while they load, which no check sees.
  */
 const QUIET_TOOLS = new Set([
-  'TodoWrite', 'Task', 'Agent', 'EnterPlanMode', 'ExitPlanMode', 'NotebookRead', 'AskUserQuestion', 'Skill', 'ToolSearch',
+  'TodoWrite', 'Task', 'Agent', 'EnterPlanMode', 'ExitPlanMode', 'NotebookRead', 'AskUserQuestion', 'ToolSearch',
   'TaskOutput', 'BashOutput', 'TaskStop', 'KillShell', 'KillBash', 'TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList',
   'ReportFindings', 'CronList', 'ListAgents', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool',
 ]);
@@ -60,6 +61,12 @@ export const DISALLOWED_TOOLS = ['EnterWorktree', 'ExitWorktree'];
 export const ASK_EVERY_CALL = { hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'ask' as const } })] };
 
 /**
+ * Claude Code asks this WorktreeCreate hook for a folder before it makes a worktree, and makes none without an answer.
+ * It covers what no tool input shows: a workflow script or an agent definition that asks for a worktree.
+ */
+export const NO_WORKTREES = { hooks: [async () => ({})] };
+
+/**
  * The only text a look-only command may hold: letters, digits, spaces, `_ . / - = : , @ % +`, and quotes around those.
  * Inside quotes also `* ? | ( ) [ ] ^` (and a backslash in single quotes), which only a search pattern may use.
  * Everything a shell expands ($, backtick, globs and brackets outside quotes, ~, !, #, new lines) asks.
@@ -71,6 +78,10 @@ const GIT_LOOKS = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-fil
 const BRANCH_LISTING = /^(-a|-r|-v|-vv|--all|--remotes|--list|--verbose|--show-current)$/;
 /** grep and rg options whose value may be the next word. */
 const LONG_WITH_VALUE = /^(regexp|glob|include|exclude|exclude-dir|type|max-count|context|after-context|before-context|sort|max-depth)$/;
+/** "program option" pairs that take a number. Any other value asks: the programs differ in how they read it. */
+const TAKES_NUMBER = /^((head|tail) [nc]|(grep|rg) ([mABCM]|max-count|context|after-context|before-context|max-depth)|du d|tree L|find (maxdepth|mindepth|size|mtime|mmin))$/;
+/** Digits, with the sign or unit head, tail and find take (`+5`, `-1`, `10k`). */
+const NUMBER = /^[+-]?\d+[a-zA-Z]?$/;
 /**
  * The look-only programs and the only options each may carry: [letters, letters that take a value, long options].
  * Everything else asks, so nothing that writes, starts a program or follows links needs to be listed. A number such as
@@ -107,14 +118,17 @@ function readArgs(program: string, args: string[]): { operands: number[]; patter
   const patterns = new Set<number>();
   const glued: string[] = [];
   let patternGiven = false;
+  const badNumber = (option: string, value = ''): boolean => TAKES_NUMBER.test(`${program} ${option}`) && !NUMBER.test(value);
   for (let i = 0; i < args.length; i++) {
     const word = args[i];
+    if (word === '--' && program === 'find') return null; // find still reads options and actions after it
     if (word === '--') { operands.push(...args.map((_, j) => j).slice(i + 1)); break; }
     if (word.length < 2 || !word.startsWith('-')) operands.push(i);
     else if (/^-\d+$/.test(word)) continue;
     else if (program === 'find') {
       if (valued.split(' ').includes(word.slice(1))) {
         i++;
+        if (badNumber(word.slice(1), args[i])) return null;
         if (/name$|path$/.test(word)) patterns.add(i);
       } else if (!flags.split(' ').includes(word.slice(1))) return null;
     } else if (word.startsWith('--')) {
@@ -122,7 +136,10 @@ function readArgs(program: string, args: string[]): { operands: number[]; patter
       if (!long.split(' ').includes(name)) return null;
       patternGiven ||= name === 'regexp' || (program === 'rg' && name === 'files');
       if (search && LONG_WITH_VALUE.test(name)) {
+        // macOS grep reads the word after a bare `--context` as the pattern, GNU grep as the number.
+        if (program === 'grep' && word === '--context') return null;
         const at = word.includes('=') ? i : ++i;
+        if (badNumber(name, word.includes('=') ? word.slice(word.indexOf('=') + 1) : args[at])) return null;
         if (/^(regexp|glob|include|exclude|exclude-dir)$/.test(name)) patterns.add(at);
       }
     } else {
@@ -131,6 +148,7 @@ function readArgs(program: string, args: string[]): { operands: number[]; patter
           const isPattern = search && (word[j] === 'e' || (program === 'rg' && word[j] === 'g'));
           patternGiven ||= word[j] === 'e';
           const at = j === word.length - 1 ? ++i : i; // the value is the next word, or the rest of this one
+          if (badNumber(word[j], j === word.length - 1 ? args[at] : word.slice(j + 1))) return null;
           if (isPattern) patterns.add(at);
           else if (at === i && j < word.length - 1) glued.push(word.slice(j + 1));
           break;
@@ -423,6 +441,9 @@ export function decideToolCall(c: ToolCallCheck): ToolDecision {
   // The portal's own read_skill only returns skill text the portal supplied: nothing to approve, also in plan mode.
   if (toolName === SKILL_TOOL_FULL_NAME) return { action: 'allow' };
   if (DISALLOWED_TOOLS.includes(toolName)) return { action: 'deny', reason: 'A session stays in its own folder.' };
+  if ((toolName === 'Agent' || toolName === 'Task') && (input.isolation != null || input.cwd != null)) {
+    return { action: 'deny', reason: 'A sub-agent works in the folder of its session. Start it without isolation and without cwd.' };
+  }
 
   if (c.planMode) {
     const denial = planModeDenial(toolName, input, c.workDir);
