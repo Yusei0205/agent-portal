@@ -1045,6 +1045,8 @@ When a project has few documents to upload, the portal can write its knowledge f
 5. After the code changes, press the **Rebuild** button (↻) on a document: the same Knowledge document is rewritten, never duplicated.
    **From code · out of date** means the sources changed since it was written.
 
+The document is always the `document.md` the agent writes. If the agent writes none, the document shows **Failed** with the reason. A document from an earlier version of the portal that shows instruction text (such as the content of `CLAUDE.md`) is repaired by pressing **Rebuild** on it: when the run's `document.md` is still there, the portal reads it again without a new run; otherwise it writes the document again.
+
 Deleting a **From code** document from Knowledge stops it being written there again (the document stays in Create).
 
 **One document at a time.** In **Library** › **Documents**, **New document** writes a single document from the repositories you tick
