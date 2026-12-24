@@ -575,6 +575,10 @@ The portal attempts to auto-renew Kiro IAM Identity Center sign-ins before each 
 
 You can have multiple credentials for the same engine. Mark one as **Default** with the **Set default** button. When you start a session, the default is pre-selected. The credential picker appears in the New Session dialog only when you have more than one credential for the selected engine.
 
+### Which model runs when you choose none
+
+With **Portal default** and a Claude subscription token, the portal uses the model your administrator or project set. If neither set one, it names no model and your plan's own default runs, because a plan may not offer every model. An API key uses the portal's usual Claude model. The session and Usage show the model that really ran.
+
 ### What "write-only" means
 
 After saving a credential, the full secret is not retrievable through the portal. Only the last four characters of the secret are displayed for verification. To replace a secret, add a new credential or remove and re-add the existing one.

@@ -289,7 +289,9 @@ export async function runInvocation(
   const invokeStart = Date.now();
   let firstTokenMs: number | null = null;
 
-  const model = payload.model ?? (payload.auth ? DEFAULT_ANTHROPIC_MODEL : DEFAULT_MODEL);
+  // A Claude plan with no chosen model sends none (it may refuse ours); the engine's init message names what ran.
+  const requestedModel = payload.model ?? (payload.auth?.kind === 'oauth_token' ? '' : payload.auth ? DEFAULT_ANTHROPIC_MODEL : DEFAULT_MODEL);
+  let model = requestedModel;
   const maxTurns = payload.maxTurns ?? DEFAULT_MAX_TURNS;
   const maxBudgetUsd = payload.maxBudgetUsd ?? DEFAULT_MAX_BUDGET_USD;
   const maxMinutes = payload.maxMinutes ?? DEFAULT_MAX_MINUTES;
@@ -555,7 +557,7 @@ export async function runInvocation(
       prompt: payload.prompt,
       options: {
         cwd: workDir,
-        model,
+        ...(requestedModel ? { model: requestedModel } : {}),
         canUseTool,
         env: sdkEnv,
         abortController,
@@ -735,6 +737,7 @@ export async function runInvocation(
       } else if (msgType === 'system') {
         // Subagent tasks: the engine reports when each one starts and how it ends.
         const subtype = String(msg.subtype ?? '');
+        if (!requestedModel && subtype === 'init') model = String(msg.model ?? '');
         const taskId = typeof msg.task_id === 'string' ? msg.task_id : '';
         const isAgentTask = msg.task_type === 'local_agent' || (msg.task_type === undefined && Boolean(msg.subagent_type));
         if (subtype === 'task_started' && taskId && isAgentTask) {

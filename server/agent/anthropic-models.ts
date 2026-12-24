@@ -30,14 +30,16 @@ export function anthropicModelFor(model: string | null | undefined): string | un
 
 /**
  * The model for a run with an Anthropic sign-in: the session's own, as its Anthropic name when it is a Bedrock ID;
- * the portal's default model (translated the same way) when the session has none; claude-sonnet-4-5 when neither works.
+ * the portal's default model (translated the same way) when the session has none. When neither works, an API key gets
+ * claude-sonnet-4-5 and a Claude plan gets '' (send no model: the plan's own default, as a plan may refuse ours).
  * `note` says what was changed and why, for the run's status line.
  */
 export function resolveAnthropicModel(
   sessionModel: string | null | undefined,
   portalDefault: string | null | undefined,
+  planSignIn = false,
 ): { model: string; note?: string } {
-  const fallback = anthropicModelFor(portalDefault) ?? DEFAULT_ANTHROPIC_RUN_MODEL;
+  const fallback = anthropicModelFor(portalDefault) ?? (planSignIn ? '' : DEFAULT_ANTHROPIC_RUN_MODEL);
   const own = (sessionModel ?? '').trim();
   if (!own) return { model: fallback };
   if (ALIAS.test(own) || CLAUDE_ID.test(own)) return { model: anthropicModelFor(own) ?? own };
@@ -45,5 +47,5 @@ export function resolveAnthropicModel(
   if (mapped) {
     return { model: mapped, note: `This session's model ${own} is a Bedrock name, so the run uses ${mapped}, the same model on your Anthropic sign-in.` };
   }
-  return { model: fallback, note: `This session's model ${own} cannot run with an Anthropic sign-in, so the run uses ${fallback}. Pick another with /model.` };
+  return { model: fallback, note: `This session's model ${own} cannot run with an Anthropic sign-in, so the run uses ${fallback || "your plan's default model"}. Pick another with /model.` };
 }

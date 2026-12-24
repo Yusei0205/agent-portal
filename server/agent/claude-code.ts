@@ -139,7 +139,7 @@ async function runClaudeViaAgentCoreAdapter(
   const { run, emit } = ctx;
   const repo = getSessionsRepository();
   // An Anthropic key or Claude plan cannot run a Bedrock model name: it becomes the same model's Anthropic name.
-  const { model, note: modelNote } = resolveAnthropicModel(run.model, getSettings().defaultModel);
+  const { model, note: modelNote } = resolveAnthropicModel(run.model, getSettings().defaultModel, auth.kind === 'oauth_token');
   if (modelNote) emit('status', { text: modelNote });
 
   const wf = await repo.getWorkflowById(run.workflowId);
@@ -200,8 +200,10 @@ ${REVIEW_SYSTEM_APPEND}`;
   });
 
   let costUsd = res.costUsd;
+  // With no model sent (a plan's default), the runner reports the one that ran.
+  const ran = model || res.model || '';
   if (costUsd === 0 && (res.inputTokens > 0 || res.outputTokens > 0)) {
-    costUsd = estimateCost(model, {
+    costUsd = estimateCost(ran, {
       input_tokens: res.inputTokens,
       output_tokens: res.outputTokens,
       cache_read_input_tokens: res.cacheReadTokens,
@@ -215,7 +217,7 @@ ${REVIEW_SYSTEM_APPEND}`;
     output_tokens: res.outputTokens,
     cache_write_tokens: res.cacheWriteTokens,
     cache_read_tokens: res.cacheReadTokens,
-    model,
+    model: ran,
   });
 
   if (costUsd > 0 || res.inputTokens > 0 || res.outputTokens > 0) {
@@ -229,7 +231,7 @@ ${REVIEW_SYSTEM_APPEND}`;
       input_tokens: res.inputTokens,
       output_tokens: res.outputTokens,
       provider: auth.kind === 'oauth_token' ? 'subscription' : 'anthropic',
-      model,
+      model: ran,
       created_at: now(),
     });
   }
@@ -361,10 +363,13 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   if (sdkEnv.CLAUDE_CODE_USE_BEDROCK) {
     model = resolveModel(run.model);
   } else {
-    const resolved = resolveAnthropicModel(run.model, getSettings().defaultModel);
+    const planSignIn = Boolean(sdkEnv.CLAUDE_CODE_OAUTH_TOKEN) && !sdkEnv.ANTHROPIC_API_KEY;
+    const resolved = resolveAnthropicModel(run.model, getSettings().defaultModel, planSignIn);
     model = resolved.model;
     if (resolved.note) emit('status', { text: resolved.note });
   }
+  // '' sends none; the engine then says which model it runs, and usage and cost name that one.
+  const requestedModel = model;
 
   // ── Run budget limit (FR-GUARD-10) ─────────────────────────────────────────
   const repo = getSessionsRepository();
@@ -584,7 +589,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       prompt: activePrompt,
       options: {
         cwd: run.workDir,
-        model,
+        ...(requestedModel ? { model: requestedModel } : {}),
         canUseTool,
         env: sdkEnv,
         abortController,
@@ -618,6 +623,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       if (abortController.signal.aborted) break;
 
       const msgType = String(msg.type ?? '');
+
+      if (!requestedModel && msgType === 'system' && msg.subtype === 'init') model = String(msg.model ?? '');
 
       if (msgType === 'assistant') {
         const message = msg.message as Record<string, unknown> | undefined;
