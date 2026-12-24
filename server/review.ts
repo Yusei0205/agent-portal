@@ -933,6 +933,25 @@ function reportBlocks(text: string): Array<{ value?: any; raw: string }> {
   });
 }
 
+/** Every item with a severity of every JSON list in a reply: fenced or not, and under whatever key. */
+function severityItems(text: string): unknown[] {
+  const found: unknown[] = [];
+  for (const { index } of text.matchAll(/\[(?=\s*\{)/g)) {
+    let depth = 0, quoted = false;
+    for (let i = index; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) { if (c === '\\') i++; else if (c === '"') quoted = false; }
+      else if (c === '"') quoted = true;
+      else if (c === '[' || c === '{') depth++;
+      else if ((c === ']' || c === '}') && !--depth) {
+        try { found.push(...(JSON.parse(text.slice(index, i + 1)) as unknown[]).filter((v) => v && typeof v === 'object' && 'severity' in v)); } catch { /* not a JSON list */ }
+        break;
+      }
+    }
+  }
+  return found;
+}
+
 /**
  * Read the findings out of a reviewer's reply. `found` says whether the reply held a readable report at all (a JSON
  * block, object or array, or a findings table): a reply with no report must not be mistaken for a review that found
@@ -940,6 +959,12 @@ function reportBlocks(text: string): Array<{ value?: any; raw: string }> {
  */
 function readFindingsReport(text: string): { found: boolean; findings: Array<Partial<Finding>> } {
   const blocks = reportBlocks(text);
+  const rated = severityItems(String(text ?? ''));
+  // A list is often read twice (by its key and as a list of rated items): each finding counts once.
+  const read = (all: unknown[], lost: boolean) => {
+    // A malformed finding makes the whole report unreadable: it is never dropped.
+    try { return { found: !lost, findings: normalizeReviewFindings([...new Map(all.map((f) => [JSON.stringify(f), f])).values()] as Array<Partial<Finding>>) }; } catch { return { found: false, findings: [] }; }
+  };
   if (blocks.length) {
     // The last report block is the reviewer's report: one that cannot be read leaves no report.
     const last = blocks[blocks.length - 1];
@@ -949,13 +974,12 @@ function readFindingsReport(text: string): { found: boolean; findings: Array<Par
     const lists: unknown[][] = keyed.length
       ? keyed.map((b) => b.value!.findings as unknown[])
       : blocks.map((b) => (Array.isArray(b.value) ? b.value : b.value?.results)).filter(Array.isArray) as unknown[][];
-    if (lists.length) {
-      const all = lists.flat() as Array<Partial<Finding>>;
-      const lost = !all.length && blocks.some((b) => !b.value && /"severity"/.test(b.raw));
-      // A malformed finding makes the whole report unreadable: it is never dropped.
-      try { return { found: !lost, findings: normalizeReviewFindings(all) }; } catch { return { found: false, findings: [] }; }
+    if (lists.length || rated.length) {
+      const all = [...lists.flat(), ...rated];
+      return read(all, !all.length && blocks.some((b) => !b.value && /"severity"/.test(b.raw)));
     }
   }
+  if (rated.length) return read(rated, false);
   const jsonObjMatch = text.match(/\{[\s\S]*"findings"\s*:\s*\[[\s\S]*?\][\s\S]*\}/);
   if (jsonObjMatch) {
     try {
