@@ -16,7 +16,8 @@ The message is `No CI check ran on the reviewed commit <8 chars>, so the portal 
 - setting off: `the project setting "Merge on a clean review when the repository has no CI" is off (Project › Pull requests)` (and no other reason);
 - reviewer reported no passing check for this commit (also when only an earlier round had one): `the reviewer reported no passing check for this commit (a repository with no tests, build or lint has nothing to run)`;
 - reviewer reported a failed check: `the reviewer reported a failed check in review round <n> (<command>)`; a check that failed in an earlier round and passed again in this commit's review does not block;
-- the reviewer claims a pass the portal did not record (not run, failed, look-only such as `cat`, a git command, or a piped command): `the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (...)`. A leading `cd <folder> &&` is fine;
+- the reviewer claims a pass the portal did not record (not run, failed, moved to the background, look-only such as `cat`, a git command, an install such as `npm ci`, `--version`, a command with `!`, `$(` or backticks, or a pipe other than `set -o pipefail && <command> | tail -N`): `the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (...)`. A leading `cd <folder> &&`, `CI=1`-style settings, a trailing `2>&1` and a passed `a && b` chain (confirms `a` and `b`) are fine;
+- a failed check is settled only by a later pass of the same command in the same folder of the repository;
 - the setting is on: the message never tells the person to turn it on.
 
 Other refusals:
@@ -32,6 +33,13 @@ Other refusals:
 ## Recovery and where fix mode runs
 - A failed review: the message says to select **Sync PR & review**, which starts another one (at most four rounds, then a steady **Needs a person**).
 - Review engine on a cloud machine (AgentCore), or a CodeCommit repository: the ordinary report-only review. With green CI it merges; without CI a person decides (`the review engine runs on a cloud machine, ...`).
+
+## What the reviewer left behind (also with green CI)
+- tracked files changed and not committed: **Needs a person**, `The reviewer changed <files> without committing, so the pull request does not have those changes. A person must check the PR before it is merged.` A lockfile that was only rewritten (by an install) does not count;
+- fixes listed as fixed but no commit: `The reviewer reported <n> fix(es) but committed nothing, so the pull request is as it was reviewed. ...`.
+
+## When the session's work cannot be looked at
+A later run (also a failed or stopped one) whose working copy is gone or unreachable: **Needs a person**, `The portal could not look at the session's work (<reason>), so it did not merge. Select Sync PR & review to look again.` It does not retry by itself; Sync does.
 
 ## With CI
 Passing CI on the reviewed commit merges; failing CI goes back to the agent. The refusals above for findings, running reviews, base branch and unpushed commits apply.
