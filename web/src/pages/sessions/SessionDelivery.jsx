@@ -63,6 +63,7 @@ export function SessionDelivery({ workflow, projectId, onPolicyChanged }) {
       <strong>{progress(record, reviews[record.reviewId])}</strong>
       {reviews[record.reviewId]?.source_sha && <span>Review commit <code>{reviews[record.reviewId].source_sha.slice(0, 8)}</code> · Findings {reviews[record.reviewId].finding_count}</span>}
       <p role="status">{record.state === 'needs-decision' && <strong>Needs a person: </strong>}{record.message}</p>
+      {record.unpushed > 0 && <p className="error-note">{record.unpushed === 1 ? '1 commit is' : `${record.unpushed} commits are`} not in the pull request{record.state === 'merged' ? '.' : <> yet. The portal cannot add to an open pull request: push to <code>{record.branch}</code> from the session, then select Sync PR &amp; review.</>}</p>}
       <MergeProof delivery={{ proof: record.proof }} merged={record.state === 'merged' && reviews[record.reviewId]?.merge_source === 'agent'} />
       <nav aria-label={`${record.repo} delivery links`}>
         {record.url && <a href={record.url} target="_blank" rel="noreferrer">PR #{record.prNumber}</a>}

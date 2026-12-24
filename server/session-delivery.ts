@@ -34,6 +34,8 @@ export interface DeliveryRecord {
   sessionId: string; projectId: string; repoId: string; repo: string; branch: string;
   prNumber?: number; url?: string; reviewId?: string; state: string; message: string; updatedAt: string;
   mergedAt?: string | null; mergeCommitSha?: string | null;
+  /** Commits the session made on top of the pull request's head that are not in it. */
+  unpushed?: number;
   /** When CI was first seen missing on the reviewed commit (no check run or status at all). */
   noChecksSince?: string | null;
   /** When a finished fix-mode review was first seen without its fix record (the portal may have stopped mid-push). */
@@ -134,6 +136,10 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
         const linked = prior?.reviewId ? await getReviewsRepository().getById(prior.reviewId) : null;
         const sameCommit = [linked, ...await prReviews(w.project_id!, record.repoId, pr.number)].filter((v) => v?.source_sha === pr!.sourceSha && v.pr_number === pr!.number);
         // Autonomous delivery needs a review that fixes and verifies: a report-only review of the same commit does not stand in for it.
+        // A pull request head this session does not have (the reviewer pushed it) is matched by an earlier reviewed head.
+        const heads = new Set([pr.sourceSha, ...(await prReviews(w.project_id!, record.repoId, pr.number)).map((v) => v.source_sha)]);
+        const above: number = entry.commits?.findIndex((c: string) => heads.has(c)) ?? -1;
+        if (above > 0) record.unpushed = above;
         let review = null;
         for (const v of sameCommit) if (!sessionAutoMerge(id) || pr.mergedAt || await isFixReview(v!)) { review = v; break; }
         if (!review && !pr.mergedAt && sessionAutoMerge(id)) {

@@ -174,12 +174,14 @@ export async function reviewBase(dir: string): Promise<string | null> {
   return null;
 }
 
-async function repoStatus(name: string, dir: string): Promise<{ name: string; branch: string; base: string | null; head?: string; headSha: string; dirty: boolean; files: FileChange[] } | null> {
+async function repoStatus(name: string, dir: string): Promise<{ name: string; branch: string; base: string | null; head?: string; headSha: string; commits: string[]; dirty: boolean; files: FileChange[] } | null> {
   try {
     const branch = await git(['rev-parse', '--abbrev-ref', 'HEAD'], dir).catch(() => 'HEAD');
     const head = await git(['log', '-1', '--format=%h %s'], dir).catch(() => '');
     const headSha = await git(['rev-parse', 'HEAD'], dir).catch(() => '');
     const base = await reviewBase(dir);
+    // The session's own commits, newest first: PR delivery counts those above the pull request's head.
+    const commits = base ? (await git(['rev-list', '--topo-order', '--max-count=100', `${base}..HEAD`], dir).catch(() => '')).split('\n').map((c) => c.trim()).filter(Boolean) : [];
     const files: FileChange[] = [];
     if (base) {
       try {
@@ -216,7 +218,7 @@ async function repoStatus(name: string, dir: string): Promise<{ name: string; br
         if (!seen.has(part)) { files.push({ path: part, status: eff === 'A' ? 'A' : eff === 'D' ? 'D' : 'M' }); seen.add(part); }
       }
     }
-    return { name, branch, base, head, headSha, dirty: Boolean(status.trim()), files };
+    return { name, branch, base, head, headSha, commits, dirty: Boolean(status.trim()), files };
   } catch {
     return null;
   }
