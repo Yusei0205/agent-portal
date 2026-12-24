@@ -23,6 +23,7 @@ import { withSessionGuidance } from './caveman-guidance.ts';
 import { planMode, withPlanGuidance } from './plan-guidance.ts';
 import { applyCursorRules } from './cursor-config.ts';
 import { getCursorConfigFiles } from '../user-config.ts';
+import { engineEnv } from './env-scrub.ts';
 
 /** Argument list for a turn; an invalid model or session id is a 400. */
 export function cursorArgs(opts: CursorArgOptions): string[] {
@@ -67,7 +68,7 @@ export async function runCursor(ctx: RunContext): Promise<string> {
   }
   // The person's Cursor API key or login token; with none stored the CLI falls back to its own `agent login` (a local install only).
   const credEnv = await resolveCredentialEnv('cursor', run.credentialOwnerId, run.credentialId);
-  const env: NodeJS.ProcessEnv = { ...process.env, ...cursorAuthEnv({ apiKey: credEnv.CURSOR_API_KEY, authToken: credEnv.CURSOR_AUTH_TOKEN }) };
+  const env = engineEnv('cursor', cursorAuthEnv({ apiKey: credEnv.CURSOR_API_KEY, authToken: credEnv.CURSOR_AUTH_TOKEN }) as Record<string, string>);
 
   // The person's own Cursor rules (Configuration > Cursor) go into the workspace the CLI runs in.
   try { applyCursorRules(run.workDir, await getCursorConfigFiles(run.credentialOwnerId)); }

@@ -74,6 +74,7 @@ import { withBrowserGuidance } from './browser-guidance.ts';
 import { withSkillsGuidance } from './skills-guidance.ts';
 import { withSessionGuidance } from './caveman-guidance.ts';
 import { planMode, withPlanGuidance } from './plan-guidance.ts';
+import { engineEnv } from './env-scrub.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -1104,7 +1105,7 @@ export async function runKiro(ctx: RunContext): Promise<string> {
 
   // ── Build env ──────────────────────────────────────────────────────────────
   const agentEnv = await resolveCredentialEnv('kiro', run.credentialOwnerId, run.credentialId);
-  const childEnv: NodeJS.ProcessEnv = { ...process.env, ...agentEnv };
+  const childEnv: NodeJS.ProcessEnv = engineEnv('kiro', agentEnv);
 
   // ── AgentCore path ─────────────────────────────────────────────────────────
   // When configured and the credential is an Identity Center credential,

@@ -46,6 +46,7 @@ import {
   ensureDrawioPackRestored,
   persistDrawioPack,
 } from './drawio-pack.ts';
+import { scrubEnvForShell } from './agent/env-scrub.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -540,7 +541,7 @@ async function spawnWithLog(
       child = _spawnImpl(spawnCmd, spawnArgs, {
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: false,
-        env: opts.env ?? process.env,
+        env: opts.env ?? scrubEnvForShell(process.env),
         cwd: opts.cwd,
       });
     } catch (e) {

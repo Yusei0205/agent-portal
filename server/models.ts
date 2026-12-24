@@ -117,6 +117,7 @@ function toCache(engine: string, credId: string, result: EngineModelsResponse): 
 // ── Credential row helper ─────────────────────────────────────────────────────
 
 import type { CredentialRecord } from './repositories/credentials.ts';
+import { engineEnv } from './agent/env-scrub.ts';
 type CredentialRow = CredentialRecord;
 
 function safeJson(s: string | null | undefined): Record<string, unknown> {
@@ -259,7 +260,7 @@ async function listKiroModels(
     }
 
     // Build child env: strip sentinel keys, inject KIRO_TEST_DB_PATH.
-    const childEnv: NodeJS.ProcessEnv = _buildKiroListChildEnv(env, tmpHome, process.env, kiroTestDbPath);
+    const childEnv: NodeJS.ProcessEnv = _buildKiroListChildEnv(env, tmpHome, engineEnv('kiro', env), kiroTestDbPath);
 
     // Check if --list-models / --output-format json are supported
     // kiro-cli 2.36.0 supports --list-models; prefer JSON output

@@ -30,6 +30,7 @@ import {
   _updateSnapshotKeys,
 } from './repositories/settings.ts';
 import { usesDynamoDb } from './repositories/backend.ts';
+import { engineEnv } from './agent/env-scrub.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -634,7 +635,7 @@ async function testConnection(
     if (s.kiroApiKeySet && s.kiroApiKeyEnc) {
       try { kiroEnv.KIRO_API_KEY = decrypt(s.kiroApiKeyEnc, config.secretKey); } catch { /* ok */ }
     }
-    const listResult = await spawnKiroListModels({ ...process.env, ...kiroEnv });
+    const listResult = await spawnKiroListModels(engineEnv('kiro', kiroEnv));
     if (listResult.models.length > 0) {
       return { ok: true, models: listResult.models.map((m) => m.model_id) };
     }
@@ -1134,7 +1135,7 @@ export async function listModelsForProvider(
       try { kiroEnv.KIRO_API_KEY = decrypt(s.kiroApiKeyEnc, config.secretKey); } catch { /* ok */ }
     }
 
-    const listResult = await spawnKiroListModels({ ...process.env, ...kiroEnv });
+    const listResult = await spawnKiroListModels(engineEnv('kiro', kiroEnv));
 
     if (listResult.error) {
       return store({ provider, source: 'fallback', error: listResult.error, groups: [] });

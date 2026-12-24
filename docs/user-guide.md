@@ -253,6 +253,8 @@ Click **New session** in the sessions list header or press **Alt+N** to open the
 | **Trust all tools** | When checked, the agent may run shell commands and write files without asking first. Hidden for Demo. |
 | **Max iterations** | Hard limit on agent iterations. Range 1–100. Default 10. |
 
+A session started on the portal's own computer gets only the settings it needs from the portal's environment. The portal's secret key, admin password, database address, SSH agent, the code editor's Git sign-in and other variables that look like passwords, tokens or keys (a proxy address with a password too) are left out. The session still has its own AI sign-in, and it runs as the same computer user as the portal.
+
 Click **Start session**. The portal creates the session and navigates to it.
 
 ### Session list

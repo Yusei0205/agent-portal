@@ -24,7 +24,7 @@ import { now, generateId, HttpError } from '../util.ts';
 import { getSettings, getAgentEnv } from '../settings.ts';
 import { resolveCredentialEnv } from '../credentials.ts';
 import { decideToolCall } from './tool-policy.ts';
-import { shouldScrubSdkEnv } from './env-scrub.ts';
+import { engineEnv, shouldScrubSdkEnv } from './env-scrub.ts';
 import {
   rewritePlaywrightMcpHeadless,
   rewritePlaywrightMcpCdp,
@@ -271,8 +271,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   // Set HOME (and USERPROFILE on Windows) so claude-code reads agents/, steering/,
   // and mcp.json from the materialised directory rather than the portal process home.
   const homeDir = getRunHomeDir(run.runId);
-  const sdkEnv: Record<string, string> = { ...(process.env as Record<string, string>), ...agentEnv };
-  // Feature D: Credential scrubbing — keep model keys out of agent shell commands.
+  const sdkEnv = engineEnv('claude-code', agentEnv);
+  // Feature D: the run's own model sign-in is in sdkEnv because Claude Code needs it; keep it out of shell commands.
   // CLAUDE_CODE_DISABLE_AUTO_MEMORY and MCP_TOOL_TIMEOUT are already set in agentEnv (via getAgentEnv).
   // CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is safe on Windows; on Linux it activates sandbox mode which
   // requires bubblewrap+socat. AgentCore containers use scrubEnvForShell() explicitly instead.

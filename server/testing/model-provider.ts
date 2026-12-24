@@ -17,6 +17,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { engineEnv } from '../agent/env-scrub.ts';
 
 // ── Bedrock client abstraction ────────────────────────────────────────────────
 
@@ -558,7 +559,7 @@ async function materialiseKiroIdc(env: Record<string, string>): Promise<{ env: N
     });
     authTmpDir = db.tmpDir;
     return {
-      env: _buildKiroListChildEnv(env, tmpHome, process.env, db.dbPath),
+      env: _buildKiroListChildEnv(env, tmpHome, engineEnv('kiro', env), db.dbPath),
       cleanup: async (credentialId) => {
         if (authTmpDir && credentialId) {
           try { // kiro-cli may have refreshed the token: keep the new one
@@ -665,7 +666,7 @@ async function runKiroCli(call: KiroCall, write: { dir: string; file: string } |
     ...modelArgs, ...(effort ? ['--effort', effort] : []),
   ]);
 
-  const childEnv: NodeJS.ProcessEnv = { ...(baseEnv ?? process.env) };
+  const childEnv: NodeJS.ProcessEnv = { ...(baseEnv ?? engineEnv('kiro')) };
   if (apiKey) childEnv.KIRO_API_KEY = apiKey;
   else if (kiroApiKeyEnc) {
     try {

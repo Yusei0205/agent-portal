@@ -41,24 +41,36 @@ const DENYLIST_EXACT = new Set([
 ]);
 
 /**
- * Suffix patterns that identify credential variables (case-insensitive).
- * Matches anything ending in _SECRET, _TOKEN, or _KEY.
- * This catches portal-set vars like PROJECT_AWS_SECRET_ACCESS_KEY that the
- * subprocess env scrub would also drop.
+ * Name patterns that identify credential variables (case-insensitive): any name with PASSWORD, PASSWD, SECRET, TOKEN
+ * (not the TOKENS of a size limit such as MAX_THINKING_TOKENS), CREDENTIAL or ASKPASS in it, names ending in _KEY, the
+ * SSH agent, the editor's Git sign-in and the database address.
  */
-const DENYLIST_SUFFIX: RegExp[] = [
-  /_SECRET$/i,
-  /_TOKEN$/i,
+const DENYLIST_PATTERN: RegExp[] = [
+  /PASSWORD|PASSWD|SECRET|TOKEN(?!S)|CREDENTIAL|ASKPASS/i,
   /_KEY$/i,
+  /^SSH_AUTH_SOCK$|^VSCODE_GIT_|^DATABASE_URL$/i,
 ];
+
+/** Names the patterns catch that hold no secret: a path or an address the AWS SDK or Claude Code needs. */
+const NOT_SECRET = new Set([
+  'AWS_SHARED_CREDENTIALS_FILE',
+  'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+  'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+  'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
+  'AWS_WEB_IDENTITY_TOKEN_FILE',
+  'CLAUDE_CODE_CLIENT_KEY', // the path of a client certificate's key file
+]);
+
+/** An address that carries a user name and password, e.g. a proxy or database URL. */
+const URL_WITH_PASSWORD = /^[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*:[^\s/?#@]*@/i;
 
 // ── Public API ─────────────────────────────────────────────────────────────────
 
 /**
  * Return a copy of `env` with all credential variables removed.
  *
- * Uses a combined denylist: exact names (above) plus *_SECRET, *_TOKEN, *_KEY
- * suffixes. Everything else (PATH, HOME, USER, NODE_*, etc.) passes through.
+ * Uses a combined denylist: exact names and name patterns (above), plus any value that is an address with a password.
+ * Everything else (PATH, HOME, USER, NODE_*, etc.) passes through.
  *
  * This is the function to call in AgentCore shell-tool wrappers and in any
  * local runner path where CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is not in effect.
@@ -69,7 +81,7 @@ export function scrubEnvForShell(
   const result: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
-    if (isDeniedVar(k)) continue;
+    if (isDeniedVar(k) || URL_WITH_PASSWORD.test(v)) continue;
     result[k] = v;
   }
   return result;
@@ -81,8 +93,34 @@ export function scrubEnvForShell(
  */
 export function isDeniedVar(name: string): boolean {
   if (DENYLIST_EXACT.has(name)) return true;
-  if (DENYLIST_SUFFIX.some((r) => r.test(name))) return true;
-  return false;
+  return !NOT_SECRET.has(name) && DENYLIST_PATTERN.some((r) => r.test(name));
+}
+
+/**
+ * The environment of an engine started on this machine for a person: the portal's own environment without its secrets,
+ * then the run's own settings and sign-in (`runEnv`, from resolveCredentialEnv). When the run brings no sign-in of its
+ * own, the one this machine was started with for that engine is kept, so a portal signed in that way keeps working.
+ */
+export function engineEnv(
+  engine: 'claude-code' | 'kiro' | 'cursor',
+  runEnv: Record<string, string> = {},
+  processEnv: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  let keep: readonly string[] = [];
+  if (engine === 'claude-code' && !runEnv.ANTHROPIC_API_KEY && !runEnv.CLAUDE_CODE_OAUTH_TOKEN) {
+    if (!(runEnv.CLAUDE_CODE_USE_BEDROCK || processEnv.CLAUDE_CODE_USE_BEDROCK)) {
+      keep = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
+    } else if (!runEnv.AWS_ACCESS_KEY_ID && !runEnv.AWS_PROFILE && !runEnv.AWS_BEARER_TOKEN_BEDROCK) {
+      keep = RUNNER_ROLE_VARS; // Bedrock with this machine's own AWS sign-in
+    }
+  } else if (engine === 'kiro' && !runEnv.KIRO_API_KEY && !runEnv._PORTAL_IDC_TOKEN) {
+    keep = ['KIRO_API_KEY'];
+  } else if (engine === 'cursor' && !runEnv.CURSOR_API_KEY && !runEnv.CURSOR_AUTH_TOKEN) {
+    keep = ['CURSOR_API_KEY', 'CURSOR_AUTH_TOKEN'];
+  }
+  const env = scrubEnvForShell(processEnv);
+  for (const k of keep) if (processEnv[k] !== undefined) env[k] = processEnv[k]!;
+  return { ...env, ...runEnv };
 }
 
 /**

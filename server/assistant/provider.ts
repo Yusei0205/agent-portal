@@ -6,6 +6,7 @@ import { resolveCredentialEnv } from '../credentials.ts';
 import { invokeAgentCoreOneShot } from '../agent/kiro-agentcore.ts';
 import { callCodexText } from '../agent/codex-text.ts';
 import type { Effort } from '../testing/model-provider.ts';
+import { engineEnv } from '../agent/env-scrub.ts';
 
 export interface AssistantModel { engine: 'codex' | 'claude-code'; credentialId: string | null; model: string; label: string }
 
@@ -77,7 +78,7 @@ export async function callClaudePlan(prompt: string, token: string, model: strin
   signal.addEventListener('abort',abort,{once:true});
   try {
     const response=query({prompt,options:{...(model?{model}:{}),...(effort?{effort}:{}),maxTurns:1,tools:[],settingSources:[],persistSession:false,abortController:controller,
-      env:{...process.env,ANTHROPIC_API_KEY:undefined,ANTHROPIC_AUTH_TOKEN:undefined,ANTHROPIC_BASE_URL:undefined,CLAUDE_CODE_OAUTH_TOKEN:token}}});
+      env:{...engineEnv('claude-code',{CLAUDE_CODE_OAUTH_TOKEN:token}),ANTHROPIC_BASE_URL:undefined}}});
     for await (const message of response) if (message.type==='result') {
       if (message.subtype==='success') return message.result;
       throw new Error('Claude subscription request did not complete');
