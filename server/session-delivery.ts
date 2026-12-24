@@ -278,6 +278,7 @@ export async function processPendingSessionMerges(): Promise<void> {
         continue;
       }
       if (fix?.error) { await save({ ...record, state: 'needs-decision', message: `The reviewer's fixes could not be pushed: ${fix.error} A person must check the PR.` }); continue; }
+      if (fix?.unsaved) { await save({ ...record, state: 'needs-decision', message: `${fix.unsaved} A person must check the PR before it is merged.` }); continue; }
       if (fix?.pushedSha) {
         staleSessions.add(w.id);
         await save({ ...record, state: 'reviewing', message: `The reviewer pushed ${fix.fixed.length || 'its'} fix${fix.fixed.length === 1 ? '' : 'es'} (${fix.pushedSha.slice(0, 8)}). A fresh review round checks them.` });

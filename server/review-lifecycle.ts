@@ -316,6 +316,8 @@ export interface ReviewFixResult extends Omit<ReviewFixReport, 'verification'> {
   pushedSha: string | null;
   /** Why the reviewer's fixes could not be pushed; delivery then asks a person. */
   error: string | null;
+  /** Fixes the reviewer made or reported but did not commit: the pull request lacks them, so delivery asks a person. */
+  unsaved?: string;
   note: string | null;
   at: string;
 }
@@ -354,7 +356,12 @@ async function recordReviewFixes(review: { id: string; repo_id: string | null; h
     if (!repo || !dir || !fs.existsSync(path.join(dir, '.git'))) throw new Error('The review workspace is not on this machine, so the reviewer\'s fixes could not be pushed.');
     const git = (args: string[], env?: Record<string, string>) => _reviewFixGit.run(dir, args, env);
     const head = (await git(['rev-parse', 'HEAD'])).trim();
-    if ((await git(['status', '--porcelain', '--untracked-files=normal'])).trim()) result.note = 'The reviewer left uncommitted changes; they were not pushed.';
+    const status = await git(['status', '--porcelain', '--untracked-files=normal']);
+    if (status.trim()) result.note = 'The reviewer left uncommitted changes; they were not pushed.';
+    // An install rewrites lockfiles without anybody changing them; every other change to a tracked file is work left behind.
+    const left = status.split('\n').filter((line) => line && !line.startsWith('??') && !/^ M (?:.*\/)?(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(line));
+    if (left.length) result.unsaved = `The reviewer changed ${left.slice(0, 3).map((line) => line.slice(3)).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''} without committing, so the pull request does not have those changes.`;
+    else if (report.fixed.length && head === review.source_sha) result.unsaved = `The reviewer reported ${report.fixed.length} fix${report.fixed.length === 1 ? '' : 'es'} but committed nothing, so the pull request is as it was reviewed.`;
     if (!review.source_sha || head === review.source_sha) { await save(); return; }
     await git(['merge-base', '--is-ancestor', review.source_sha, head]).catch(() => { throw new Error('The reviewer rewrote the reviewed commits, so nothing was pushed.'); });
     const settings = getPullRequestSettings(String(workflow.project_id ?? ''));

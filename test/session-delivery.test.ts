@@ -438,3 +438,16 @@ test('a failed check of one package is not settled by the same command passing i
   assert.equal(merges.length, 0);
   assert.match((await sessionDeliveries(session))[0].message, /failed check in review round 1/);
 });
+
+test('fixes the reviewer reports but did not commit are not merged without them, also with green CI', async () => {
+  await setSessionAutoMerge(session, true);
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => {
+    const id = fixModeReview(input.sourceSha!);
+    await saveReviewFixResult(id, fixResult({ fixed: [{ file: 'app.ts', title: 'Fixed the auth bypass' }], unsaved: 'The reviewer reported 1 fix but committed nothing, so the pull request is as it was reviewed.' }));
+    return (await getReviewsRepository().getById(id))!;
+  } });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  assert.equal(merges.length, 0);
+  assert.match((await sessionDeliveries(session))[0].message, /committed nothing/);
+});
