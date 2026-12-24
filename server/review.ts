@@ -916,18 +916,45 @@ function parseSeverity(raw: unknown): Severity {
 }
 
 /**
+ * The ```json blocks of a reply that are a report, or try to be one (`value` is then undefined). A block ends at the first
+ * fence that leaves readable JSON, because a finding's text may quote fences itself.
+ */
+function reportBlocks(text: string): Array<{ value?: any; raw: string }> {
+  return String(text ?? '').split(/```json(?=\s*[\[{])/i).slice(1).flatMap((part) => {
+    for (let at = part.indexOf('```'); at >= 0; at = part.indexOf('```', at + 1)) {
+      let value: any;
+      try { value = JSON.parse(part.slice(0, at)); } catch { continue; }
+      const report = Array.isArray(value)
+        ? value.every((v) => v && typeof v === 'object')
+        : ['findings', 'results', 'verification'].some((k) => Array.isArray(value?.[k]));
+      return report ? [{ value, raw: part.slice(0, at) }] : [];
+    }
+    return /"(findings|verification)"\s*:/.test(part) ? [{ raw: part }] : [];
+  });
+}
+
+/**
  * Read the findings out of a reviewer's reply. `found` says whether the reply held a readable report at all (a JSON
  * block, object or array, or a findings table): a reply with no report must not be mistaken for a review that found
  * nothing.
  */
 function readFindingsReport(text: string): { found: boolean; findings: Array<Partial<Finding>> } {
-  const jsonBlockMatch = text.match(/```json\s*([\s\S]*?)```/i);
-  if (jsonBlockMatch) {
-    try {
-      const parsed = JSON.parse(jsonBlockMatch[1]);
-      const arr = Array.isArray(parsed) ? parsed : (parsed?.findings ?? parsed?.results);
-      if (Array.isArray(arr)) return { found: true, findings: normalizeReviewFindings(arr) };
-    } catch { /* fall through */ }
+  const blocks = reportBlocks(text);
+  if (blocks.length) {
+    // The last report block is the reviewer's report: one that cannot be read leaves no report.
+    const last = blocks[blocks.length - 1];
+    if (!last.value) return { found: false, findings: [] };
+    // Blocks that disagree never lose a finding: every list counts.
+    const keyed = blocks.filter((b) => Array.isArray(b.value?.findings));
+    const lists: unknown[][] = keyed.length
+      ? keyed.map((b) => b.value!.findings as unknown[])
+      : blocks.map((b) => (Array.isArray(b.value) ? b.value : b.value?.results)).filter(Array.isArray) as unknown[][];
+    if (lists.length) {
+      const all = lists.flat() as Array<Partial<Finding>>;
+      const lost = !all.length && blocks.some((b) => !b.value && /"severity"/.test(b.raw));
+      // A malformed finding makes the whole report unreadable: it is never dropped.
+      try { return { found: !lost, findings: normalizeReviewFindings(all) }; } catch { return { found: false, findings: [] }; }
+    }
   }
   const jsonObjMatch = text.match(/\{[\s\S]*"findings"\s*:\s*\[[\s\S]*?\][\s\S]*\}/);
   if (jsonObjMatch) {
@@ -1362,15 +1389,16 @@ export interface ReviewFixReport {
 /** The "fixed" and "verification" lists of a fix-mode review's JSON block (empty when absent or unreadable). */
 export function readReviewFixReport(text: string): ReviewFixReport {
   const out: ReviewFixReport = { fixed: [], verification: [] };
-  const block = [...String(text ?? '').matchAll(/```json\s*([\s\S]*?)```/gi)].pop();
-  if (!block) return out;
-  try {
-    const parsed = JSON.parse(block[1]);
-    const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
-    if (Array.isArray(parsed?.fixed)) out.fixed = parsed.fixed.slice(0, 100).map((f: any) => ({ file: str(f?.file, 500), title: str(f?.title, 300) }));
-    if (Array.isArray(parsed?.verification)) out.verification = parsed.verification.slice(0, 50)
-      .map((v: any) => ({ command: str(v?.command, 300), result: v?.result === 'pass' ? 'pass' as const : 'fail' as const, detail: str(v?.detail, 500) }));
-  } catch { /* not a report */ }
+  const blocks = reportBlocks(text).map((b) => b.value).filter((v) => v && !Array.isArray(v));
+  const report = blocks.filter((v) => v.findings || v.verification).pop();
+  if (!report) return out;
+  const str = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+  const checks = (v: any) => (Array.isArray(v?.verification) ? v.verification : [])
+    .map((c: any) => ({ command: str(c?.command, 300), result: c?.result === 'pass' ? 'pass' as const : 'fail' as const, detail: str(c?.detail, 500) }));
+  if (Array.isArray(report.fixed)) out.fixed = report.fixed.slice(0, 100).map((f: any) => ({ file: str(f?.file, 500), title: str(f?.title, 300) }));
+  // A check that any block of the reply reports as failed stays failed.
+  const failed = blocks.filter((v) => v !== report).flatMap(checks).filter((c: any) => c.result === 'fail');
+  out.verification = [...checks(report), ...failed].slice(0, 50);
   return out;
 }
 
