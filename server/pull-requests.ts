@@ -77,6 +77,17 @@ async function githubReader(repo: Repository): Promise<((suffix: string) => Prom
   };
 }
 
+/** How many commits `head` has that `base` lacks; null when GitHub does not know one of them (never pushed). */
+export async function commitsAhead(repo: Repository, base: string, head: string): Promise<number | null> {
+  const read = await githubReader(repo);
+  if (!read) throw failed('A GitHub connection is required to compare the session with its pull request.');
+  const compared: any = await read(`compare/${base}...${head}?per_page=1`).catch((error) => {
+    if (error instanceof Error && error.message.includes('(404)')) return null;
+    throw error;
+  });
+  return typeof compared?.ahead_by === 'number' ? compared.ahead_by : null;
+}
+
 /** Newest result of every check run and commit status on a commit, whatever its outcome; null when GitHub cannot be read completely. */
 export async function commitCheckResults(repo: Repository, sha: string): Promise<VerifiedCheck[] | null> {
   const read = await githubReader(repo);

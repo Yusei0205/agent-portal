@@ -15,7 +15,7 @@ import { inspectWorkspace } from './agent/runner-inspect.ts';
 import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.ts';
 import { COMMIT_ID } from './agent/runner-repos.ts';
 import { createReview, computeMergeVerdict, getMergeThreshold, prDeliveryStatusKey } from './review.ts';
-import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, commitCheckResults, scrubSecrets } from './pull-requests.ts';
+import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, commitCheckResults, commitsAhead, scrubSecrets } from './pull-requests.ts';
 import { credentialIdForEngine } from './create-ai.ts';
 import { getPullRequestSettings } from './project-settings-pr.ts';
 import { sessionAutoMerge } from './session-delivery-settings.ts';
@@ -37,6 +37,10 @@ export interface DeliveryRecord {
   mergedAt?: string | null; mergeCommitSha?: string | null;
   /** Commits the session made on top of the pull request's head that are not in it. */
   unpushed?: number;
+  /** The session has commits the pull request does not: the portal does not merge. `unpushed` is how many, when certain. */
+  held?: boolean;
+  /** The session run whose workspace this record describes; a newer run is looked at again before a merge. */
+  runId?: string;
   /** The review round limit was reached: the tick leaves the record as it is. */
   capped?: boolean;
   /** When CI was first seen missing on the reviewed commit (no check run or status at all). */
@@ -72,7 +76,7 @@ const recordKey = (id: string, repoId: string) => `${prefix}${id}:${repoId}`;
 const locks = new Set<string>();
 const defaults = {
   discover: findPullRequestForBranch, review: createReview, publish: createPullRequestForSession,
-  checks: sessionMergeReadiness, merge: mergeSessionPullRequest, commitChecks: commitCheckResults,
+  checks: sessionMergeReadiness, merge: mergeSessionPullRequest, commitChecks: commitCheckResults, ahead: commitsAhead,
   inspect: async (w: WorkflowRecord): Promise<any> => {
     const result = isCloudSession(w.engine) ? await inspectViaRunner(w.id, w.engine, { op: 'git-status' }) : await inspectWorkspace(w.work_dir ? [w.work_dir] : [], { op: 'git-status' });
     if (!result.ok) throw new Error(result.error);
@@ -123,7 +127,7 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
     for (const r of resolved) {
       let entry = status.repos?.find((repo: any) => repo.name === r.runnerName);
       if (!entry) continue;
-      let record: DeliveryRecord = { sessionId: id, projectId: w.project_id!, repoId: String(r.record.id), repo: r.runnerName, branch: entry.branch, state: 'ready', message: 'Ready to send changes for review.', updatedAt: now() };
+      let record: DeliveryRecord = { sessionId: id, projectId: w.project_id!, repoId: String(r.record.id), repo: r.runnerName, branch: entry.branch, state: 'ready', message: 'Ready to send changes for review.', updatedAt: now(), runId: run.id };
       try {
         let pr = await deps.discover(r.record, entry.branch);
         if (pr?.mergedAt && (entry.dirty || (entry.headSha && entry.headSha !== pr.sourceSha))) pr = null;
@@ -141,8 +145,15 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
         // Autonomous delivery needs a review that fixes and verifies: a report-only review of the same commit does not stand in for it.
         // A pull request head this session does not have (the reviewer pushed it) is matched by an earlier reviewed head.
         const heads = new Set([pr.sourceSha, ...(await prReviews(w.project_id!, record.repoId, pr.number)).map((v) => v.source_sha)]);
-        const above: number = entry.commits?.findIndex((c: string) => heads.has(c)) ?? -1;
-        if (above > 0) record.unpushed = above;
+        if (!pr.mergedAt && entry.headSha && !heads.has(entry.headSha)) {
+          // 0: the pull request already holds the session's commit (somebody pushed on top). null: GitHub never saw it.
+          const ahead = await deps.ahead(r.record, pr.sourceSha, entry.headSha);
+          if (ahead !== 0) {
+            record.held = true;
+            const count: number = ahead ?? entry.commits?.indexOf(pr.sourceSha) ?? -1;
+            if (count > 0) record.unpushed = count;
+          }
+        }
         const settings = getPullRequestSettings(w.project_id!);
         const engine = settings.reviewEngine || w.engine as ReviewEngine;
         const autonomous = sessionAutoMerge(id) && !pr.mergedAt;
@@ -253,6 +264,9 @@ export async function processPendingSessionMerges(): Promise<void> {
       if (!sessionAutoMerge(w.id)) { if (review.status === 'done') await save({ ...record, state: 'awaiting-approval', message: 'Review complete. Merge from Reviews, or enable autonomous delivery in this session’s settings.' }); continue; }
       if (!(await canDeliver(w))) { await save({ ...record, state: 'blocked', message: 'The session owner no longer has active project editor access.' }); continue; }
       if (await getSessionsRepository().getActiveRun(w.id)) continue;
+      // A run that ended without a delivery pass (failed or stopped) may have left commits: look before merging.
+      const latest = await getSessionsRepository().getLatestRun(w.id);
+      if (latest && record.runId !== latest.id) { staleSessions.add(w.id); continue; }
       if (review.status === 'failed') { await save({ ...record, state: 'blocked', message: `${(review.summary || 'The review failed.').slice(0, 600)} Fix its sign-in or runtime, then select Sync PR & review.` }); continue; }
       if (review.status !== 'done') continue;
       // Fix mode: implementation made it work; the reviewer makes it good and pushes its fixes. Its findings are decisions for a person.
@@ -341,6 +355,11 @@ export async function processPendingSessionMerges(): Promise<void> {
         await save({ ...record, state: 'merged', message: 'Merged outside the portal before its checks were verified here.', mergedAt: readiness.mergedAt || now(), mergeCommitSha: readiness.mergeCommitSha || null });
         continue;
       }
+      if (record.held) {
+        const count = record.unpushed === 1 ? '1 commit that is' : record.unpushed ? `${record.unpushed} commits that are` : 'commits that are';
+        await save({ ...record, state: 'needs-decision', message: `The session has ${count} not in the pull request yet, so the portal did not merge it. Push to ${record.branch} from the session and select Sync PR & review, or reset the session to the pull request's commit and select Sync PR & review, or merge the pull request yourself.` });
+        continue;
+      }
       // No merge without proof: a finished review of this exact commit with no open findings, and passing CI on that same commit.
       const ciChecks = readiness.checks ?? [];
       if ((!ciChecks.length && !noCiMerge) || ciChecks.some((c) => !['success', 'neutral', 'skipped'].includes(c.conclusion))) {
@@ -363,7 +382,8 @@ export async function processPendingSessionMerges(): Promise<void> {
     } catch (error) { await save({ ...record, state: 'blocked', message: scrubSecrets(error instanceof Error ? error.message : String(error)).slice(0, 800) }); }
     finally { locks.delete(record.sessionId); }
   }
-  for (const id of staleSessions) await reconcileSessionDelivery(id);
+  // One session that cannot be inspected (a sleeping cloud machine) must not stop the others.
+  for (const id of staleSessions) await reconcileSessionDelivery(id).catch((error) => console.warn('[session-delivery] could not look at the session again:', error instanceof Error ? error.message : error));
 }
 
 export function registerSessionDeliveryRoutes(): void {
