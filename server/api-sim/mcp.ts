@@ -199,7 +199,7 @@ export function registerSimMcpRoutes(): void {
   router.rawPost('/api/sim-mcp/:projectId', async (req: PortalRequest, res: PortalResponse): Promise<void> => {
     if (!req.user || !req.authViaToken) { sendJson(res, 401, { error: 'Bearer token required. Cookie authentication is not accepted on this endpoint.' }); return; }
     if (!hasScope(req, 'read')) { sendJson(res, 403, { error: 'read scope required' }); return; }
-    if (!await requireProjectAccess(req, res, req.params.projectId)) return;
+    if (!await requireProjectAccess(req, res, req.params.projectId, true)) return;
 
     let msg: Rpc | Rpc[];
     try { msg = JSON.parse((await readRaw(req, MAX_BODY)).toString('utf8')) as Rpc | Rpc[]; } catch { sendJson(res, 400, fail(null, -32700, 'Parse error')); return; }

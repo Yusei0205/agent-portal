@@ -29,6 +29,7 @@ import { getProjectRepository, SlugAlreadyTakenError } from './repositories/proj
 import { getAuthRepository } from './repositories/auth.ts';
 
 import { requireStepUp } from './step-up.ts';
+import { canChangeProject } from './project-access.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface Project {
@@ -352,7 +353,9 @@ export function registerProjectRoutes(): void {
         return a.role.localeCompare(b.role);
       });
 
-    sendJson(res, 200, { project, members: enriched });
+    // can_edit: whether this person may change the project, for what the pages offer.
+    const can_edit = await canChangeProject(req.user!, project.id);
+    sendJson(res, 200, { project, members: enriched, can_edit });
   });
 
   // PUT /api/projects/:id

@@ -17,6 +17,7 @@ import { resolveApproval } from './agent/approvals.ts';
 import { getInboxRepository } from './repositories/inbox.ts';
 import { getProjectRepository } from './repositories/projects.ts';
 import type { InboxRecord } from './repositories/inbox.ts';
+import { refuseViewer } from './project-access-routes.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -240,6 +241,7 @@ export function registerInboxRoutes(): void {
       const isMember = await projRepo.isMember(item.project_id, String(req.user.id));
       if (!isMember) { sendJson(res, 403, { error: 'Not a project member' }); return; }
     }
+    if (item.project_id && await refuseViewer(req, res, item.project_id)) return;
 
     const body = (req.body ?? {}) as Record<string, unknown>;
     const response = body.response ?? null;

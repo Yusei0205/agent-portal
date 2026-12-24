@@ -123,12 +123,14 @@ function NameStep({ user, onProjectsChange }) {
   );
 }
 
-function RepositoriesStep({ projectId, repos, reload }) {
+function RepositoriesStep({ projectId, repos, canEdit, reload }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="stack">
       <Progress step="repositories" />
-      <AddRepositories projectId={projectId} existingRepos={repos} onAdded={reload} onBusyChange={setBusy} />
+      {canEdit
+        ? <AddRepositories projectId={projectId} existingRepos={repos} onAdded={reload} onBusyChange={setBusy} />
+        : <p>Editors and owners can add repositories.</p>}
       <p role="status">{repos.length ? `In this project: ${repos.map((r) => r.name).join(', ')}` : 'No repositories in this project yet.'}</p>
       <div className="row wrap gap-sm">
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => navigate(stepHref(projectId, 'scan'))}>Continue</button>

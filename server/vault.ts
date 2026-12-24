@@ -30,6 +30,7 @@ import { getVaultFilesRepository } from './repositories/vault-files.ts';
 import type { VaultFileRecord } from './repositories/vault-files.ts';
 
 import { requireStepUp } from './step-up.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Multipart parser ──────────────────────────────────────────────────────────
 
 interface UploadedFile {
@@ -118,6 +119,7 @@ async function requireMember(
     sendJson(res, 404, { error: 'Project not found' });
     return null;
   }
+  if (await refuseViewer(req, res, projectId)) return null;
   return project;
 }
 

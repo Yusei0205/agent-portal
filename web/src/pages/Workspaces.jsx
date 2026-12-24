@@ -281,7 +281,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
 // ── Named groups ─────────────────────────────────────────────────────────────────
 
 /** The named groups under the repositories. `repos` is the page's own list. */
-export function WorkspacesList({ projectId, repos }) {
+export function WorkspacesList({ projectId, repos, canEdit = true }) {
   const [workspaces, setWorkspaces] = useState([]);
   const { sorted: sortedWorkspaces, sortProps } = useSort(workspaces, { name: (ws) => ws.name, repos: (ws) => (ws.repo_ids ?? []).length, created: (ws) => ws.created_at });
   const [loading, setLoading] = useState(true);
@@ -347,14 +347,16 @@ export function WorkspacesList({ projectId, repos }) {
           <h2 id="named-groups-title">Named groups</h2>
           <p className="muted">A group is a set of repositories a session can open together.</p>
         </div>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setModal('new')}
-        >
-          <Icon name="plus" size={14} />
-          New group
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setModal('new')}
+          >
+            <Icon name="plus" size={14} />
+            New group
+          </button>
+        )}
       </div>
 
       {loading && <p className="muted">Loading…</p>}
@@ -400,26 +402,28 @@ export function WorkspacesList({ projectId, repos }) {
                   </td>
                   <td className="muted">{formatRelative(ws.created_at)}</td>
                   <td>
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        title="Edit"
-                        aria-label={`Edit ${ws.name}`}
-                        onClick={() => setModal({ workspace: ws })}
-                      >
-                        <Icon name="edit" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        title="Delete"
-                        aria-label={`Delete ${ws.name}`}
-                        onClick={() => deleteWorkspace(ws)}
-                      >
-                        <Icon name="trash" size={14} />
-                      </button>
-                    </div>
+                    {canEdit && (
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          title="Edit"
+                          aria-label={`Edit ${ws.name}`}
+                          onClick={() => setModal({ workspace: ws })}
+                        >
+                          <Icon name="edit" size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          title="Delete"
+                          aria-label={`Delete ${ws.name}`}
+                          onClick={() => deleteWorkspace(ws)}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}

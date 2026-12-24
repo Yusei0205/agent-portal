@@ -55,6 +55,7 @@ import type { WorkflowRecord } from '../repositories/sessions.ts';
 import { resolveFlowCommand } from '../flows/command.ts';
 import { listFlowEntries } from '../flows/catalog.ts';
 import { flowForPage, readFlowState, startFlow, stopFlow } from '../flows/engine.ts';
+import { refuseViewer } from '../project-access-routes.ts';
 
 // ── Constant ───────────────────────────────────────────────────────────────────
 
@@ -229,6 +230,7 @@ async function requireProjectMember(
   if (!p) { sendJson(res, 404, { error: 'Project not found' }); return null; }
   if (req.user.is_admin) return p as unknown as Row;
   if (!(await projects.isMember(projectId, req.user.id))) { sendJson(res, 404, { error: 'Project not found' }); return null; }
+  if (await refuseViewer(req, res, projectId)) return null;
   return p as unknown as Row;
 }
 

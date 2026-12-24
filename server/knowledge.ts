@@ -26,6 +26,7 @@ import { getKnowledgeRepository } from './repositories/knowledge.ts';
 import { splitPassages, rankPassages, excerptAround, ASK_SYSTEM, buildAskUser, citedNumbers, type Passage } from './knowledge-answer.ts';
 import { retrieve, getSearchConfig, onDocumentReady, onDocumentDeleted } from './knowledge-search.ts';
 import { generatedLinks, unlinkKnowledgeDoc } from './knowledge-from-code.ts';
+import { refuseViewer } from './project-access-routes.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,7 @@ async function requireMember(
     sendJson(res, 404, { error: 'Project not found' });
     return null;
   }
+  if (await refuseViewer(req, res, projectId)) return null;
   return project;
 }
 

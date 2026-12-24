@@ -13,6 +13,11 @@ export async function getMembership(projectId: string, userId: string): Promise<
   return getProjectRepository().getMember(projectId, userId);
 }
 
+/** Viewers read; editors, owners and portal admins change. */
+export async function canChangeProject(user: { id: string; is_admin?: unknown }, projectId: string): Promise<boolean> {
+  return Boolean(user.is_admin) || ['owner', 'editor'].includes(String((await getMembership(projectId, user.id))?.access));
+}
+
 /** The project's slug (used to locate its folder on disk), or null if the project does not exist. */
 export async function getProjectSlug(projectId: string): Promise<string | null> {
   const p = await getProjectRepository().getProjectById(projectId);

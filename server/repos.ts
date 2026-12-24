@@ -35,6 +35,7 @@ import { getGitReposRepository } from './repositories/git-repos.ts';
 import { getGitConnectionsRepository } from './repositories/git-connections.ts';
 
 import { getMemberRow, getProjectRow, getRepoRow } from './project-access.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface Repository {
@@ -187,6 +188,7 @@ async function requireProjectAccess(req: PortalRequest, res: PortalResponse, pro
   if (req.user.is_admin) return true;
   const member = await getMemberRow(projectId, req.user.id);
   if (!member) { sendJson(res, 404, { error: 'Project not found' }); return false; }
+  if (await refuseViewer(req, res, projectId)) return false;
   return true;
 }
 

@@ -12,6 +12,7 @@ import { GraphExcludes } from './GraphExcludes.jsx';
 import { AddReposModal } from './AddRepositories.jsx';
 import { REPO_STATES } from '../../components/RepoState.jsx';
 import { WorkspacesList } from '../Workspaces.jsx';
+import { useCanEdit } from '../../lib/useProjectAccess.js';
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
@@ -287,6 +288,7 @@ function RepoCodeGraph({ projectId, repo, toast }) {
  * @param {{ projectId: string, selectedId?: string }} props
  */
 export function Repositories({ projectId, selectedId }) {
+  const canEdit = useCanEdit(projectId);
   const [repos, setRepos] = useState(null);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all');
@@ -447,23 +449,27 @@ export function Repositories({ projectId, selectedId }) {
         <StatusBadge status={repo.status} />
       </div>
       <div className="module-actions" style={{ marginTop: '0.5em' }}>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => sync(repo.id)}
-          disabled={isRepoInProgress(repo)}
-          aria-busy={isRepoInProgress(repo) || undefined}
-        >
-          {isRepoInProgress(repo) ? 'Syncing…' : repo.status === 'error' ? 'Retry' : 'Sync'}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => setSyncing({ repo, branch: repo.default_branch || 'main' })}
-          title="Start a session that updates the documentation and the agent skills (agent/skills/) from the latest code"
-        >
-          Update docs &amp; skills
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => sync(repo.id)}
+            disabled={isRepoInProgress(repo)}
+            aria-busy={isRepoInProgress(repo) || undefined}
+          >
+            {isRepoInProgress(repo) ? 'Syncing…' : repo.status === 'error' ? 'Retry' : 'Sync'}
+          </button>
+        )}
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setSyncing({ repo, branch: repo.default_branch || 'main' })}
+            title="Start a session that updates the documentation and the agent skills (agent/skills/) from the latest code"
+          >
+            Update docs &amp; skills
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-sm"
@@ -472,21 +478,23 @@ export function Repositories({ projectId, selectedId }) {
         >
           {expanded[repo.id] ? 'Hide branches' : 'Branches'}
         </button>
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={() => remove(repo.id)}
-          aria-label={`Remove ${repo.name}`}
-          title="Remove repository"
-        >
-          <Icon name="x" size={14} />
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={() => remove(repo.id)}
+            aria-label={`Remove ${repo.name}`}
+            title="Remove repository"
+          >
+            <Icon name="x" size={14} />
+          </button>
+        )}
       </div>
       <p className="muted small" style={{ marginTop: '0.25em' }}>{repo.url}</p>
       <p className="small" style={{ marginTop: '0.25em' }}>
         <span className="muted">Default branch: </span>
         <strong>{repo.default_branch || 'not set'}</strong>
-        <span className="muted"> — new sessions start from it. Open <em>Branches</em> to change it.</span>
+        <span className="muted"> — new sessions start from it.{canEdit && <> Open <em>Branches</em> to change it.</>}</span>
       </p>
       <RepoCodeGraph projectId={projectId} repo={repo} toast={toast} />
       {repo.progress && repo.status !== 'ready' ? (
@@ -496,7 +504,7 @@ export function Repositories({ projectId, selectedId }) {
           {justSynced[repo.id] && (
             <p className="success-note small" style={{ marginTop: '0.5em' }}>✓ Synced just now</p>
           )}
-          {repo.status === 'error' && /This repository is empty|Remote branch .* not found|No commit is checked out/i.test(repo.last_error) ? (
+          {repo.status === 'error' && /This repository is empty|Remote branch .* not found|No commit is checked out/i.test(repo.last_error) && canEdit ? (
             <InitializeRepository projectId={projectId} repo={repo} onStarted={branch => {
               pin(repo.id);
               setBranches(prev => ({ ...prev, [repo.id]: [branch] }));
@@ -515,18 +523,20 @@ export function Repositories({ projectId, selectedId }) {
               {branches[repo.id].map((b) => (
                 <li key={b} className="branch-item muted small">
                   {b}
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ marginLeft: '0.5em' }}
-                    onClick={() => setSyncing({ repo, branch: b })}
-                    aria-label={`Update docs and skills of ${repo.name} from ${b}`}
-                  >
-                    Update docs &amp; skills
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ marginLeft: '0.5em' }}
+                      onClick={() => setSyncing({ repo, branch: b })}
+                      aria-label={`Update docs and skills of ${repo.name} from ${b}`}
+                    >
+                      Update docs &amp; skills
+                    </button>
+                  )}
                   {b === repo.default_branch ? (
                     <span className="badge" style={{ marginLeft: '0.5em' }}>default</span>
-                  ) : (
+                  ) : canEdit && (
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -558,7 +568,7 @@ export function Repositories({ projectId, selectedId }) {
       <ModuleLayout
         title="Repositories"
         help="The code that agents work on in this project."
-        action={{ label: 'Add repositories', onClick: () => setShowModal(true) }}
+        action={canEdit ? { label: 'Add repositories', onClick: () => setShowModal(true) } : undefined}
         filters={(
           <>
             {missing && <p className="error-note" role="status">This repository is no longer in the project</p>}
@@ -585,10 +595,10 @@ export function Repositories({ projectId, selectedId }) {
         onRetry={load}
         empty={repos?.length
           ? { title: 'No repositories match this filter', body: 'Choose All to see every repository.' }
-          : { title: 'No repositories yet', body: 'Add one to get started.' }}
+          : { title: 'No repositories yet', body: canEdit ? 'Add one to get started.' : 'Editors and owners can add them.' }}
       />
 
-      {repos && <WorkspacesList projectId={projectId} repos={repos} />}
+      {repos && <WorkspacesList projectId={projectId} repos={repos} canEdit={canEdit} />}
 
       {showModal && (
         <AddReposModal

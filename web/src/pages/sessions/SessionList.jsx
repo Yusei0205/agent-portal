@@ -200,7 +200,7 @@ function SessionRow({ w, projectName, active, checked, onCheck, onRename, select
  *   onInitialDialogConsumed?: () => void,
  * }} props
  */
-export function SessionList({ project, selectedId, onSelect, initialDialogTicket, onInitialDialogConsumed }) {
+export function SessionList({ project, canEdit = true, selectedId, onSelect, initialDialogTicket, onInitialDialogConsumed }) {
   const [workflows, setWorkflows] = useState(null);
   const [repos, setRepos] = useState([]);
   const [workspaces, setWorkspaces] = useState([]);
@@ -393,18 +393,20 @@ export function SessionList({ project, selectedId, onSelect, initialDialogTicket
         <span className="ws-header-title">
           Sessions{total > 0 && <span className="muted" style={{ marginLeft: 4, fontWeight: 400 }}>{total}</span>}
         </span>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          onClick={() => setShowNewDialog(true)}
-          title="New session (Alt+N)"
-          aria-label="New session (Alt+N)"
-          aria-keyshortcuts="Alt+n"
-          style={{ marginLeft: 'auto' }}
-        >
-          <Icon name="plus" size={14} />
-          New session
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setShowNewDialog(true)}
+            title="New session (Alt+N)"
+            aria-label="New session (Alt+N)"
+            aria-keyshortcuts="Alt+n"
+            style={{ marginLeft: 'auto' }}
+          >
+            <Icon name="plus" size={14} />
+            New session
+          </button>
+        )}
       </div>
 
       {/* Search */}
@@ -515,7 +517,7 @@ export function SessionList({ project, selectedId, onSelect, initialDialogTicket
           <div className="ws-placeholder" style={{ padding: '32px 16px' }}>
             <Icon name="play" size={32} />
             <p>{needle ? 'No sessions match.' : 'No sessions yet.'}</p>
-            {!needle && (
+            {!needle && canEdit && (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -567,7 +569,7 @@ export function SessionList({ project, selectedId, onSelect, initialDialogTicket
       />
 
       {/* New session dialog */}
-      {showNewDialog && (
+      {showNewDialog && canEdit && (
         <NewSessionDialog
           project={project}
           repos={repos}

@@ -12,6 +12,23 @@ export function projectRights(members, user) {
 }
 
 /**
+ * False once the server says this person may only read the project (a viewer). True until then, and without a
+ * project: the server refuses the change anyway.
+ */
+export function useCanEdit(projectId) {
+  const [answer, setAnswer] = useState({ projectId: null, canEdit: true });
+  useEffect(() => {
+    if (!projectId) return undefined;
+    let live = true;
+    api.get(`/api/projects/${projectId}`)
+      .then((p) => { if (live) setAnswer({ projectId, canEdit: p.can_edit !== false }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [projectId]);
+  return answer.projectId !== projectId || answer.canEdit;
+}
+
+/**
  * A project with its members and repositories, and what `user` may do in it (the server decides again on every write).
  * `canEdit`: editors, owners and admins. `canManage`: owners and admins.
  * `reload` keeps what is shown if it fails. The caller remounts for another project.

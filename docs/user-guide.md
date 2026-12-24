@@ -234,6 +234,8 @@ Kyu answers through your own Claude Code subscription using Haiku, or a lightwei
 
 The **All projects** page lists all projects you have access to. Switch projects at any time using the project picker at the top of the menu, or press **g p** to go to All projects.
 
+**What each role can do.** A **viewer** reads the project: sessions, repositories, groups, integrations, documents and results, and can mark learning pages read and take quizzes. A viewer can also try a simulated API and call it. Everything that changes the project or starts an AI session needs an **editor** or **owner**, in the pages and over the API and MCP: the answer to a viewer is **Editor access required**. Portal administrators have full access. Some settings (members, tool rules, pipelines) stay with owners and administrators.
+
 ---
 
 ## 2. Sessions

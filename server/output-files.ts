@@ -30,6 +30,7 @@ import { RUNNER_CODE_EXTS, isCodeOutputFile } from './agent/runner-files.ts';
 
 import { isInsideOrSame } from './storage-path.ts';
 import { sessionVaultFolder } from './session-vault-folder.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Extension allow-list ──────────────────────────────────────────────────────
 
 const ALLOWED_EXTS = new Set([
@@ -481,6 +482,7 @@ async function requireWorkflowAccess(
     sendJson(res, 403, { error: 'Not a project member' });
     return null;
   }
+  if (await refuseViewer(req, res, wf.project_id)) return null;
   return wf;
 }
 

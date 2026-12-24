@@ -562,7 +562,7 @@ export function registerSimulationRoutes(): void {
   });
 
   router.post(`${base}/apis/:aid/try`, async (req, res) => {
-    if (!await requireProjectAccess(req, res, req.params.id)) return;
+    if (!await requireProjectAccess(req, res, req.params.id, true)) return;
     const a = await repo().getApi(req.params.id, req.params.aid);
     if (!a) { bad(res, 'API not found', 404); return; }
     const b = req.body as Record<string, unknown>;
@@ -584,7 +584,7 @@ export function registerSimulationRoutes(): void {
   const hosted = async (req: PortalRequest, res: PortalResponse): Promise<void> => {
     // These routes skip the CSRF guard, so only an API token may use them: a browser session could be driven by another site.
     if (!req.user || !req.authViaToken) { bad(res, 'Call the simulated API with an API token (Authorization: Bearer ...)', 401); return; }
-    if (!await requireProjectAccess(req, res, req.params.projectId)) return;
+    if (!await requireProjectAccess(req, res, req.params.projectId, true)) return;
     const a = await repo().getApi(req.params.projectId, req.params.apiId);
     if (!a) { bad(res, 'API not found', 404); return; }
     if (a.approved_version === 0) {

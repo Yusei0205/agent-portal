@@ -33,6 +33,7 @@ import {
 } from './jira-text.ts';
 
 import { getMemberRow, getProjectRow } from './project-access.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Environment overrides (for tests) ────────────────────────────────────────
 const AUTH_BASE = (): string => process.env.JIRA_AUTH_URL || 'https://auth.atlassian.com';
 const API_BASE = (): string => process.env.JIRA_API_URL || 'https://api.atlassian.com';
@@ -554,6 +555,7 @@ async function requireProjectAccess(
     sendJson(res, 404, { error: 'Project not found' });
     return null;
   }
+  if (await refuseViewer(req, res, projectId)) return null;
   return p;
 }
 

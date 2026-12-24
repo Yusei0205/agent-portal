@@ -44,6 +44,7 @@ import { IdeStatusBar } from './IdeStatusBar.jsx';
 import { IdeOutputs } from './IdeOutputs.jsx';
 import { OUTPUT_FILES_CHANGED } from './AddToVaultButton.jsx';
 import { OutputFilePreview } from './OutputFilePreview.jsx';
+import { useCanEdit } from '../../lib/useProjectAccess.js';
 
 // Pre-register workspace shortcuts so the palette / sheet always knows them
 registerShortcuts([
@@ -1210,6 +1211,7 @@ export function ComposerBar({
  * }} props
  */
 export function IdeWorkspace({ id, project }) {
+  const canEdit = useCanEdit(project.id);
   const [data, setData]         = useState(null);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState(null);
@@ -1834,18 +1836,22 @@ export function IdeWorkspace({ id, project }) {
                 outputFiles={outputFiles}
                 vaultFolder={outputVaultFolder}
               />
-              <ComposerBar
-                workflow={workflow}
-                projectId={project.id}
-                onSent={load}
-                idleStopped={idleStopped}
-                onDismissIdle={() => setIdleStopped(null)}
-                onOptimisticSend={handleOptimisticSend}
-                onSendSuccess={handleSendSuccess}
-                onSendError={handleSendError}
-                onCommandDone={() => { load(); setCommandTick((k) => k + 1); }}
-                onShellCommand={(command) => { (window.__portalTermQueue ||= []).push({ workflowId: id, command, at: Date.now() }); setTerminalOpen(true); }}
-              />
+              {canEdit ? (
+                <ComposerBar
+                  workflow={workflow}
+                  projectId={project.id}
+                  onSent={load}
+                  idleStopped={idleStopped}
+                  onDismissIdle={() => setIdleStopped(null)}
+                  onOptimisticSend={handleOptimisticSend}
+                  onSendSuccess={handleSendSuccess}
+                  onSendError={handleSendError}
+                  onCommandDone={() => { load(); setCommandTick((k) => k + 1); }}
+                  onShellCommand={(command) => { (window.__portalTermQueue ||= []).push({ workflowId: id, command, at: Date.now() }); setTerminalOpen(true); }}
+                />
+              ) : (
+                <p className="muted small" style={{ padding: '10px 12px' }}>You can read this session. Editors and owners can send messages.</p>
+              )}
             </div>
           </div>
 
