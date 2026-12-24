@@ -10,7 +10,7 @@ Branch scans, My sign-ins > AI engines. Use the stand-in model server (test/mock
 ## Flow and expected
 
 1. Documents. A document's text is the `document.md` its run wrote, never `CLAUDE.md` or `AGENTS.md`. A run that writes
-   no `document.md` shows the document as Failed: "The agent finished without writing document.md, so there is no
+   no `document.md`, or an empty or blank one, shows the document as Failed: "The agent finished without writing document.md, so there is no
    document. Try again, or choose a different model." Rebuild (refresh) on a document whose stored version came from
    another file, with `document.md` still in that run's folder, repairs it without a new run.
 2. A refused model or API error: the session is Failed and shows the model's error text; a workflow step does not say
@@ -24,14 +24,18 @@ Branch scans, My sign-ins > AI engines. Use the stand-in model server (test/mock
    the message names "My sign-ins › AI engines".
 5. Branch scan where every AI call fails, or some files cannot be read: status Failed on the list and the page, "Scan
    failed: N file(s) was/were not reviewed: <reason>", Files reviewed counts only reviewed ones, the review's merge
-   verdict is blocked, and Resume scan retries the unreviewed files. An empty file is skipped and the scan completes.
+   verdict is blocked, and Resume scan retries the unreviewed files. A reply with no list of findings ("Sorry ...") counts
+   as not reviewed: "The AI reply held no list of findings." Findings of every file are kept. Empty and binary files are
+   skipped and the scan completes; when no file at all had text, it is Failed: "No file had text to review."
+   The files are read at the commit of the estimate, not at the branch's newer state. A listing that fails (no
+   connection, 401, GitHub's cut-short list) shows "Estimation failed: <reason>". Confirming a branch with 0 matching
+   files answers "There is nothing to scan: the branch has no files that match the include and exclude paths."
 6. A session asked to use a skill: "Allow for the rest of this run" lets the same skill with the same arguments run
    again without asking; another skill asks.
 
 ## Ways it could go wrong
 
 - Another person's sign-in must never be used.
-- A scan cancelled while files are failing stays cancelled.
 
 ## Out of reach for E2E
 

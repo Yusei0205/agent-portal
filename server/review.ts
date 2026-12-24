@@ -996,14 +996,14 @@ export async function processReviewOutput(reviewId: string, workDir?: string): P
 }
 
 /** Like processReviewOutput, and also says whether the reviewer's reply held a readable findings report. */
-export async function processReviewReport(reviewId: string, workDir?: string): Promise<{ count: number; reported: boolean }> {
+export async function processReviewReport(reviewId: string, workDir?: string, reply?: string): Promise<{ count: number; reported: boolean }> {
   const reviewsRepo = getReviewsRepository();
   const review = await reviewsRepo.getById(reviewId);
   if (!review) return { count: 0, reported: false };
 
   // Prefer raw_output (full untruncated transcript) over summary (bounded display text)
   // for finding extraction. raw_output is populated by review-lifecycle.ts after a run.
-  let text = review.raw_output ?? review.summary ?? '';
+  let text = reply ?? review.raw_output ?? review.summary ?? '';
 
   if (workDir) {
     const candidateFiles = ['findings.json', 'findings.md', 'review.json', 'review.md', 'output.json', 'output.md'];
