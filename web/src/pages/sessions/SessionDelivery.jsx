@@ -68,7 +68,7 @@ export function SessionDelivery({ workflow, projectId, onPolicyChanged }) {
         {record.url && <a href={record.url} target="_blank" rel="noreferrer">PR #{record.prNumber}</a>}
         {record.reviewId && <a href={href(projectId, 'reviews', 'code', record.reviewId)}>Open code review</a>}
         {record.url && <a href={record.url + '/checks'} target="_blank" rel="noreferrer">GitHub checks</a>}
-        {record.mergeCommitSha && <code>Merge {record.mergeCommitSha.slice(0, 8)}</code>}
+        {record.state === 'merged' && record.mergeCommitSha && <code>Merge {record.mergeCommitSha.slice(0, 8)}</code>}
       </nav>
     </article>)}
     {!records.length && <p className="muted small">{active ? 'Delivery starts after this run finishes.' : 'Sync a PR the agent already opened, or publish the changes and start a review.'}</p>}

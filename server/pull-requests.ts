@@ -50,7 +50,8 @@ export async function findPullRequestForBranch(repo: Repository, branch: string)
     && pr.head?.repo?.full_name?.toLowerCase() === `${slug.owner}/${slug.repo}`.toLowerCase() && (pr.state === 'open' || pr.merged_at));
   if (!hit) return null;
   if (!Number.isSafeInteger(hit.number) || !COMMIT_ID.test(hit.head?.sha || '') || !COMMIT_ID.test(hit.base?.sha || '')) throw failed('GitHub returned an incomplete PR identity.');
-  return { number: hit.number, url: hit.html_url, title: hit.title || branch, base: hit.base.ref, head: hit.head.ref, sourceSha: hit.head.sha, destSha: hit.base.sha, mergedAt: hit.merged_at || null, mergeCommitSha: hit.merge_commit_sha || null };
+  return { number: hit.number, url: hit.html_url, title: hit.title || branch, base: hit.base.ref, head: hit.head.ref, sourceSha: hit.head.sha, destSha: hit.base.sha, mergedAt: hit.merged_at || null, // An open PR's merge_commit_sha is GitHub's trial merge, not a merge.
+    mergeCommitSha: (hit.merged_at && hit.merge_commit_sha) || null };
 }
 
 export interface VerifiedCheck { name: string; conclusion: string; url: string | null }
