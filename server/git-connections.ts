@@ -14,7 +14,7 @@
 
 import { getAwsAccountsRepository } from './repositories/aws-accounts.ts';
 import { getAuthRepository } from './repositories/auth.ts';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { router, sendJson } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
 import { one, getDb } from './db.ts';
@@ -27,7 +27,7 @@ import { getGitConnectionsRepository } from './repositories/git-connections.ts';
 import type { GitConnectionRecord } from './repositories/git-connections.ts';
 
 import { getMemberRow } from './project-access.ts';
-import { isCodeCommitUrl, onHost, parseGitHost, repoAddressProblem } from './repo-address.ts';
+import { dotGitForm, isCodeCommitUrl, isRedirect, onHost, parseGitHost, repoAddressProblem } from './repo-address.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type GitConnection = GitConnectionRecord;
@@ -188,6 +188,7 @@ export function connectionHostProblem(conn: GitConnection, url: string): string 
   return http && !onHost(url, host) ? `This connection is for ${host}. Choose a repository on that host, or another connection.` : null;
 }
 
+const SHARED_RULE = 'Only admins can create shared connections';
 const HOST_RULE = 'Add the host this connection is for, for example git.example.com or git.example.com:8443.';
 
 /** Require browser-session (no API token) + authenticated. */
@@ -648,13 +649,31 @@ export async function resolveCodeCommitAwsCreds(creds: {
   return null;
 }
 
+/** git and ssh fail instead of asking: the server has nobody to type into a password window. */
+export const NO_PROMPT_ENV: Readonly<Record<string, string>> = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GCM_INTERACTIVE: 'never' };
+
+/**
+ * A time limit for a git call started with `detached`. git hands http to a helper process that keeps the pipes
+ * open when git alone is stopped, so the whole group is stopped.
+ */
+export function stopGitAfter(proc: ChildProcess, ms: number, fail: (error: Error) => void): void {
+  const timer = setTimeout(() => {
+    try { process.kill(-proc.pid!); } catch { proc.kill(); } // Windows has no process groups
+    fail(new Error('The host did not answer in time.'));
+  }, ms);
+  timer.unref();
+  proc.on('close', () => clearTimeout(timer));
+}
+
 /** Run git ls-remote with optional credentials in the environment. */
 function testGitRemote(url: string, env: Record<string, string>): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawn('git', ['ls-remote', '--exit-code', '--', url], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...env },
+      detached: process.platform !== 'win32',
     });
+    stopGitAfter(proc, 30_000, reject);
     proc.unref();
     (proc.stderr as unknown as { unref(): void }).unref();
     const err: Buffer[] = [];
@@ -728,7 +747,7 @@ export async function buildGitEnv(
   provider: string,
   remoteUrl?: string,
 ): Promise<Record<string, string>> {
-  const env: Record<string, string> = { GIT_TERMINAL_PROMPT: '0' };
+  const env: Record<string, string> = { ...NO_PROMPT_ENV };
 
   let authHeader: string | null = null;
   let hostScope: string | null = null;
@@ -923,7 +942,7 @@ export function registerGitConnectionRoutes(): void {
         return;
       }
       if (connectionScope === 'shared' && !req.user!.is_admin) {
-        sendJson(res, 403, { error: 'Only admins can create shared connections' });
+        sendJson(res, 403, { error: SHARED_RULE });
         return;
       }
       // Fixed server-side OAuth scope — space-delimited per GitHub docs.
@@ -1079,6 +1098,10 @@ export function registerGitConnectionRoutes(): void {
       sendJson(res, 400, { error: 'scope must be personal or shared' });
       return;
     }
+    if (scope === 'shared' && !req.user!.is_admin) {
+      sendJson(res, 403, { error: SHARED_RULE });
+      return;
+    }
 
     // Validate provider-specific credentials
     if (provider === 'bitbucket' && body.credentials && typeof body.credentials === 'object') {
@@ -1159,6 +1182,10 @@ export function registerGitConnectionRoutes(): void {
       const s = String(body.scope);
       if (!['personal', 'shared'].includes(s)) {
         sendJson(res, 400, { error: 'scope must be personal or shared' });
+        return;
+      }
+      if (s === 'shared' && conn.scope !== 'shared' && !req.user.is_admin) {
+        sendJson(res, 403, { error: SHARED_RULE });
         return;
       }
       patch.scope = s;
@@ -1275,7 +1302,12 @@ export function registerGitConnectionRoutes(): void {
           const problem = repoAddressProblem(url) ?? connectionHostProblem(conn, url);
           if (problem) { sendJson(res, 200, { ok: false, error: problem }); return; }
           const gitEnv = await buildGitEnv(creds, conn.provider, url);
-          await testGitRemote(url, gitEnv);
+          await testGitRemote(url, gitEnv).catch(async (e) => {
+            // Same host, so the same sign-in settings apply.
+            const withDotGit = isRedirect(e) ? dotGitForm(url) : null;
+            if (!withDotGit) throw e;
+            await testGitRemote(withDotGit, gitEnv).catch(() => { throw e; });
+          });
           account = { login: 'git', name: 'git' };
         }
 

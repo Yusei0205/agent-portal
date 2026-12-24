@@ -46,7 +46,7 @@ export interface GitReposRepository {
   listByProject(projectId: string): Promise<GitRepoRecord[]>;
   /** List just URLs — used for duplicate detection on bulk-add. */
   listUrlsByProject(projectId: string): Promise<string[]>;
-  updateStatus(id: string, status: string, extra?: { lastSyncedAt?: string | null; defaultBranch?: string | null; lastError?: string | null }): Promise<void>;
+  updateStatus(id: string, status: string, extra?: { lastSyncedAt?: string | null; defaultBranch?: string | null; lastError?: string | null; url?: string }): Promise<void>;
   updateDefaultBranch(id: string, branch: string): Promise<void>;
   delete(id: string, projectId: string): Promise<boolean>;
 }

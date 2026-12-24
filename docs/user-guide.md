@@ -437,7 +437,7 @@ Switch to the **Add by URL** tab to add a single repository by its HTTPS or SSH 
 
 The name can use only letters, numbers, dots, dashes and underscores (up to 120), and must be different from the other repositories of the project. Folders on the server can be added only when the person who runs it sets `PORTAL_ALLOW_LOCAL_REPOS=1`.
 
-A repository removed and added again under the same name with another address is cloned afresh on the next sync. A host that answers with a redirect is not followed while a sign-in is sent: use the address it redirects to (often the one ending in `.git`).
+A repository removed and added again under the same name with another address is cloned afresh on the next sync. A host that answers with a redirect is not followed while a sign-in is sent: use the address it redirects to. The one exception: when adding `.git` to the address answers the redirect (GitLab), sync does that itself and saves the new address.
 
 **Repository status badges**
 

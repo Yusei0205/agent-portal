@@ -120,13 +120,14 @@ export class DynamoDbGitReposRepository implements GitReposRepository {
     return items.map((r) => r.url);
   }
 
-  async updateStatus(id: string, status: string, extra?: { lastSyncedAt?: string | null; defaultBranch?: string | null; lastError?: string | null }): Promise<void> {
+  async updateStatus(id: string, status: string, extra?: { lastSyncedAt?: string | null; defaultBranch?: string | null; lastError?: string | null; url?: string }): Promise<void> {
     const f = await this.getById(id);
     if (!f) return;
     const patch: Record<string, string | null> = { status };
     if (extra?.lastSyncedAt !== undefined) patch.last_synced_at = extra.lastSyncedAt;
     if (extra?.defaultBranch !== undefined) patch.default_branch = extra.defaultBranch;
     if (extra?.lastError !== undefined) patch.last_error = extra.lastError;
+    if (extra?.url !== undefined) patch.url = extra.url;
     const keys = Object.keys(patch);
     const exprParts = keys.map((_, i) => `#f${i} = :v${i}`);
     const names: Record<string, string> = {};

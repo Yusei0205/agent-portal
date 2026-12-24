@@ -57,12 +57,13 @@ export class SqliteGitReposRepository implements GitReposRepository {
 
   async updateStatus(
     id: string, status: string,
-    extra?: { lastSyncedAt?: string | null; defaultBranch?: string | null; lastError?: string | null },
+    extra?: { lastSyncedAt?: string | null; defaultBranch?: string | null; lastError?: string | null; url?: string },
   ): Promise<void> {
     const patch: Record<string, unknown> = { status };
     if (extra?.lastSyncedAt !== undefined) patch.last_synced_at = extra.lastSyncedAt;
     if (extra?.defaultBranch !== undefined) patch.default_branch = extra.defaultBranch;
     if (extra?.lastError !== undefined) patch.last_error = extra.lastError;
+    if (extra?.url !== undefined) patch.url = extra.url;
     const keys = Object.keys(patch);
     dbRun(
       `UPDATE repositories SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`,

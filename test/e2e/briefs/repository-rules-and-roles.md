@@ -36,6 +36,9 @@ repository), New project step 2, `POST /api/projects/:id/repos` and `/repos/bulk
 - Adding a repository with someone else's personal connection: 403 "You do not have access to this connection"; unknown id: 404.
 - A host that redirects does not receive the sign-in at the new address; the sync error ends "The address redirects: use
   the address it redirects to (often the one ending in .git)."
+- Exception: an address without `.git` that its own host redirects to the `.git` form syncs (and tests) fine, and the
+  repository then shows the address ending in `.git`.
+- Only an admin can make a connection shared (create or edit, API too): others get 403 "Only admins can create shared connections".
 
 ### Out of reach for E2E
 

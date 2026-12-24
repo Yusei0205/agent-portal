@@ -27,8 +27,8 @@ import type { PortalRequest, PortalResponse } from './http.ts';
 import { one } from './db.ts';
 import { generateId, now, str, badRequest, notFound, parseJson } from './util.ts';
 import { config } from './config.ts';
-import { buildGitEnv, connectionHostProblem, requireConnectionUse } from './git-connections.ts';
-import { isCodeCommitUrl, repoAddressProblem } from './repo-address.ts';
+import { buildGitEnv, connectionHostProblem, NO_PROMPT_ENV, requireConnectionUse, stopGitAfter } from './git-connections.ts';
+import { dotGitForm, isCodeCommitUrl, isRedirect, repoAddressProblem } from './repo-address.ts';
 import { decrypt } from './secrets.ts';
 import { ProgressTracker, redactCredentials } from './git-progress.ts';
 import type { ProgressInfo } from './git-progress.ts';
@@ -141,7 +141,9 @@ export function repoRefDir(projectSlug: string, repoName: string): string {
 /** Deletes the portal's own clone, never through a link. */
 async function removeReferenceClone(projectSlug: string, dir: string): Promise<void> {
   const base = path.resolve(config.dataDir, 'projects', projectSlug, 'repos');
-  if (await fsp.realpath(dir) !== path.join(await fsp.realpath(base), path.relative(base, dir))) {
+  // macOS and Windows file systems ignore letter case, so "lib" and "Lib" are one folder, not a link.
+  const fold = (p: string) => (process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p);
+  if (fold(await fsp.realpath(dir)) !== fold(path.join(await fsp.realpath(base), path.relative(base, dir)))) {
     throw new Error('The folder of this repository is a link, so the old clone was not replaced. Remove the link and sync again.');
   }
   await fsp.rm(dir, { recursive: true, force: true });
@@ -200,8 +202,9 @@ function spawnGit(args: string[], cwd: string, env?: Record<string, string>, tim
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...env },
-      ...(timeoutMs ? { timeout: timeoutMs } : {}),
+      detached: !!timeoutMs && process.platform !== 'win32',
     });
+    if (timeoutMs) stopGitAfter(proc, timeoutMs, reject);
     proc.unref();
     (proc.stdout as unknown as { unref(): void }).unref();
     (proc.stderr as unknown as { unref(): void }).unref();
@@ -399,17 +402,17 @@ async function getCloneEnv(repo: Repository): Promise<Record<string, string>> {
     } catch { /* fall back to the connection */ }
   }
 
-  if (!repo.connection_id) return { GIT_TERMINAL_PROMPT: '0' };
+  if (!repo.connection_id) return { ...NO_PROMPT_ENV };
 
   const conn = await getGitConnectionsRepository().getById(repo.connection_id);
-  if (!conn?.credentials_enc) return { GIT_TERMINAL_PROMPT: '0' };
+  if (!conn?.credentials_enc) return { ...NO_PROMPT_ENV };
 
   let creds: Record<string, string>;
   try {
     const plain = decrypt(conn.credentials_enc, config.secretKey);
     creds = parseJson<Record<string, string>>(plain, {});
   } catch {
-    return { GIT_TERMINAL_PROMPT: '0' };
+    return { ...NO_PROMPT_ENV };
   }
 
   if (conn.provider === 'codecommit') {
@@ -445,7 +448,7 @@ async function getCloneEnv(repo: Repository): Promise<Record<string, string>> {
       sessionToken = sso.sessionToken;
     }
 
-    if (!accessKeyId || !secretAccessKey) return { GIT_TERMINAL_PROMPT: '0' };
+    if (!accessKeyId || !secretAccessKey) return { ...NO_PROMPT_ENV };
 
     const { username, password } = _buildCodeCommitSigV4Password(
       accessKeyId, secretAccessKey, sessionToken, repo.url,
@@ -459,6 +462,20 @@ async function getCloneEnv(repo: Repository): Promise<Record<string, string>> {
 
 /** @internal Exposed for tests and diagnostic scripts — same as getCloneEnv. */
 export const _getCloneEnv = getCloneEnv;
+
+/**
+ * With a sign-in, redirects are not followed. GitLab redirects an address without .git to the one with it, so
+ * that one form is tried and, when it works, saved: sessions and the cloud clone from the saved address.
+ */
+async function addDotGit(repo: Repository, env: Record<string, string>): Promise<void> {
+  const url = dotGitForm(repo.url);
+  if (!url || !Object.values(env).includes('http.followRedirects')) return;
+  const reach = (address: string) => spawnGit(['ls-remote', '--', address], os.tmpdir(), env, 30_000);
+  const redirected = await reach(repo.url).then(() => false, isRedirect);
+  if (!redirected || !await reach(url).then(() => true, () => false)) return;
+  await getGitReposRepository().updateStatus(repo.id, repo.status, { url });
+  repo.url = url;
+}
 
 /** Background clone/sync operation. Updates status in the database. */
 async function performSync(repoId: string, projectId: string): Promise<void> {
@@ -489,6 +506,7 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
   }
 
   const cloneEnv = await getCloneEnv(repo);
+  await addDotGit(repo, cloneEnv);
 
   // In the cloud the agents clone the repository themselves inside their own microVM, and Lambda's disk is
   // temporary and small, so "adding" a repository only checks that the portal can reach it and finds its
@@ -524,7 +542,9 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
     // Removed and added again with another address: the old clone holds the other repository's code.
     if (fs.existsSync(path.join(cloneDir, '.git'))) {
       const origin = await spawnGit(['config', '--get', 'remote.origin.url'], cloneDir).catch(() => '');
-      if (origin && origin !== repo.url) await removeReferenceClone(slug, cloneDir);
+      // A clone made before .git was added to the address is the same repository: keep it.
+      if (origin && dotGitForm(origin) === repo.url) await spawnGit(['config', 'remote.origin.url', repo.url], cloneDir);
+      else if (origin && origin !== repo.url) await removeReferenceClone(slug, cloneDir);
     }
 
     if (fs.existsSync(path.join(cloneDir, '.git'))) {
