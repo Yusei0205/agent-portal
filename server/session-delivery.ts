@@ -25,7 +25,8 @@ import { now } from './util.ts';
 import type { WorkflowRecord } from './repositories/sessions.ts';
 import type { ReviewEngine } from './project-settings-pr.ts';
 import { addRunLifecycleHook } from './agent/runner.ts';
-import { getReviewFixResult, plainCommand } from './review-lifecycle.ts';
+import { getReviewFixResult } from './review-lifecycle.ts';
+import { checkKeys } from './review-checks.ts';
 import { isFixModeReview } from './review-fix-mode.ts';
 import { observeMerge } from './project-lessons.ts';
 import type { VerifiedCheck } from './pull-requests.ts';
@@ -324,10 +325,10 @@ export async function processPendingSessionMerges(): Promise<void> {
           // The passing check must come from the review of this commit; a failed one on any round of the PR still blocks.
           const own = fix?.verification ?? [];
           // A failed check of an earlier round is settled when this commit's review ran it again and it passed.
-          const passedNow = new Set(own.filter((c) => c.confirmed).map((c) => plainCommand(c.command)));
+          const passedNow = new Set(own.filter((c) => c.confirmed).flatMap(checkKeys));
           const rounds = (await prReviews(record.projectId, record.repoId, review.pr_number)).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
           const failed = rounds.flatMap((v, i) => (getReviewFixResult(v.id)?.verification ?? [])
-            .filter((c) => c.result === 'fail' && (v.id === review.id || !passedNow.has(plainCommand(c.command))))
+            .filter((c) => c.result === 'fail' && (v.id === review.id || !checkKeys(c).every((k) => passedNow.has(k))))
             .map((c) => ({ command: c.command, round: i + 1 })))[0];
           const enabled = getPullRequestSettings(record.projectId).mergeWithoutCi;
           const missing = [
@@ -337,7 +338,7 @@ export async function processPendingSessionMerges(): Promise<void> {
               : 'the review of this commit only reported findings and did not fix and verify (select Sync PR & review to start one that does)'),
             failed && `the reviewer reported a failed check in review round ${failed.round} (${failed.command})`,
             fixMode && !failed && !own.some((c) => c.confirmed) && (own.some((c) => c.result === 'pass')
-              ? 'the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (looking at files, a piped command and a command it did not run do not count)'
+              ? 'the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (looking at files, installing, a pipe that hides the exit status and a command it did not run do not count)'
               : 'the reviewer reported no passing check for this commit (a repository with no tests, build or lint has nothing to run)'),
             readiness.hostBlock?.replace(/\.$/, ''),
           ].filter(Boolean);

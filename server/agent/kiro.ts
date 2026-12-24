@@ -392,6 +392,8 @@ function handleAcpUpdate(
         toolCallId: update.toolCallId ?? '',
         toolName,
         toolInput,
+        // Kiro's title is free text: `execute` is what says the call ran a shell command.
+        ...(update.kind ? { kind: update.kind } : {}),
         status: update.status ?? 'in_progress',
       });
 

@@ -7,7 +7,7 @@ import { _setSessionDeliveryDeps, reconcileSessionDelivery, processPendingSessio
 import { setSessionAutoMerge } from '../server/session-delivery-settings.ts';
 import { getReviewsRepository } from '../server/repositories/reviews.ts';
 import { saveReviewFixResult } from '../server/review-lifecycle.ts';
-import { confirmChecks } from '../server/review-lifecycle.ts';
+import { confirmChecks } from '../server/review-checks.ts';
 import { processReviewReport, reviewFixInstructions } from '../server/review.ts';
 import { MAX_REVIEW_ROUNDS, NO_CI_GRACE_MS } from '../server/session-delivery.ts';
 import { setPullRequestSettings, getPullRequestSettings } from '../server/project-settings-pr.ts';
@@ -426,4 +426,15 @@ test('an open critical finding of an earlier fix review still blocks after 200 n
   await processPendingSessionMerges();
   assert.equal(merges.length, 0);
   assert.match((await sessionDeliveries(session))[0].message, /Auth bypass/);
+});
+
+test('a failed check of one package is not settled by the same command passing in another', async () => {
+  await setPullRequestSettings(project, { mergeWithoutCi: true });
+  await setSessionAutoMerge(session, true);
+  const old = fixModeReview('9'.repeat(40));
+  await saveReviewFixResult(old, fixResult({ verification: [{ command: 'cd packages/a && npm test', result: 'fail', detail: '', confirmed: false }] }));
+  run("UPDATE p10_reviews SET created_at='2020-01-01T00:00:00Z' WHERE id=?", old);
+  await noCiAfterGrace([{ command: 'cd packages/b && npm test', result: 'pass', detail: '', confirmed: true }]);
+  assert.equal(merges.length, 0);
+  assert.match((await sessionDeliveries(session))[0].message, /failed check in review round 1/);
 });

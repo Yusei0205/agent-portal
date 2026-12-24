@@ -701,7 +701,9 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
               const output = typeof rawOut === 'string'
                 ? rawOut.slice(0, 1000)
                 : JSON.stringify(rawOut).slice(0, 1000);
-              emit('tool-end', { toolCallId: toolUseId, toolName: pending.name, status: block.is_error ? 'failed' : 'completed', output });
+              // A command moved to the background (timeout, or by hand) has not finished, so it has not succeeded.
+              const background = (msg.tool_use_result as { backgroundTaskId?: unknown } | undefined)?.backgroundTaskId;
+              emit('tool-end', { toolCallId: toolUseId, toolName: pending.name, status: block.is_error ? 'failed' : background ? 'background' : 'completed', output });
             }
           }
         }

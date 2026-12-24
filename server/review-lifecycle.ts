@@ -29,7 +29,7 @@ import { isFixModeReview } from './review-fix-mode.ts';
 import { getSetting, setSetting } from './settings.ts';
 import { getDb } from './db.ts';
 import { scrubSecrets } from './pull-requests.ts';
-import { asksWithoutRule, WRITE_TOOLS } from './agent/tool-policy.ts';
+import { confirmChecks, type ConfirmedCheck } from './review-checks.ts';
 
 import { getLatestRunRow, getProjectRow, getWorkflowRow } from './project-access.ts';
 // ── Run-log entry ─────────────────────────────────────────────────────────────
@@ -309,52 +309,9 @@ ${assistantText.slice(0, 3900)}`,
 
 // ── Fix-mode reviews ──────────────────────────────────────────────────────────
 
-/** A shell command as it is compared: an engine's `bash -lc '…'` wrapper and a leading `cd folder &&` removed. */
-export function plainCommand(command: string): string {
-  let text = command.trim();
-  const wrapped = /^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(?:'([\s\S]*)'|"([\s\S]*)"|(\S+))$/.exec(text);
-  if (wrapped) text = (wrapped[1]?.replaceAll(`'\\''`, "'") ?? wrapped[2]?.replace(/\\(["\\$`])/g, '$1') ?? wrapped[3]).trim();
-  return text.replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*&&\s*)+/, '').trim();
-}
-
-/** Whether a command's own exit status can stand for a check: not only looking, and nothing that hides a failure. */
-function canBeCheck(command: string): boolean {
-  if (/[|;&\n]/.test(command.replace(/\d*>&\d*|&>|&&/g, ' '))) return false;
-  return command.split('&&').some((part) => {
-    const one = part.trim();
-    return one !== '' && !/^(git|cd|true|:)(\s|$)/.test(one) && asksWithoutRule('Bash', { command: one }, null);
-  });
-}
-
-/**
- * A reported pass counts only when the portal recorded the reviewer running that very command and the last such call did
- * not fail: the report alone is the reviewer's word.
- */
-export function confirmChecks(checks: ReviewFixReport['verification'], events: Row[]): Array<ReviewFixReport['verification'][number] & { confirmed: boolean }> {
-  const calls = new Map<string, string>();
-  const passed = new Map<string, boolean>();
-  for (const ev of events) {
-    if (ev.type !== 'tool-start' && ev.type !== 'tool-end') continue;
-    let p: any;
-    try { p = JSON.parse(String(ev.payload ?? '{}')); } catch { continue; }
-    if (!p.toolCallId) continue;
-    if (ev.type === 'tool-start') {
-      let input: any;
-      try { input = JSON.parse(String(p.toolInput)); } catch { continue; }
-      if (typeof input?.command === 'string' && !input.run_in_background && !WRITE_TOOLS.has(p.toolName)) calls.set(p.toolCallId, plainCommand(input.command).slice(0, 300));
-    } else if (calls.has(p.toolCallId) && p.status !== 'in_progress') {
-      passed.set(calls.get(p.toolCallId)!, p.status === 'completed');
-    }
-  }
-  return checks.map((c) => {
-    const command = plainCommand(c.command);
-    return { ...c, confirmed: c.result === 'pass' && canBeCheck(command) && passed.get(command) === true };
-  });
-}
-
 export interface ReviewFixResult extends Omit<ReviewFixReport, 'verification'> {
   /** `confirmed`: the portal recorded the reviewer running this command, and it passed. */
-  verification: Array<ReviewFixReport['verification'][number] & { confirmed?: boolean }>;
+  verification: ConfirmedCheck[];
   /** The commit pushed to the PR branch, or null when the reviewer committed nothing (or the push failed). */
   pushedSha: string | null;
   /** Why the reviewer's fixes could not be pushed; delivery then asks a person. */
