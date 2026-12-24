@@ -358,6 +358,9 @@ export function ComposerBar({
   // Tool mode, as in the CLI's mode switch: ask before tools run, or trust them all. Alt+M or the chip below the box.
   // Trusting needs a second press within a few seconds, so a stray key never lets the agent run commands unasked.
   const trusted = Boolean(workflow?.trust_tools);
+  const asking = workflow?.engine === 'cursor'
+    ? 'Cursor cannot ask: file edits run without asking and other commands are refused'
+    : 'Tools ask before running';
   const [trustArmed, setTrustArmed] = useState(false);
   useEffect(() => {
     if (!trustArmed) return undefined;
@@ -1174,8 +1177,8 @@ export function ComposerBar({
           className={`ws-mode${trusted ? ' is-trust' : ''}${trustArmed ? ' is-armed' : ''}`}
           onClick={toggleToolMode}
           disabled={!workflow}
-          aria-label={trustArmed ? 'Press again to trust all tools' : trusted ? 'Tools run without asking. Switch to asking before tools run' : 'Tools ask before running. Switch to trusting all tools'}
-          title="Tool mode (Alt+M)"
+          aria-label={trustArmed ? 'Press again to trust all tools' : trusted ? 'Tools run without asking. Switch to asking before tools run' : `${asking}. Switch to trusting all tools`}
+          title={!trusted && workflow?.engine === 'cursor' ? `${asking} (Alt+M)` : 'Tool mode (Alt+M)'}
         >
           {trustArmed ? 'trust all tools? press again' : trusted ? 'tools: trusted' : 'tools: ask'}
         </button>

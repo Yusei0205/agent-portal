@@ -123,7 +123,9 @@ export function protectPortalFiles(dataDir: string, envFile: string): void {
 }
 
 /** macOS and Windows file names ignore letter case. */
-const fold = (p: string): string => (process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p);
+const fold = (p: string): string => (process.platform === 'darwin' || process.platform === 'win32' ? p.toLowerCase() : p)
+  // macOS also shows every file under /System/Volumes/Data; realpath keeps that spelling.
+  .replace(/\/system\/volumes\/data(?=\/)/gi, '');
 const inside = (base: string, p: string): boolean => p === base || p.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
 
 /**
@@ -161,7 +163,9 @@ function portalFileReason(toolName: string, input: Record<string, unknown>, work
     const pattern = String(input.pattern ?? '');
     const wild = pattern.search(/[*?[{]/);
     const fixed = wild < 0 ? pattern : pattern.slice(0, pattern.lastIndexOf('/', wild) + 1);
-    targets.push(path.resolve(workDir || '.', base, fixed || '.'));
+    // Without a run folder (cloud) a relative pattern stays relative: it is not measured from this process's folder.
+    const from = path.isAbsolute(fixed) ? fixed : path.join(base, fixed || '.');
+    targets.push(workDir ? path.resolve(workDir, from) : from);
   } else if (search && !base && workDir) targets.push(workDir);
 
   for (const given of targets) {

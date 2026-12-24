@@ -283,6 +283,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   }
   // Always disable auto-memory (notes would carry across projects unreviewed)
   sdkEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+  // Each shell command starts in the session folder again, which is where its file names are checked from.
+  sdkEnv.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR = '1';
   // MCP tool call timeout
   const _settings = getSettings();
   const _mcpMinutes = _settings.agents.mcpToolTimeoutMinutes ?? 10;

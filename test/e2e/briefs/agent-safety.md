@@ -45,3 +45,8 @@ per-call approval. The cloud runner needs AWS.
 - After "Allow for the rest of this run" on one outside file, another outside file still asks; a link to the portal's .env is refused, trusted or not.
 - A Codex session: after "Allow for the rest of this run" on a request that states a reason, the same request does not ask again.
 - After one approval expires, the next question in that run is declined at once and the run ends with a result that says what was not approved; a new message asks again.
+
+## Added in fix round 2
+
+- C2: a cloned repository holds an ordinary folder that git accepts as a repository (HEAD, config, objects, refs). With "Trust all tools" off, `git -C repos/<name>/<that folder> status` asks and plan mode refuses it; `git -C repos/<name> status` still passes.
+- I7: a Claude session runs `cd` into a folder and then another command: the second command starts in the session folder again. A look-only command naming a file that is not in the session folder (`cat nothere`) asks.

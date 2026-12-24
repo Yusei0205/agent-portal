@@ -161,7 +161,7 @@ const ASKS = {
   'claude-code': 'Asks before shell commands, file changes and reads outside the session folder. Look-only commands inside it do not ask.',
   codex: 'Asks when Codex sends a command or change for approval; its own sandbox lets some run without that.',
   kiro: 'Asks when Kiro asks for permission; what Kiro does without asking does not show up here.',
-  cursor: 'Cursor cannot ask per call. Without "Trust all tools" it runs without --force and follows its own permission settings.',
+  cursor: 'Cursor cannot ask. Without "Trust all tools" its file edits run without asking and other commands are refused.',
 };
 
 /**

@@ -385,6 +385,8 @@ export async function runInvocation(
     AWS_DEFAULT_REGION: region,
     AWS_REGION: region,
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    // Each shell command starts in the session folder again, which is where its file names are checked from.
+    CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1',
     // One MCP tool call may take at most 10 minutes (Claude Code has no limit of its own).
     MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT ?? '600000',
     // Isolate Claude's home dir to the work dir (no user-level settings loaded)

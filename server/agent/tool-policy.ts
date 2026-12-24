@@ -15,6 +15,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { guardToolCall } from './guard.ts';
 import { isReallyInsideDir, realPath } from '../real-path.ts';
@@ -47,20 +48,63 @@ const PLAN_ALLOWED_EXTRA = new Set(['TodoWrite', 'Task', 'Agent', 'ExitPlanMode'
  */
 const PLAIN_COMMAND = /^(?:[A-Za-z0-9 _./\-=:,@%+]|'[A-Za-z0-9 _./\-=:,@%+]*'|"[A-Za-z0-9 _./\-=:,@%+]*")+$/;
 const GIT_LOOKS = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'blame']);
-/** The look-only programs, each with the options that make it write a file, start a program or follow links. */
-const LOOK_ONLY: Record<string, RegExp | null> = {
-  cat: null, head: null, tail: null, pwd: null, df: null, which: null, echo: null,
-  ls: /^-[^-]*L|^--deref/,
-  grep: /^-[^-]*[RS]|^--deref/,
-  rg: /^-[^-]*L|^--(fol|pre($|=)|hostname)/,
-  find: /^-(follow|exec|ok|delete|fls|fprint|files0)|^-[EHPXdsx]*L/,
-  wc: /^--f/,
-  du: /^-[^-]*L|^--(deref|f)/,
-  tree: /^-[^-]*[oRl]|^--output/,
-  stat: /^-[^-]*L|^--deref/,
-  file: /^-[^-]*[CLf]|^--(compile|deref|files)/,
-  git: /^--(out|ext|textc|open)/,
+/**
+ * The look-only programs and the only options each may carry: [letters, letters that take a value, long options].
+ * Everything else asks, so nothing that writes, starts a program or follows links needs to be listed. A number such as
+ * `-5` always passes. `find` options are whole words: [options without a value, options with one].
+ */
+const LOOK_ONLY: Record<string, [string, string, string]> = {
+  cat: ['nbesuvtA', '', ''],
+  head: ['qv', 'nc', 'lines bytes quiet'],
+  tail: ['qvfFr', 'nc', 'lines bytes quiet follow'],
+  ls: ['laAhtrSR1dFGpisnogucUqQmkCBTe', '', 'all almost-all human-readable color recursive directory sort time-style classify reverse group-directories-first'],
+  grep: ['ivnrlLcwxHhoqsEFPGIazb', 'emABC', 'include exclude exclude-dir line-number recursive ignore-case extended-regexp fixed-strings count files-with-matches files-without-match word-regexp invert-match only-matching color context after-context before-context max-count regexp no-filename with-filename quiet no-messages'],
+  rg: ['ivnlcwxHhoqsSFIuN', 'emABCgtTM', 'hidden no-ignore files count line-number no-line-number fixed-strings ignore-case smart-case glob type max-count context after-context before-context json heading no-heading with-filename no-filename color files-with-matches word-regexp invert-match sort max-depth'],
+  find: ['print print0 empty prune not o a', 'name iname type maxdepth mindepth path ipath size mtime mmin', ''],
+  wc: ['lwcmL', '', 'lines words bytes chars'],
+  du: ['shackmgbx', 'd', 'summarize human-readable max-depth total all apparent-size bytes exclude'],
+  tree: ['adfhsFCnpugDi', 'LPI', 'noreport dirsfirst gitignore'],
+  stat: ['xnqlrsF', 'ftc', 'format printf'],
+  file: ['bikhINp', '', 'mime mime-type mime-encoding brief no-dereference'],
+  pwd: ['LP', '', ''],
+  df: ['hkHmgiPTlaB', '', 'human-readable'],
+  which: ['as', '', ''],
+  echo: ['neE', '', ''],
+  git: ['sbpzwiMC', 'nuUSGL', 'oneline stat name-only name-status cached staged porcelain short patch graph all decorate format pretty since until author grep word-diff no-color color no-pager abbrev-ref show-toplevel is-inside-work-tree others exclude-standard follow reverse max-count numstat shortstat summary no-merges merges first-parent branches tags remotes untracked-files ignored unified stage modified deleted line-porcelain'],
 };
+
+/** The words of a command that are not options or their values, or null when an option is not in the program's list. */
+function operandsOf(program: string, args: string[]): { operands: string[]; patternGiven: boolean } | null {
+  const [flags, valued, long] = LOOK_ONLY[program];
+  const operands: string[] = [];
+  let patternGiven = false;
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    if (word === '--') return { operands: [...operands, ...args.slice(i + 1)], patternGiven };
+    if (word.length < 2 || !word.startsWith('-') || /^-\d+$/.test(word)) operands.push(word);
+    else if (program === 'find') {
+      if (valued.split(' ').includes(word.slice(1))) i++;
+      else if (!flags.split(' ').includes(word.slice(1))) return null;
+    } else if (word.startsWith('--')) {
+      const name = word.slice(2).split('=')[0];
+      if (!long.split(' ').includes(name)) return null;
+      patternGiven ||= name === 'regexp' || (program === 'rg' && name === 'files');
+    } else {
+      for (let j = 1; j < word.length; j++) {
+        if (valued.includes(word[j])) {
+          patternGiven ||= word[j] === 'e';
+          if (j === word.length - 1) i++; // the value is the next word
+          break;
+        }
+        if (!flags.includes(word[j])) return null;
+      }
+    }
+  }
+  return { operands, patternGiven };
+}
+
+/** A longer command asks: checking every word of a very long one would stall the portal. */
+const MAX_LOOK_ONLY = 1000;
 
 /** Without a working folder to compare with (the rule preview), only a relative path counts as inside. */
 function isInside(workDir: string | null, target: string): boolean {
@@ -74,29 +118,38 @@ function isInside(workDir: string | null, target: string): boolean {
 }
 
 /**
- * One plain command that only looks at files of the run folder: a known program, no character the shell expands, no
- * option that writes, runs or follows links, and every word that could name a file resolving to a place inside.
+ * One plain command that only looks at files of the run folder: a known program with only its listed options, no
+ * character the shell expands, every word resolving to a place inside, and every file it names existing there.
  */
 function isLookOnly(command: string, workDir: string | null): boolean {
-  if (!PLAIN_COMMAND.test(command)) return false;
+  if (command.length > MAX_LOOK_ONLY || !PLAIN_COMMAND.test(command)) return false;
   const words = (command.match(/(?:[^ '"]|'[^']*'|"[^"]*")+/g) ?? []).map((w) => w.replace(/['"]/g, ''));
-  const [program, ...args] = words;
+  const [program, ...rest] = words;
   if (!program || !Object.hasOwn(LOOK_ONLY, program)) return false;
-  let gitDir = '';
+  let args = rest;
+  let start = '';
   if (program === 'git') {
-    if (args[0] === '-C') gitDir = args[1] ?? '';
-    if (!GIT_LOOKS.has(args[args[0] === '-C' ? 2 : 0] ?? '')) return false;
+    if (args[0] === '-C') { start = args[1] ?? ''; args = args.slice(2); }
+    if (!GIT_LOOKS.has(args[0] ?? '')) return false;
+    args = args.slice(1);
   }
-  const risky = LOOK_ONLY[program];
-  return args.every((word) => {
-    // zsh replaces a word that starts with "=" by the path of a program.
-    if (word.startsWith('=') || risky?.test(word)) return false;
-    const names = word.startsWith('-')
-      ? [...word.split('=').slice(1), word.startsWith('--') ? '' : word.slice(2), word.includes('/') ? word.slice(word.indexOf('/')) : '']
-      : [word, ...word.split('=')];
-    return names.every((name) => !name || (isInside(workDir, name)
-      && (!gitDir || path.isAbsolute(name) || isInside(workDir, path.join(gitDir, name)))));
-  });
+  // zsh replaces a word that starts with "=" by the path of a program.
+  const inside = (name: string): boolean => !name || (isInside(workDir, name)
+    && (!start || path.isAbsolute(name) || isInside(workDir, path.join(start, name))));
+  if (rest.some((word) => word.startsWith('='))) return false;
+  const parsed = operandsOf(program, args);
+  if (!parsed) return false;
+  if (!rest.every((word) => (word.startsWith('-')
+    ? [...word.split('=').slice(1), word.startsWith('--') ? '' : word.slice(2), word.includes('/') ? word.slice(word.indexOf('/')) : '']
+    : [word, ...word.split('=')]).every(inside))) return false;
+  if (!workDir) return true; // the rule preview has no folder to look in
+  // git reads the config of its start folder, which can start programs. Only a folder with its own `.git` passes:
+  // a clone cannot carry that name, but it can carry a folder git takes for a repository.
+  if (program === 'git') return fs.existsSync(path.join(realPath(path.resolve(workDir, start || '.')), '.git'));
+  // A name that is not under the run folder may be meant from another folder, so it asks.
+  const skipPattern = (program === 'grep' || program === 'rg') && !parsed.patternGiven ? 1 : 0;
+  const files = ['echo', 'which', 'pwd', 'df'].includes(program) ? [] : parsed.operands.slice(skipPattern);
+  return files.every((file) => file === '-' || /^-\d+$/.test(file) || fs.existsSync(path.resolve(workDir, file)));
 }
 
 /**
