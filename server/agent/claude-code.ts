@@ -329,7 +329,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
     if (mode === 'demo' || mode === 'kiro') {
       throw new HttpError(
         400,
-        `Provider is set to "${mode}". Select Anthropic or Amazon Bedrock in Settings › Provider to use the Claude Code engine.`,
+        `The portal's provider is "${mode}", which cannot run Claude Code. Add a Claude sign-in in My sign-ins › AI engines, `
+          + 'or ask an admin to select Anthropic or Amazon Bedrock in Settings › Provider.',
       );
     }
     if (mode === 'anthropic') {

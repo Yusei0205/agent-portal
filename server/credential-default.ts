@@ -3,11 +3,17 @@
  *
  * A sign-in marked as the default wins. For Kiro, a person who signed in (for example with AWS IAM Identity Center) but never
  * marked it as the default still has exactly one way to run Kiro, so the oldest usable Kiro sign-in is used rather than
- * reporting "no Kiro credentials". Claude Code is left alone: it can deliberately fall back to the portal's own Bedrock account.
+ * reporting "no Kiro credentials". Claude Code does the same only when the portal cannot run Claude itself (demo, or another
+ * engine's provider): with its own Anthropic, Bedrock or LiteLLM provider or cloud runtime, the portal keeps paying.
  */
 
 import { getCredentialsRepository } from './repositories/credentials.ts';
+import { getSettings } from './settings.ts';
 import type { CredentialRecord } from './repositories/credentials.ts';
+
+function portalRunsClaude(): boolean {
+  return Boolean(process.env.PORTAL_CLAUDE_AGENTCORE_RUNTIME_ARN) || ['anthropic', 'bedrock', 'litellm'].includes(getSettings().provider.mode);
+}
 
 /** A sign-in that can run: one with a stored secret or token (a half-finished device sign-in has none yet). */
 function usable(c: CredentialRecord): boolean {
@@ -19,9 +25,9 @@ export async function findUserCredential(userId: string | null | undefined, engi
   const repo = getCredentialsRepository();
   const flagged = await repo.getDefaultByUserAndEngine(userId, engine);
   if (flagged) return flagged;
-  if (engine === 'cursor') {
-    // Cursor has one kind of sign-in (an API key), so the oldest usable one is the only way to run it.
-    return (await repo.listByUser(userId)).filter((c) => c.engine === 'cursor' && usable(c))
+  if (engine === 'cursor' || (engine === 'claude-code' && !portalRunsClaude())) {
+    // The oldest usable one. Cursor has one kind of sign-in (an API key), so it is the only way to run it.
+    return (await repo.listByUser(userId)).filter((c) => c.engine === engine && usable(c))
       .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0] ?? null;
   }
   if (engine !== 'kiro') return null;

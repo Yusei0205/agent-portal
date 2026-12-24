@@ -2,7 +2,7 @@
  * A person who signed in to Kiro (for example with AWS IAM Identity Center) but never marked the sign-in as their default
  * must still get it everywhere Kiro is used, not "No Kiro credentials are configured".
  *
- *   - findUserCredential: the default wins; for Kiro the oldest usable sign-in is the fallback; Claude Code has no fallback
+ *   - findUserCredential: the default wins; for Kiro the oldest usable sign-in is the fallback; Claude Code only when the portal cannot run Claude
  *   - the first Kiro sign-in a person adds becomes their default; deleting the default promotes the next one
  *   - the models list the Automations run options use finds an unmarked Kiro sign-in
  */
@@ -16,6 +16,7 @@ import { config } from '../server/config.ts';
 import { now, generateId } from '../server/util.ts';
 import { _clearEngineModelCache } from '../server/models.ts';
 import { findUserCredential } from '../server/credential-default.ts';
+import { setSetting } from '../server/settings.ts';
 
 interface Seed { engine?: 'kiro' | 'claude-code'; mode?: string; isDefault?: boolean; secret?: boolean; createdAt?: string; name?: string }
 
@@ -80,9 +81,14 @@ describe('findUserCredential', () => {
     assert.equal(await findUserCredential(null, 'kiro'), null);
   });
 
-  it('does not guess for Claude Code, which can fall back to the portal\'s own account', async () => {
-    seed(userId, { engine: 'claude-code', mode: 'api_key' });
-    assert.equal(await findUserCredential(userId, 'claude-code'), null);
+  it('for Claude Code, guesses only when the portal cannot run Claude itself', async () => {
+    const mine = seed(userId, { engine: 'claude-code', mode: 'api_key' });
+    assert.equal((await findUserCredential(userId, 'claude-code'))?.id, mine, 'demo mode');
+    for (const mode of ['anthropic', 'bedrock', 'litellm'] as const) {
+      await setSetting(getDb(), 'provider.mode', mode);
+      assert.equal(await findUserCredential(userId, 'claude-code'), null, mode);
+    }
+    await setSetting(getDb(), 'provider.mode', 'demo');
   });
 });
 

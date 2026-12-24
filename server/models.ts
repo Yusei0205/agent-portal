@@ -757,7 +757,7 @@ export async function getEngineModels(
     }
 
     if (mode === 'demo') {
-      return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Provider is set to Demo mode. Configure Anthropic or Bedrock to list real models.' });
+      return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Provider is set to Demo mode. Add a Claude sign-in in My sign-ins › AI engines, or ask an admin to configure Anthropic or Bedrock.' });
     }
 
     // The portal provider belongs to another engine (Kiro, Codex...), so it says nothing about Claude Code. Use the

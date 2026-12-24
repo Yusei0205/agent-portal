@@ -331,8 +331,8 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   const personalEnv = settings.provider.mode === 'demo' ? await resolveCredentialEnv('claude-code', createdBy, credentialId) : null;
   if (settings.provider.mode === 'demo' && !personalEnv?.CLAUDE_CODE_USE_BEDROCK && !personalEnv?.ANTHROPIC_API_KEY && !personalEnv?.CLAUDE_CODE_OAUTH_TOKEN) {
     throw new Error(
-      'No AI provider configured. Set up an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI ' +
-      'in Settings to use this feature.',
+      'No AI provider configured. Add your own sign-in in My sign-ins › AI engines, or ask an admin to set up ' +
+      'an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI in Settings.',
     );
   }
 
@@ -476,8 +476,8 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   const apiKey = env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error(
-      'No AI provider configured. Set up an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI ' +
-      'in Settings, or add a personal credential.',
+      'No AI provider configured. Add your own sign-in in My sign-ins › AI engines, or ask an admin to set up ' +
+      'an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI in Settings.',
     );
   }
 

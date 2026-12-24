@@ -585,6 +585,8 @@ After saving a credential, the full secret is not retrievable through the portal
 
 ### Fallback to the portal provider
 
+When nothing is marked as default, a Kiro or Cursor sign-in you added is still used. A Claude sign-in you added is used too when the portal's provider cannot run Claude Code (Demo mode, or a provider for another engine); your oldest one is taken. When the portal has its own Anthropic, Bedrock or LiteLLM provider, that keeps paying unless you choose or mark your own.
+
 If you start a session with an engine but have no matching credential, the portal falls back to the server-wide provider configured in **Settings › Portal AI provider**. The portal AI provider is the portal's own AI account, used by code reviews, branch scans, Knowledge Ask and test generation. If the portal provider does not cover that engine either, the engine card is shown as unavailable in the New Session dialog.
 
 ---
