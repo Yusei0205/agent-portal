@@ -240,7 +240,8 @@ test('no CI, "merge without CI" on, but the reviewer ran no passing test: still 
   const after = await noCiAfterGrace([]);
   assert.equal(after.state, 'needs-decision');
   assert.deepEqual(merges, []);
-  assert.match(after.message, /Merge on a clean review/);
+  assert.match(after.message, /no passing check/);
+  assert.doesNotMatch(after.message, /Merge on a clean review/);
 });
 
 test('no CI and the setting off (default): never merges, even after a clean review with passing tests', async () => {

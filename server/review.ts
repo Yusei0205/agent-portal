@@ -1338,6 +1338,8 @@ export function reviewFixInstructions(spec: string): string {
     '',
     'Fix every problem you can, directly in the checked-out repository. Keep fixes within the intent of the change; do not redesign it. After fixing, run the relevant typecheck and tests. Commit only fixes that pass, with clear messages (git add, git commit). Do not push, switch branches, amend, rebase or reset: the portal pushes your commits to the PR branch. Discard a fix you cannot verify and report it instead.',
     '',
+    'Whether or not you fixed anything, run the repository\'s own checks (tests, typecheck, build or lint) on the checked-out commit, also when the change is only text, and list each one in "verification" with its real result. Reading files, git commands and looking at the diff are not checks. When the repository has nothing to run, leave "verification" empty and say so in the summary. Never report a check you did not run.',
+    '',
     'Report as findings ONLY problems that need a human decision: an unclear or conflicting requirement, a product, security or data trade-off, a change outside this PR\'s scope, or a fix you could not make or verify. Never report what you fixed as a finding.',
     '',
     'Task the change was made for (the spec):',

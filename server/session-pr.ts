@@ -651,10 +651,15 @@ async function runPullRequestSteps(
       credentialId = w.credential_id || await credentialIdForEngine(reviewer, engine);
       if (!credentialId) throw new Error('No sign-in is available for an autonomous review. Configure the project review engine.');
     }
+    // With autonomous delivery this review fixes and verifies, like session delivery's own. Never for an auto-fix PR, whose pushes
+    // go only through the protected-path check.
+    const fixMode = !plan && sessionAutoMerge(workflowId);
     const review = await createReview({
       projectId, userId: reviewer, repoId: String(repo.id), baseRef: baseBranch, headRef: branch,
       prNumber: created.number, jiraKey: ticket?.key ?? null, postMode: 'draft',
       trustTools: sessionAutoMerge(workflowId),
+      // The pushed commit pins the review, so delivery finds it and the reviewer's fixes are pushed on top of exactly that commit.
+      ...(fixMode ? { fixMode, spec: String(w.goal ?? ''), ...(pushedSha ? { sourceSha: pushedSha } : {}) } : {}),
       ...(credentialId ? { credentialId, model: reviewModel } : {}),
     });
     await emitEv({ state: 'review-started', branch, number: created.number, url: created.url, title, reviewId: review.id });

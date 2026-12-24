@@ -86,7 +86,7 @@ function PullRequests({ projectId, canEdit, toast }) {
           onChange={(event) => save({ mergeWithoutCi: event.target.checked })} />
           Merge on a clean review when the repository has no CI
         </label>
-        <p className="muted small">Off by default. When on, autonomous delivery merges a repository that never reports a check, but only after a clean review in which the reviewer ran the repository’s tests and they passed. The merge record says that no CI ran.</p>
+        <p className="muted small">Off by default. When on, autonomous delivery merges a repository that never reports a check, but only after a clean review that fixes and verifies, in which the reviewer ran the repository’s own checks (tests, typecheck, build or lint) and none failed. A repository with nothing to run is left for a person. The merge record says that no CI ran.</p>
         {repos.length > 0 && (
           <div className="row wrap gap-sm">
             <div className="field">
