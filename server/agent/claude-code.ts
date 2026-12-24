@@ -707,11 +707,13 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
         }
 
       } else if (msgType === 'result') {
-        sawResult = true;
         // The spend cap and the turn limit end a run as before; any other error result is a failed run.
         const result = msg as { is_error?: boolean; subtype?: string; result?: unknown; errors?: unknown[] };
         engineError = result.is_error === true && !isBudgetStop(msg as Record<string, unknown>) && result.subtype !== 'error_max_turns'
           ? String(result.result || result.errors?.join(' ') || 'The model call failed.').slice(0, 2000) : '';
+        // The conversation to resume is gone: fail this attempt so the run starts again with a recap.
+        if (resumeId && engineError.includes('No conversation found')) throw new Error(engineError);
+        sawResult = true;
         // SDK-reported total cost (authoritative over our estimate)
         const sdkCost = (msg as Record<string, unknown>).total_cost_usd;
         if (typeof sdkCost === 'number' && sdkCost > 0) {
@@ -726,7 +728,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
         }
         // Capture session_id for conversation continuity (F-SESSION-RESUME)
         const sdkSessionId = (msg as Record<string, unknown>).session_id;
-        if (typeof sdkSessionId === 'string' && sdkSessionId) {
+        if (!engineError && typeof sdkSessionId === 'string' && sdkSessionId) {
           await repo.updateWorkflow(run.workflowId, {
             engine_session_id: sdkSessionId,
             engine_session_engine: 'claude-code',
