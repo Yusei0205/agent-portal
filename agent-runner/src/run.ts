@@ -782,10 +782,12 @@ export async function runInvocation(
         resultSubtype = String((msg as Record<string, unknown>).subtype ?? '');
         const sdkStopReason = String((msg as Record<string, unknown>).stop_reason ?? '');
         stopReason = stopReasonOf(resultSubtype, sdkStopReason || stopReason);
-        // Only a "success" turn with is_error is an API error; error subtypes (spend cap, turn limit) say why the run
-        // stopped and are reported through stop_reason as before.
-        const isApiError = (msg as Record<string, unknown>).is_error === true && resultSubtype === 'success';
-        apiError = isApiError ? String((msg as Record<string, unknown>).result ?? 'The model call failed.').slice(0, 2000) : '';
+        // A "success" turn with is_error is an API error, and error_during_execution is a failed run too; the spend cap and
+        // the turn limit say why the run stopped and are reported through stop_reason as before. A run we stopped ourselves
+        // is not a failure.
+        const { is_error, result, errors } = msg as { is_error?: boolean; result?: unknown; errors?: unknown[] };
+        const failed = is_error === true && !endedBy && (resultSubtype === 'success' || resultSubtype === 'error_during_execution');
+        apiError = failed ? String(result || errors?.join(' ') || 'The model call failed.').slice(0, 2000) : '';
         const sid = (msg as Record<string, unknown>).session_id;
         if (typeof sid === 'string' && sid) sdkSessionId = sid;
       }
