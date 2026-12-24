@@ -484,7 +484,7 @@ export async function runInvocation(
   // The same decision as the portal's local engine (shared/agent/tool-policy.ts).
   // A call that needs a person goes to the portal as an approval-request and waits.
   const rules = payload.policy?.rules ?? [];
-  const trusted = payload.policy?.trusted ?? false;
+  const trusted = payload.policy?.trusted ?? payload.trustTools !== false;
   const allowed = new Set<string>();
   const canUseTool = async (
     toolName: string,
@@ -506,7 +506,8 @@ export async function runInvocation(
     const decision = decideToolCall({ toolName, input, workDir, rules, trusted, allowed });
     if (decision.action === 'deny') return deny(decision.reason);
 
-    if (decision.action === 'ask') {
+    // Without a policy nobody can be asked: the trust check below answers.
+    if (decision.action === 'ask' && payload.policy) {
       if (!payload.approvals || !broker) {
         return deny(`"${toolName}" needs a person's approval, and this run has no way to ask one.`);
       }

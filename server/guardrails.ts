@@ -11,7 +11,7 @@
 
 import { getPermissionsRepository } from './repositories/permissions.ts';
 import type { PermissionRule, ProjectToolRule } from './repositories/permissions.ts';
-import { evaluateRules } from './agent/tool-policy.ts';
+import { asksWithoutRule, evaluateRules } from './agent/tool-policy.ts';
 
 // Re-export types for callers that import from guardrails.ts
 export type { PermissionRuleGroup, PermissionRule, ProjectToolRule } from './repositories/permissions.ts';
@@ -70,7 +70,8 @@ export async function loadRunPermissions(projectId: string | null): Promise<RunP
 
 /**
  * Evaluate a command against the loaded permissions.
- * First-match wins; returns allow if no rule matches.
+ * First-match wins. When no rule matches, a trusted run is allowed and an untrusted one gets what a real tool call
+ * gets (asksWithoutRule); a command with no category is taken as a shell command.
  */
 export function evaluateCommand(
   cmd: CommandContext,
@@ -78,5 +79,9 @@ export function evaluateCommand(
   trusted: boolean,
 ): PermissionDecision {
   // One implementation, shared with the AgentCore runners (server/agent/tool-policy.ts).
-  return evaluateRules(cmd, perms.rules, trusted);
+  const decision = evaluateRules(cmd, perms.rules, trusted);
+  if (decision.ruleId !== null || trusted) return decision;
+  const toolName = cmd.category === 'write' ? 'Write' : cmd.category === 'read' ? 'Read'
+    : cmd.command.startsWith('mcp__') ? cmd.command : 'Bash';
+  return asksWithoutRule(toolName, { command: cmd.command }, null) ? { ...decision, action: 'ask' } : decision;
 }

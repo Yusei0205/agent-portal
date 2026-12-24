@@ -559,6 +559,15 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
       engineSessionId: resumableEngineSessionId(workflow),
     };
 
+    // A review may write its own result files in its folder without asking; an explicit portal rule still comes first.
+    if (workflow.kind === 'review') {
+      const folder = workDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      agentRun.permissions = { ...permissions, rules: [...permissions.rules, {
+        id: 'review-result-files', pattern: `^(Write|Edit|MultiEdit) (${folder}/|/.*/work/|\\./)?(findings|review|output)\\.(json|md)$`,
+        category: null, action: 'allow', scope: 'untrusted', reason: null,
+      } as (typeof permissions.rules)[number]] };
+    }
+
     // Set up the run's approval map
     const runApprovals = new Map<string, PendingApproval>();
     pendingApprovals.set(runId, runApprovals);

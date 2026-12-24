@@ -15,6 +15,7 @@ import { Icon } from '../components/Icon.jsx';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 import { formatRelative, formatDate } from '../lib/util.js';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
+import ReviewWaiting from '../components/ReviewWaiting.jsx';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -1135,6 +1136,8 @@ export default function ReviewDetail({ projectId, reviewId, user }) {
           <strong>Merge disabled:</strong> {mergeDisabledReason}
         </p>
       )}
+
+      <ReviewWaiting projectId={projectId} workflowId={review.workflow_id} active={review.status === 'pending' || review.status === 'running'} />
 
       {/* ── Verdict banner ── */}
       <VerdictBanner

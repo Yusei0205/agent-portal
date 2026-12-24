@@ -250,7 +250,7 @@ Click **New session** in the sessions list header or press **Alt+N** to open the
 | **Lead agent** | Choose a named agent from your configuration, or leave as **Engine default**. Not shown for Demo. |
 | **Model** | Choose a model returned by the portal for the selected engine and credential, or leave as **Engine default**. Shown for both Kiro and Claude Code. The model list comes from your credential (sign-in); for subscription tokens, the list is fixed. While models are loading, a spinner appears. If the engine returns an error, the error is shown as a hint with a **Refresh** button; **Engine default** remains selectable. A **Runs as: {label}** line below the dropdown shows which sign-in the session will use (your credential, or the portal AI provider). |
 | **Credential** | Shown only when you have more than one credential for the selected engine. |
-| **Trust all tools** | When checked, the agent may run shell commands and write files without asking first. Hidden for Demo. |
+| **Trust all tools** | When checked, the agent may run shell commands and write files without asking first. Unchecked, it asks first (see **Approvals** below). Hidden for Demo. The portal refuses a command or file tool that names its own data folder or `.env` file, but that is a check on the text: a trusted shell command can get round it, so trust only work you would run yourself. |
 | **Max iterations** | Hard limit on agent iterations. Range 1–100. Default 10. |
 
 A session started on the portal's own computer gets only the settings it needs from the portal's environment. The portal's secret key, admin password, database address, SSH agent, the code editor's Git sign-in and other variables that look like passwords, tokens or keys (a proxy address with a password too) are left out. The session still has its own AI sign-in, and it runs as the same computer user as the portal.
@@ -339,7 +339,9 @@ Shows the current agent, model, token counts for this turn and session total, co
 
 **Load earlier turns**: Use the **↑ Load earlier turns** button at the top of the conversation panel to page back through previous turns.
 
-**Approvals**: When the agent needs permission to run a tool and trust-tools is off, an approval card appears in the conversation. Click **Approve**, **Approve all** (approves this and all similar requests for the rest of the run), or **Deny**. You can also handle approvals from the **Inbox** page without opening the session.
+**Approvals**: When trust-tools is off and no portal rule says otherwise, the agent asks before it runs a shell command, changes a file, or reads a file outside the session's folder. Plain look-only commands inside that folder (such as `ls`, `cat`, `grep` or `git status`) and reading or searching its files do not ask. This applies to Claude Code; Codex and Kiro ask through their own permission requests, and Cursor has no per-call approval. A code review you start yourself asks the same way, except for writing its own result files; while it waits, the review page says **Waiting for your approval** with a link to the reviewer's session (the Inbox lists it too). An approval nobody answers expires and the call is declined.
+
+An approval card appears in the conversation. Click **Approve**, **Approve all** (approves this and all similar requests for the rest of the run), or **Deny**. You can also handle approvals from the **Inbox** page without opening the session.
 
 ### Rename
 

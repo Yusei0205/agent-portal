@@ -21,7 +21,7 @@ const WRITE_TOOLS = new Set([
 ]);
 
 const BASH_TOOLS = new Set([
-  'Bash', 'bash', 'execute_bash', 'execute_command', 'computer',
+  'Bash', 'bash', 'execute_bash', 'execute_command', 'computer', 'PowerShell', 'Monitor',
 ]);
 
 // ── Protected file patterns ────────────────────────────────────────────────────
@@ -109,6 +109,37 @@ export function protectedCommandReason(command: string): string | null {
   return null;
 }
 
+// ── The portal's own files ─────────────────────────────────────────────────────
+
+const READ_FILE_TOOLS = new Set(['Read', 'read', 'Glob', 'glob', 'Grep', 'grep', 'LS', 'ls', 'view', 'cat', 'NotebookRead']);
+
+let portalFiles: { dataDir: string; envFile: string } | null = null;
+
+/** Set once by the portal at start: agents may not open its data folder (outside their own run folder) or its .env. */
+export function protectPortalFiles(dataDir: string, envFile: string): void {
+  portalFiles = { dataDir: path.resolve(dataDir), envFile: path.resolve(envFile) };
+}
+
+/** A text check: a command that builds the path another way gets past it, so it is not a wall for trusted runs. */
+function portalFileReason(toolName: string, input: Record<string, unknown>, workDir: string): string | null {
+  if (!portalFiles) return null;
+  const { dataDir, envFile } = portalFiles;
+  const own = workDir ? path.resolve(workDir) : '';
+  const inside = (base: string, p: string): boolean => p === base || p.startsWith(base + path.sep);
+  let hit = false;
+  if (BASH_TOOLS.has(toolName)) {
+    let command = String(input.command ?? input.cmd ?? '');
+    if (own && !command.includes(`${own}/..`)) command = command.split(own).join('');
+    // The whole name only: `.env.example` or a `data-backup` folder next door are not the portal's files.
+    hit = [dataDir, envFile].some((p) => new RegExp(`${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`).test(command));
+  } else if (WRITE_TOOLS.has(toolName) || READ_FILE_TOOLS.has(toolName)) {
+    const given = String(input.file_path ?? input.path ?? input.new_path ?? input.notebook_path ?? '');
+    const file = given ? path.resolve(own || '.', given) : '';
+    hit = file === envFile || (inside(dataDir, file) && !(own && inside(own, file)));
+  }
+  return hit ? "Blocked by Agent Portal: this belongs to the portal itself (its data folder or .env file), so agents may not open it." : null;
+}
+
 // ── Ready hook ─────────────────────────────────────────────────────────────────
 
 /**
@@ -126,8 +157,10 @@ export function protectedCommandReason(command: string): string | null {
 export function guardToolCall(
   toolName: string,
   input: Record<string, unknown>,
-  _workDir: string,
+  workDir: string,
 ): string | null {
+  const portal = portalFileReason(toolName, input, workDir);
+  if (portal) return portal;
   if (WRITE_TOOLS.has(toolName)) {
     const relPath = String(
       input.file_path ?? input.path ?? input.new_path ?? input.notebook_path ?? '',

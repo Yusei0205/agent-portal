@@ -9,7 +9,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sleep } from '../util.ts';
-import { evaluateCommand } from '../guardrails.ts';
+// Demo only pretends to use tools and has no "Trust all tools" choice, so only an explicit portal rule makes it ask.
+import { evaluateRules } from './tool-policy.ts';
 import type { RunContext } from './types.ts';
 import { createChildSession } from '../delegation.ts';
 import { getDelegationSettingsRepository } from '../repositories/delegation-settings.ts';
@@ -108,9 +109,9 @@ export async function runDemo(ctx: RunContext): Promise<string> {
   const claudeContent = readFileSafe(claudeMdPath, '(no CLAUDE.md found)');
   const readToolInput = JSON.stringify({ file_path: 'CLAUDE.md', limit: 50 });
 
-  const readDecision = evaluateCommand(
+  const readDecision = evaluateRules(
     { command: 'Read CLAUDE.md', category: 'read' },
-    run.permissions,
+    run.permissions.rules,
     run.trusted,
   );
   if (readDecision.action === 'block') {
@@ -135,9 +136,9 @@ export async function runDemo(ctx: RunContext): Promise<string> {
   // 4. A bash command (read-only: ls)
   const lsCommand = 'ls -la';
   const lsInput = JSON.stringify({ command: lsCommand });
-  const lsDecision = evaluateCommand(
+  const lsDecision = evaluateRules(
     { command: lsCommand, category: 'bash' },
-    run.permissions,
+    run.permissions.rules,
     run.trusted,
   );
 
@@ -171,9 +172,9 @@ export async function runDemo(ctx: RunContext): Promise<string> {
   const planAbsPath = path.join(run.workDir, planRelPath);
   const writeInput = JSON.stringify({ file_path: planRelPath, content: planContent });
 
-  const writeDecision = evaluateCommand(
+  const writeDecision = evaluateRules(
     { command: `Write ${planRelPath}`, category: 'write' },
-    run.permissions,
+    run.permissions.rules,
     run.trusted,
   );
 

@@ -1,0 +1,40 @@
+# Sessions keep the portal's secrets and ask before tools
+
+## Who and where
+A project member who starts sessions and code reviews on a portal that runs on their own computer. An admin who
+tries portal rules with the rule test on the permissions page.
+
+## Flow
+1. Start a session with "Trust all tools" off and ask for work that runs commands and changes files.
+2. Start a code review by hand and watch the review list and the review page.
+3. As admin, test commands in the rule test with trusted off and on.
+
+## Expected
+- A local engine process does not receive PORTAL_SECRET_KEY, ADMIN_PASSWORD, DATABASE_URL, GIT_ASKPASS,
+  SSH_AUTH_SOCK, VSCODE_GIT_* or other names that look like passwords, tokens or keys. It still has PATH, HOME and
+  the run's own AI sign-in.
+- Trust off, no matching rule: a shell command that is not a plain look-only one asks; a file change asks; reading a
+  file outside the session's folder asks.
+- Trust off: `ls`, `cat`, `grep`, `git status` on files inside the folder, reading and searching them, to-do lists,
+  sub-agents and the portal's read-only tools do not ask.
+- An explicit rule (allow, ask, block) still decides. Trusted sessions behave as before.
+- "Allow for the rest of this run" stops further asking for that kind of call in that run.
+- A file or shell tool naming the portal's data folder (outside the session's own folder) or its .env is refused,
+  trusted or not: "Blocked by Agent Portal: this belongs to the portal itself (its data folder or .env file), so
+  agents may not open it."
+- A review writes findings.json or review.md in its own folder without asking.
+- While a review waits, its row and its page say "Waiting for your approval." with the link
+  "Open the reviewer session to approve or deny". The link opens the session with the approval card. The text goes
+  away once answered.
+- The rule test answers "ask" for `npm test` and `cat /etc/hosts` with trusted off, "allow" for `ls -la`.
+- Demo sessions ask only where a portal rule says so.
+
+## Ways it could go wrong
+- A chained or multi-line command, `find . -delete`, `tree -o f`, `git diff --output=f`, `cat ../x`, `cat ~/x`,
+  `cat $HOME/x` or a link inside the folder that leads outside runs without asking.
+- A normal session starts with approval cards before it has done anything.
+- A review shows only "running" while it waits.
+
+## Out of reach for E2E
+Real engines need a real AI sign-in. Kiro and Codex ask through their own permission requests; Cursor has no
+per-call approval. The cloud runner needs AWS.

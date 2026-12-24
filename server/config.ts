@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { protectPortalFiles } from './agent/guard.ts';
 
 // ── Root detection ────────────────────────────────────────────────────────────
 
@@ -125,6 +126,7 @@ async function resolveSecretKey(dataDir: string): Promise<string> {
 export async function loadConfig(): Promise<Config> {
   const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(root, 'data'));
   const secretKey = await resolveSecretKey(dataDir);
+  protectPortalFiles(dataDir, path.join(root, '.env'));
   const deployTarget = process.env.DEPLOY_TARGET ?? null;
   const isCloud = deployTarget === 'cloud';
 

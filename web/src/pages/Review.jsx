@@ -8,6 +8,7 @@ import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
+import ReviewWaiting from '../components/ReviewWaiting.jsx';
 
 // ── URL hash query helpers ────────────────────────────────────────────────────
 
@@ -597,6 +598,7 @@ function ReviewRow({ review, projectId, isAdmin, onDelete }) {
           <Icon name="trash" size={14} />
         </button>
       </div>
+      <ReviewWaiting projectId={projectId} workflowId={review.workflow_id} active={['pending', 'running'].includes(review.status)} />
       {review.summary && (
         <p className="muted" style={{ margin: '6px 0 0', fontSize: '0.84rem' }}>{review.summary}</p>
       )}
