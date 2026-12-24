@@ -29,6 +29,7 @@ import { isFixModeReview } from './review-fix-mode.ts';
 import { getSetting, setSetting } from './settings.ts';
 import { getDb } from './db.ts';
 import { scrubSecrets } from './pull-requests.ts';
+import { asksWithoutRule, WRITE_TOOLS } from './agent/tool-policy.ts';
 
 import { getLatestRunRow, getProjectRow, getWorkflowRow } from './project-access.ts';
 // ── Run-log entry ─────────────────────────────────────────────────────────────
@@ -289,7 +290,7 @@ ${assistantText.slice(0, 3900)}`,
     // A fix-mode review (autonomous delivery): push the reviewer's commits to the PR branch and record what was fixed.
     // Delivery waits for this record before it looks at CI or merges.
     const workflow = await getSessionsRepository().getWorkflowById(workflowId);
-    if (workflow && isFixModeReview(workflow.goal)) await recordReviewFixes(review, workflow, assistantText);
+    if (workflow && isFixModeReview(workflow.goal)) await recordReviewFixes(review, workflow, assistantText, runId);
 
     // The review is done with its findings stored: auto-fix may take the medium and worse ones (only when the project's auto-fix is
     // on; see autofix/review-source.ts). In the background, and it never throws into the review flow.
@@ -308,7 +309,52 @@ ${assistantText.slice(0, 3900)}`,
 
 // ── Fix-mode reviews ──────────────────────────────────────────────────────────
 
-export interface ReviewFixResult extends ReviewFixReport {
+/** A shell command as it is compared: an engine's `bash -lc '…'` wrapper and a leading `cd folder &&` removed. */
+export function plainCommand(command: string): string {
+  let text = command.trim();
+  const wrapped = /^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(?:'([\s\S]*)'|"([\s\S]*)"|(\S+))$/.exec(text);
+  if (wrapped) text = (wrapped[1]?.replaceAll(`'\\''`, "'") ?? wrapped[2]?.replace(/\\(["\\$`])/g, '$1') ?? wrapped[3]).trim();
+  return text.replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*&&\s*)+/, '').trim();
+}
+
+/** Whether a command's own exit status can stand for a check: not only looking, and nothing that hides a failure. */
+function canBeCheck(command: string): boolean {
+  if (/[|;&\n]/.test(command.replace(/\d*>&\d*|&>|&&/g, ' '))) return false;
+  return command.split('&&').some((part) => {
+    const one = part.trim();
+    return one !== '' && !/^(git|cd|true|:)(\s|$)/.test(one) && asksWithoutRule('Bash', { command: one }, null);
+  });
+}
+
+/**
+ * A reported pass counts only when the portal recorded the reviewer running that very command and the last such call did
+ * not fail: the report alone is the reviewer's word.
+ */
+export function confirmChecks(checks: ReviewFixReport['verification'], events: Row[]): Array<ReviewFixReport['verification'][number] & { confirmed: boolean }> {
+  const calls = new Map<string, string>();
+  const passed = new Map<string, boolean>();
+  for (const ev of events) {
+    if (ev.type !== 'tool-start' && ev.type !== 'tool-end') continue;
+    let p: any;
+    try { p = JSON.parse(String(ev.payload ?? '{}')); } catch { continue; }
+    if (!p.toolCallId) continue;
+    if (ev.type === 'tool-start') {
+      let input: any;
+      try { input = JSON.parse(String(p.toolInput)); } catch { continue; }
+      if (typeof input?.command === 'string' && !input.run_in_background && !WRITE_TOOLS.has(p.toolName)) calls.set(p.toolCallId, plainCommand(input.command).slice(0, 300));
+    } else if (calls.has(p.toolCallId) && p.status !== 'in_progress') {
+      passed.set(calls.get(p.toolCallId)!, p.status === 'completed');
+    }
+  }
+  return checks.map((c) => {
+    const command = plainCommand(c.command);
+    return { ...c, confirmed: c.result === 'pass' && canBeCheck(command) && passed.get(command) === true };
+  });
+}
+
+export interface ReviewFixResult extends Omit<ReviewFixReport, 'verification'> {
+  /** `confirmed`: the portal recorded the reviewer running this command, and it passed. */
+  verification: Array<ReviewFixReport['verification'][number] & { confirmed?: boolean }>;
   /** The commit pushed to the PR branch, or null when the reviewer committed nothing (or the push failed). */
   pushedSha: string | null;
   /** Why the reviewer's fixes could not be pushed; delivery then asks a person. */
@@ -338,8 +384,10 @@ export const _reviewFixGit = {
  * Push exactly the reviewer's committed fixes (descendants of the reviewed head) to the PR branch with a plain push, so a branch
  * that moved meanwhile is refused by the host. Uncommitted changes are never pushed: the reviewer commits only verified fixes.
  */
-async function recordReviewFixes(review: { id: string; repo_id: string | null; head_ref: string; source_sha: string | null }, workflow: { id: string; work_dir?: unknown; project_id?: string | null }, assistantText: string): Promise<void> {
-  const result: ReviewFixResult = { ...readReviewFixReport(assistantText), pushedSha: null, error: null, note: null, at: now() };
+async function recordReviewFixes(review: { id: string; repo_id: string | null; head_ref: string; source_sha: string | null }, workflow: { id: string; work_dir?: unknown; project_id?: string | null }, assistantText: string, runId: string): Promise<void> {
+  const report = readReviewFixReport(assistantText);
+  const verification = confirmChecks(report.verification, (await getSessionsRepository().listRunEvents(runId, 20000)) as unknown as Row[]);
+  const result: ReviewFixResult = { ...report, verification, pushedSha: null, error: null, note: null, at: now() };
   try {
     const { resolveRepos } = await import('./session-pr.ts');
     const { getPullRequestSettings } = await import('./project-settings-pr.ts');

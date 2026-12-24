@@ -1371,6 +1371,8 @@ export function reviewFixInstructions(spec: string, earlierFindings = ''): strin
     '',
     'Whether or not you fixed anything, run the repository\'s own checks (tests, typecheck, build or lint) on the checked-out commit, also when the change is only text, and list each one in "verification" with its real result. Reading files, git commands and looking at the diff are not checks. When the repository has nothing to run, leave "verification" empty and say so in the summary. Never report a check you did not run.',
     '',
+    'Run each check as a command of its own (no pipes, ";" or "||") and give it in "verification" exactly as you ran it: the portal counts a pass only when it finds that command among your shell calls and it succeeded.',
+    '',
     'Report as findings ONLY problems that need a human decision: an unclear or conflicting requirement, a product, security or data trade-off, a change outside this PR\'s scope, or a fix you could not make or verify. Never report what you fixed as a finding.',
     '',
     'Task the change was made for (the spec):',

@@ -7,6 +7,7 @@ import { _setSessionDeliveryDeps, reconcileSessionDelivery, processPendingSessio
 import { setSessionAutoMerge } from '../server/session-delivery-settings.ts';
 import { getReviewsRepository } from '../server/repositories/reviews.ts';
 import { saveReviewFixResult } from '../server/review-lifecycle.ts';
+import { confirmChecks } from '../server/review-lifecycle.ts';
 import { processReviewReport, reviewFixInstructions } from '../server/review.ts';
 import { MAX_REVIEW_ROUNDS, NO_CI_GRACE_MS } from '../server/session-delivery.ts';
 import { setPullRequestSettings, getPullRequestSettings } from '../server/project-settings-pr.ts';
@@ -170,7 +171,7 @@ function fixModeReview(sourceSha: string): string {
   run('INSERT INTO p10_reviews (id,project_id,repo_id,pr_number,base_ref,head_ref,status,source_sha,dest_sha,workflow_id,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)', id, project, repo, 42, 'main', 'feature/task', 'done', sourceSha, 'b'.repeat(40), wid, owner);
   return id;
 }
-const fixResult = (over: Record<string, unknown> = {}) => ({ fixed: [], verification: [{ command: 'npm test', result: 'pass' as const, detail: '12 passed' }], pushedSha: null, error: null, note: null, at: now(), ...over });
+const fixResult = (over: Record<string, unknown> = {}) => ({ fixed: [], verification: [{ command: 'npm test', result: 'pass' as const, detail: '12 passed', confirmed: true }], pushedSha: null, error: null, note: null, at: now(), ...over });
 
 test('a merge records its proof: the reviewed commit and the CI checks that passed on it, shown with the PR in Reviews', async () => {
   await setSessionAutoMerge(session, true);
@@ -207,7 +208,7 @@ test('a reviewed commit with no CI at all waits, then asks a person after the gr
   assert.match(after.message, /No CI check ran/);
 });
 
-async function noCiAfterGrace(verification: Array<{ command: string; result: 'pass' | 'fail'; detail: string }>) {
+async function noCiAfterGrace(verification: Array<{ command: string; result: 'pass' | 'fail'; detail: string; confirmed?: boolean }>) {
   await setSessionAutoMerge(session, true);
   _setSessionDeliveryDeps({
     ...baseStubs,
@@ -226,7 +227,7 @@ async function noCiAfterGrace(verification: Array<{ command: string; result: 'pa
 
 test('no CI, "merge without CI" on, clean fix-mode review whose tests passed: merges and the proof says no CI ran', async () => {
   await setPullRequestSettings(project, { mergeWithoutCi: true });
-  const after = await noCiAfterGrace([{ command: 'npm test', result: 'pass', detail: '4 passed' }]);
+  const after = await noCiAfterGrace([{ command: 'npm test', result: 'pass', detail: '4 passed', confirmed: true }]);
   assert.equal(after.state, 'merged');
   assert.deepEqual(merges, [head]);
   assert.equal(after.proof?.noCi, true);
@@ -246,7 +247,7 @@ test('no CI, "merge without CI" on, but the reviewer ran no passing test: still 
 
 test('no CI and the setting off (default): never merges, even after a clean review with passing tests', async () => {
   assert.equal(getPullRequestSettings(project).mergeWithoutCi, false);
-  const after = await noCiAfterGrace([{ command: 'npm test', result: 'pass', detail: '4 passed' }]);
+  const after = await noCiAfterGrace([{ command: 'npm test', result: 'pass', detail: '4 passed', confirmed: true }]);
   assert.equal(after.state, 'needs-decision');
   assert.deepEqual(merges, []);
 });
@@ -381,4 +382,35 @@ test('findings are not lost when an earlier JSON block of the reply says there a
   const id = fixModeReview(head);
   await getReviewsRepository().update(id, { raw_output: 'Draft:\n```json\n{"findings": []}\n```\nFinal:\n```json\n{"summary":"s","findings":[{"file":"app.ts","line":1,"severity":"critical","title":"Auth bypass","body":"b"}]}\n```' } as any);
   assert.deepEqual(await processReviewReport(id), { count: 1, reported: true });
+});
+
+test('a pull request whose base branch changed after the review is not merged on that review', async () => {
+  await setSessionAutoMerge(session, true);
+  let base = 'main';
+  _setSessionDeliveryDeps({ ...baseStubs,
+    discover: async (a, b) => ({ ...(await baseStubs!.discover!(a, b))!, base }),
+    checks: async (_repo, _number, _sha, reviewedBase) => reviewedBase === base ? passing : { state: 'stale', reason: 'The base branch changed.' },
+    review: async (input) => {
+      reviews++;
+      const id = fixModeReview(input.sourceSha!);
+      await getReviewsRepository().update(id, { base_ref: input.baseRef } as any);
+      await saveReviewFixResult(id, fixResult());
+      return (await getReviewsRepository().getById(id))!;
+    } });
+  await reconcileSessionDelivery(session);
+  base = 'production';
+  await processPendingSessionMerges();
+  assert.equal(merges.length, 0);
+  assert.equal(reviews, 2, 'the new base gets its own review');
+});
+
+test('a reported check counts only when the reviewer is recorded running it and it passed', async () => {
+  const call = (id: string, command: string, status: string) => [
+    { type: 'tool-start', payload: JSON.stringify({ toolCallId: id, toolName: 'Bash', toolInput: JSON.stringify({ command }) }) },
+    { type: 'tool-end', payload: JSON.stringify({ toolCallId: id, toolName: 'Bash', status }) },
+  ];
+  const events = [...call('1', 'cd repos/shop && npm test', 'completed'), ...call('2', 'cat README.md', 'completed'), ...call('3', 'npm run lint', 'failed'), ...call('4', "/bin/zsh -lc 'npm run build'", 'completed'), ...call('5', 'npm run e2e | tail -5', 'completed')];
+  const claimed = ['npm test', 'npm run build', 'cat README.md', 'npm run lint', 'npm run typecheck', 'npm run e2e | tail -5', ''];
+  const got = confirmChecks(claimed.map((command) => ({ command, result: 'pass' as const, detail: '' })), events);
+  assert.deepEqual(got.filter((c) => c.confirmed).map((c) => c.command), ['npm test', 'npm run build']);
 });

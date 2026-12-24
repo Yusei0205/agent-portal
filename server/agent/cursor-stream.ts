@@ -123,7 +123,11 @@ function handleToolCall(event: Json, emit: CursorEmit): void {
   } else if (event.subtype === 'completed') {
     const blocked = rejection(d.result);
     if (blocked) emit('tool-blocked', { toolName: d.name, toolInput: JSON.stringify(d.input), reason: blocked });
-    else emit('tool-end', { toolCallId, toolName: d.name, status: 'completed', output: outputOf(d.result) });
+    else {
+      const output = outputOf(d.result);
+      const failed = /^exit \d+\n/.test(output) || Boolean(d.result && !d.result.success);
+      emit('tool-end', { toolCallId, toolName: d.name, status: failed ? 'failed' : 'completed', output });
+    }
   }
 }
 

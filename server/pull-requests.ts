@@ -61,6 +61,8 @@ export interface DeliveryReadiness {
   checks?: VerifiedCheck[];
   /** True while no check run or status exists on the reviewed commit (CI not started, or none configured). */
   noChecks?: boolean;
+  /** A conflict or branch protection known while no check has reported. */
+  hostBlock?: string;
 }
 /** Fail closed: no auto-merge without an exact reviewed head, observed successful CI and a mergeable host state. */
 async function githubReader(repo: Repository): Promise<((suffix: string) => Promise<any>) | null> {
@@ -88,26 +90,28 @@ export async function commitCheckResults(repo: Repository, sha: string): Promise
   ];
 }
 
-export async function sessionMergeReadiness(repo: Repository, number: number, expectedSha: string): Promise<DeliveryReadiness> {
+export async function sessionMergeReadiness(repo: Repository, number: number, expectedSha: string, expectedBase?: string): Promise<DeliveryReadiness> {
   const read = await githubReader(repo);
   if (!read) return { state: 'waiting', reason: 'A GitHub connection with merge access is required.' };
   const pr: any = await read(`pulls/${number}`);
   if (pr.head?.sha !== expectedSha) return { state: 'stale', reason: 'The PR head changed. A new review is required.' };
   if (pr.merged_at) return { state: 'merged', reason: 'Already merged on GitHub.', mergedAt: pr.merged_at, mergeCommitSha: pr.merge_commit_sha };
+  if (expectedBase && pr.base?.ref !== expectedBase) return { state: 'stale', reason: `The PR's base branch is no longer ${expectedBase}. A new review is required.` };
   if (pr.state !== 'open' || pr.draft) return { state: 'waiting', reason: 'The PR must be open and ready for review.' };
   const [checks, status]: any[] = await Promise.all([read(`commits/${expectedSha}/check-runs?per_page=100`), read(`commits/${expectedSha}/status?per_page=100`)]);
   if (!Array.isArray(checks.check_runs) || !Array.isArray(status.statuses) || checks.total_count > 100 || status.total_count > 100) return { state: 'waiting', reason: 'The complete CI result could not be verified.' };
   // GitHub can retain superseded attempts: only the newest check with each name counts.
   const latest = [...new Map([...checks.check_runs].sort((a: any, b: any) => a.id - b.id).map((c: any) => [`${c.app?.id || ''}:${c.name}`, c])).values()] as any[];
   if (latest.some((c) => c.status === 'completed' && !['success', 'neutral', 'skipped'].includes(c.conclusion)) || status.state === 'failure' || status.state === 'error') return { state: 'failed', reason: 'GitHub CI reported a failure. Inspect the PR checks and fix the cause.' };
-  if (!latest.length && !status.total_count) return { state: 'waiting', reason: 'No CI check has reported on the reviewed commit yet.', noChecks: true };
+  const hostBlock = pr.mergeable_state === 'dirty' ? 'The PR conflicts with its base branch. A person must decide how to resolve the conflict.'
+    : pr.mergeable_state === 'blocked' ? 'GitHub branch protection blocks the merge (for example a required approval). A person must approve or merge it.' : undefined;
+  if (!latest.length && !status.total_count) return { state: 'waiting', reason: 'No CI check has reported on the reviewed commit yet.', noChecks: true, hostBlock };
   if (latest.some((c) => c.status !== 'completed') || (status.total_count && status.state !== 'success')) return { state: 'waiting', reason: 'Waiting for passing CI on the reviewed commit.' };
   const verified: VerifiedCheck[] = [
     ...latest.map((c) => ({ name: String(c.name).slice(0, 200), conclusion: String(c.conclusion), url: typeof c.html_url === 'string' ? c.html_url : null })),
     ...status.statuses.map((x: any) => ({ name: String(x.context).slice(0, 200), conclusion: String(x.state), url: typeof x.target_url === 'string' ? x.target_url : null })),
   ];
-  if (pr.mergeable_state === 'dirty') return { state: 'needs-decision', reason: 'The PR conflicts with its base branch. A person must decide how to resolve the conflict.', checks: verified };
-  if (pr.mergeable_state === 'blocked') return { state: 'needs-decision', reason: 'GitHub branch protection blocks the merge (for example a required approval). A person must approve or merge it.', checks: verified };
+  if (hostBlock) return { state: 'needs-decision', reason: hostBlock, checks: verified };
   if (pr.mergeable !== true || pr.mergeable_state !== 'clean') return { state: 'waiting', reason: 'GitHub is still computing whether the PR can merge.', checks: verified };
   return { state: 'ready', reason: 'Review and GitHub checks passed on the same commit.', checks: verified };
 }

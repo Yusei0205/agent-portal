@@ -25,7 +25,7 @@ import { now } from './util.ts';
 import type { WorkflowRecord } from './repositories/sessions.ts';
 import type { ReviewEngine } from './project-settings-pr.ts';
 import { addRunLifecycleHook } from './agent/runner.ts';
-import { getReviewFixResult } from './review-lifecycle.ts';
+import { getReviewFixResult, plainCommand } from './review-lifecycle.ts';
 import { isFixModeReview } from './review-fix-mode.ts';
 import { observeMerge } from './project-lessons.ts';
 import type { VerifiedCheck } from './pull-requests.ts';
@@ -137,7 +137,7 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
         record = { ...record, branch: pr.head, prNumber: pr.number, url: pr.url, mergedAt: pr.mergedAt, mergeCommitSha: pr.mergeCommitSha };
         const prior = (await sessionDeliveries(id)).find((d) => d.repoId === record.repoId);
         const linked = prior?.reviewId ? await getReviewsRepository().getById(prior.reviewId) : null;
-        const sameCommit = [linked, ...await prReviews(w.project_id!, record.repoId, pr.number)].filter((v) => v?.source_sha === pr!.sourceSha && v.pr_number === pr!.number);
+        const sameCommit = [linked, ...await prReviews(w.project_id!, record.repoId, pr.number)].filter((v) => v?.source_sha === pr!.sourceSha && v.pr_number === pr!.number && (pr!.mergedAt || v.base_ref === pr!.base));
         // Autonomous delivery needs a review that fixes and verifies: a report-only review of the same commit does not stand in for it.
         // A pull request head this session does not have (the reviewer pushed it) is matched by an earlier reviewed head.
         const heads = new Set([pr.sourceSha, ...(await prReviews(w.project_id!, record.repoId, pr.number)).map((v) => v.source_sha)]);
@@ -300,7 +300,7 @@ export async function processPendingSessionMerges(): Promise<void> {
       }
       const repo = await getGitReposRepository().getById(record.repoId);
       if (!repo || !review.source_sha || review.pr_number == null) { await save({ ...record, state: 'blocked', message: 'Missing repository, PR identity or reviewed commit.' }); continue; }
-      const readiness = await deps.checks(repo as any, review.pr_number, review.source_sha);
+      const readiness = await deps.checks(repo as any, review.pr_number, review.source_sha, review.base_ref);
       if (readiness.state === 'stale') { staleSessions.add(w.id); await save({ ...record, state: 'reviewing', message: readiness.reason }); continue; }
       if (readiness.state === 'failed') { await requestFix(w, record, `${readiness.reason}\nInspect the logs at ${record.url}/checks`); continue; }
       if (readiness.state === 'needs-decision') { await save({ ...record, state: 'needs-decision', message: readiness.reason }); continue; }
@@ -311,15 +311,23 @@ export async function processPendingSessionMerges(): Promise<void> {
         if (since && Date.now() - Date.parse(since) > NO_CI_GRACE_MS) {
           // The passing check must come from the review of this commit; a failed one on any round of the PR still blocks.
           const own = fix?.verification ?? [];
-          const failed = [...own, ...(await prReviewRounds(record.projectId, record.repoId, review.pr_number)).reviewerChecks].find((c) => c.result === 'fail');
+          // A failed check of an earlier round is settled when this commit's review ran it again and it passed.
+          const passedNow = new Set(own.filter((c) => c.confirmed).map((c) => plainCommand(c.command)));
+          const rounds = (await prReviews(record.projectId, record.repoId, review.pr_number)).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+          const failed = rounds.flatMap((v, i) => (getReviewFixResult(v.id)?.verification ?? [])
+            .filter((c) => c.result === 'fail' && (v.id === review.id || !passedNow.has(plainCommand(c.command))))
+            .map((c) => ({ command: c.command, round: i + 1 })))[0];
           const enabled = getPullRequestSettings(record.projectId).mergeWithoutCi;
           const missing = [
             !enabled && 'the project setting "Merge on a clean review when the repository has no CI" is off (Project › Pull requests)',
             !fixMode && (runsOnAgentCore(getPullRequestSettings(record.projectId).reviewEngine || w.engine as ReviewEngine)
               ? 'the review engine runs on a cloud machine, where the reviewer cannot fix and verify (choose a review engine that runs on this computer in Project › Pull requests)'
               : 'the review of this commit only reported findings and did not fix and verify (select Sync PR & review to start one that does)'),
-            failed && `the reviewer reported a failed check (${failed.command})`,
-            fixMode && !failed && !own.some((c) => c.result === 'pass') && 'the reviewer reported no passing check for this commit (a repository with no tests, build or lint has nothing to run)',
+            failed && `the reviewer reported a failed check in review round ${failed.round} (${failed.command})`,
+            fixMode && !failed && !own.some((c) => c.confirmed) && (own.some((c) => c.result === 'pass')
+              ? 'the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (looking at files, a piped command and a command it did not run do not count)'
+              : 'the reviewer reported no passing check for this commit (a repository with no tests, build or lint has nothing to run)'),
+            readiness.hostBlock,
           ].filter(Boolean);
           noCiMerge = !missing.length;
           if (!noCiMerge) {

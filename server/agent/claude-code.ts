@@ -449,7 +449,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       }
     }
 
-    emit('tool-start', { toolName, toolInput: inputStr });
+    emit('tool-start', { toolCallId: opts?.toolUseID, toolName, toolInput: inputStr });
     return { behavior: 'allow' };
   };
 
@@ -701,7 +701,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
               const output = typeof rawOut === 'string'
                 ? rawOut.slice(0, 1000)
                 : JSON.stringify(rawOut).slice(0, 1000);
-              emit('tool-end', { toolName: pending.name, output });
+              emit('tool-end', { toolCallId: toolUseId, toolName: pending.name, status: block.is_error ? 'failed' : 'completed', output });
             }
           }
         }
@@ -840,8 +840,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   }
 
   // ── Emit any remaining tool-ends (for tools that returned without user msg) ─
-  for (const [, pending] of pendingToolUses) {
-    emit('tool-end', { toolName: pending.name, output: '(completed)' });
+  for (const [toolCallId, pending] of pendingToolUses) {
+    emit('tool-end', { toolCallId, toolName: pending.name, output: '(completed)' });
   }
 
   await recordSpend();

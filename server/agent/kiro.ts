@@ -414,7 +414,7 @@ function handleAcpUpdate(
       emit('tool-end', {
         toolCallId: update.toolCallId ?? '',
         toolName,
-        status: update.status ?? 'completed',
+        status: Number((update.rawOutput as { exit_status?: unknown } | undefined)?.exit_status) ? 'failed' : update.status ?? 'completed',
         output,
       });
 

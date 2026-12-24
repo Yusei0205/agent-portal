@@ -180,7 +180,7 @@ export async function driveCodexTurn(ctx: CodexSessionContext, options: CodexTur
           const toolInput = item.type === 'commandExecution' ? { command: item.command, cwd: item.cwd }
             : item.type === 'fileChange' ? { changes: item.changes } : item.arguments;
           if (method === 'item/started') emit('tool-start', { toolCallId: item.id, toolName, toolInput: JSON.stringify(toolInput ?? {}) });
-          else emit('tool-end', { toolCallId: item.id, toolName, status: item.status,
+          else emit('tool-end', { toolCallId: item.id, toolName, status: item.exitCode ? 'failed' : item.status,
             output: item.aggregatedOutput ?? item.error?.message ?? JSON.stringify(item.changes ?? item.result ?? '') });
         }
       } else if (method === 'thread/tokenUsage/updated') {
