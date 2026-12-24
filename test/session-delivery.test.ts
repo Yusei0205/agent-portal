@@ -451,3 +451,18 @@ test('fixes the reviewer reports but did not commit are not merged without them,
   assert.equal(merges.length, 0);
   assert.match((await sessionDeliveries(session))[0].message, /committed nothing/);
 });
+
+test('a later run whose work cannot be looked at is looked at once, then asks a person', async () => {
+  await setSessionAutoMerge(session, true);
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => { const id = fixModeReview(input.sourceSha!); await saveReviewFixResult(id, fixResult()); return (await getReviewsRepository().getById(id))!; }, checks: async () => passing });
+  await reconcileSessionDelivery(session);
+  run('INSERT INTO p6_runs (id,workflow_id,status,created_at,finished_at) VALUES (?,?,?,?,?)', generateId(), session, 'failed', new Date(Date.now() + 5000).toISOString(), now());
+  let looks = 0;
+  _setSessionDeliveryDeps({ ...baseStubs, checks: async () => passing, inspect: async () => { looks++; throw new Error('The cloud machine is asleep.'); } });
+  for (let tick = 0; tick < 4; tick++) await processPendingSessionMerges();
+  assert.equal(looks, 1);
+  assert.equal(merges.length, 0);
+  const [record] = await sessionDeliveries(session);
+  assert.equal(record.state, 'needs-decision');
+  assert.match(record.message, /asleep/);
+});

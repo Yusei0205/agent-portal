@@ -44,6 +44,8 @@ export interface DeliveryRecord {
   runId?: string;
   /** The review round limit was reached: the tick leaves the record as it is. */
   capped?: boolean;
+  /** The latest run's work could not be looked at; only running delivery again looks. */
+  unseen?: boolean;
   /** When CI was first seen missing on the reviewed commit (no check run or status at all). */
   noChecksSince?: string | null;
   /** When a finished fix-mode review was first seen without its fix record (the portal may have stopped mid-push). */
@@ -124,9 +126,19 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
     const run = await sessions.getLatestRun(id);
     if (!run || await sessions.getActiveRun(id)) return sessionDeliveries(id);
     const resolved = await resolveRepos(w);
-    const status = await deps.inspect(w);
+    let status: Awaited<ReturnType<typeof deps.inspect>> | null = null;
+    let unreachable = 'the session has no working copy of the repository';
+    try { status = await deps.inspect(w); } catch (error) {
+      if (!(await sessionDeliveries(id)).length) throw error;
+      unreachable = scrubSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300).replace(/\.$/, '');
+    }
+    // A repository that cannot be looked at is remembered for this run: looking again every tick would keep a cloud machine awake.
+    for (const d of await sessionDeliveries(id)) {
+      if (d.mergedAt || resolved.some((r) => String(r.record.id) === d.repoId && status?.repos?.some((repo: any) => repo.name === r.runnerName))) continue;
+      await save({ ...d, runId: run.id, unseen: true, state: 'needs-decision', message: `The portal could not look at the session's work (${unreachable}), so it did not merge. Select Sync PR & review to look again.` });
+    }
     for (const r of resolved) {
-      let entry = status.repos?.find((repo: any) => repo.name === r.runnerName);
+      let entry = status?.repos?.find((repo: any) => repo.name === r.runnerName);
       if (!entry) continue;
       let record: DeliveryRecord = { sessionId: id, projectId: w.project_id!, repoId: String(r.record.id), repo: r.runnerName, branch: entry.branch, state: 'ready', message: 'Ready to send changes for review.', updatedAt: now(), runId: run.id };
       try {
@@ -259,7 +271,7 @@ export async function processPendingSessionMerges(): Promise<void> {
       const review = await getReviewsRepository().getById(record.reviewId);
       if (!w || !review) continue;
       if (review.merged_at) { await save({ ...record, state: 'merged', message: 'PR merged. The Dashboard has the merge record.', mergedAt: review.merged_at, mergeCommitSha: review.merge_commit_sha }); continue; }
-      if (record.capped) continue; // The round limit stands until a person runs delivery again.
+      if (record.capped || record.unseen) continue; // The round limit, or a failed look, stands until a person runs delivery again.
       if (!sessionAutoMerge(w.id)) { if (review.status === 'done') await save({ ...record, state: 'awaiting-approval', message: 'Review complete. Merge from Reviews, or enable autonomous delivery in this session’s settings.' }); continue; }
       if (!(await canDeliver(w))) { await save({ ...record, state: 'blocked', message: 'The session owner no longer has active project editor access.' }); continue; }
       if (await getSessionsRepository().getActiveRun(w.id)) continue;
