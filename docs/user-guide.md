@@ -766,6 +766,7 @@ Admins can always run scans. Non-admins must be on the **scan allowlist** set by
 4. Review the estimate. Set a **Token budget** (the scan stops when the budget is reached). Click **Confirm and start**.
 5. The scan progresses through: **Queued → Fetching → Reviewing → Completed** (or **Failed**). A progress stepper and two progress bars (files and token budget) are shown while reviewing.
 6. If the scan stops before completion (budget reached or failure), click **Resume scan** to continue from where it left off.
+7. A file that an error kept from review (the file could not be read, or the AI call failed) is not counted as reviewed. The scan then ends as **Failed** and says how many files were not reviewed and why, its review gives no merge verdict, and **Resume scan** tries those files again. Binary and excluded files are not errors.
 
 #### Findings
 

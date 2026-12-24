@@ -601,12 +601,12 @@ export default function BranchScanDetail({ projectId, scanId, user }) {
       )}
 
       {/* Progress */}
-      {['fetching', 'reviewing', 'completed'].includes(scan.status) && (
+      {['fetching', 'reviewing', 'completed', 'failed'].includes(scan.status) && (
         <ProgressSection scan={scan} />
       )}
 
       {/* Findings */}
-      {scan.review_id && (
+      {scan.review_id && !(scan.status === 'failed' && !scan.files_done) && (
         <section aria-label="Scan findings">
           <h2 style={{ fontSize: 16, marginBottom: 12 }}>Findings</h2>
           <FindingsViewer

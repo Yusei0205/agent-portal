@@ -32,6 +32,7 @@ import { config } from './config.ts';
 import { computeCost, processReviewOutput } from './review.ts';
 import type { RateCard } from './review.ts';
 import { convertToMarkdown } from './convert.ts';
+import { scrubSecrets } from './pull-requests.ts';
 import path from 'node:path';
 import fs from 'node:fs';
 
@@ -510,17 +511,18 @@ async function _doFetchFileContent(
   projectId: string,
 ): Promise<string> {
   const repo = await getGitReposRepository().getById(repoId);
-  if (!repo) return '';
+  // '' means an empty file, skipped on purpose. A file that cannot be read throws the reason: it was not reviewed.
+  if (!repo) throw new Error('The repository of this scan no longer exists.');
 
   if (repo.provider === 'github') {
     const ownerRepo = parseGitHubOwnerRepo(repo.url);
     const token = await findGitHubToken(actorId);
-    if (!ownerRepo || !token) return '';
+    if (!ownerRepo || !token) throw new Error('No GitHub connection can read this repository.');
     const resp = await fetch(
       `https://api.github.com/repos/${ownerRepo.owner}/${ownerRepo.repo}/contents/${encodeURIComponent(filePath)}`,
       { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(15_000) },
     );
-    if (!resp.ok) return '';
+    if (!resp.ok) throw new Error(`GitHub could not return the file (HTTP ${resp.status}).`);
     const data = await resp.json() as { content?: string; encoding?: string };
     if (data.encoding === 'base64' && data.content) {
       return Buffer.from(data.content.replace(/\n/g, ''), 'base64').toString('utf8');
@@ -531,7 +533,7 @@ async function _doFetchFileContent(
   if (repo.provider === 'codecommit') {
     const repoName = parseCodeCommitRepoName(repo.url);
     const creds = await findCodeCommitCreds(projectId, actorId);
-    if (!repoName || !creds) return '';
+    if (!repoName || !creds) throw new Error('No AWS sign-in can read this CodeCommit repository.');
     const { GetFileCommand } = await import('@aws-sdk/client-codecommit');
     const client = await makeCodeCommitClient(creds);
     const result = await client.send(new GetFileCommand({ repositoryName: repoName, filePath: '/' + filePath }));
@@ -542,7 +544,7 @@ async function _doFetchFileContent(
   if (repo.provider === 'bitbucket') {
     const ownerRepo = parseBitbucketOwnerRepo(repo.url);
     const bbCreds = await findBitbucketCreds(actorId);
-    if (!ownerRepo || !bbCreds) return '';
+    if (!ownerRepo || !bbCreds) throw new Error('No Bitbucket connection can read this repository.');
     const resp = await fetch(
       `https://api.bitbucket.org/2.0/repositories/${ownerRepo.workspace}/${ownerRepo.repoSlug}/src/HEAD/${encodeURIComponent(filePath)}`,
       {
@@ -553,7 +555,7 @@ async function _doFetchFileContent(
         signal: AbortSignal.timeout(15_000),
       },
     );
-    if (!resp.ok) return '';
+    if (!resp.ok) throw new Error(`Bitbucket could not return the file (HTTP ${resp.status}).`);
     return resp.text();
   }
 
@@ -956,6 +958,13 @@ async function runScan(scanId: string): Promise<void> {
   let filesDone = scan.files_done ?? 0;
   let budgetExhausted = false;
   let rawOutputAccumulator = '';
+  // Files an error kept from review. They stay pending, so Resume tries them again.
+  let notReviewed = 0;
+  let firstError = '';
+  const failedFile = (e: unknown) => {
+    notReviewed++;
+    firstError ||= scrubSecrets(e instanceof Error ? e.message : String(e)).slice(0, 300);
+  };
 
   for (const file of pendingFiles) {
     // Re-read current token usage
@@ -973,8 +982,8 @@ async function runScan(scanId: string): Promise<void> {
     let fileContent: string;
     try {
       fileContent = await _scanProviders.fetchFileContent(repoId, file.file_path, file.file_sha ?? '', actorId, projectId);
-    } catch {
-      await getScansRepository().updateFile(file.id, { status: 'skipped', done_at: now() });
+    } catch (e) {
+      failedFile(e);
       continue;
     }
 
@@ -1012,20 +1021,19 @@ async function runScan(scanId: string): Promise<void> {
         reviewText = result.text;
         fileTokens = (result.inputTokens + result.outputTokens) || estimatedFileTokens;
       } else if (providerName === 'bedrock') {
-        // Bedrock: route through LiteLLM if a gateway is configured, otherwise skip
+        // Bedrock: route through LiteLLM if a gateway is configured
         if (liteLLMCfg.baseUrl) {
           const result = await _scanProviders.liteLLMReview(fileContent, file.file_path, backgroundText, liteLLMCfg);
           reviewText = result.text;
           fileTokens = (result.inputTokens + result.outputTokens) || estimatedFileTokens;
         } else {
-          fileTokens = 0;
+          throw new Error('Branch scans on Amazon Bedrock need a LiteLLM gateway. Scan with your own sign-in, or ask an admin to set up the gateway.');
         }
       } else {
-        // No provider configured — skip this file (should have been caught at confirm)
-        fileTokens = 0;
+        throw new Error('No AI provider is set up for this scan. Add a sign-in in My sign-ins › AI engines, or ask an admin to set up the portal provider.');
       }
-    } catch {
-      await getScansRepository().updateFile(file.id, { status: 'skipped', done_at: now() });
+    } catch (e) {
+      failedFile(e);
       continue;
     }
 
@@ -1050,13 +1058,16 @@ async function runScan(scanId: string): Promise<void> {
     await processReviewOutput(reviewId);
   }
 
-  const finalStatus = budgetExhausted ? 'failed' : 'completed';
-  const failReason = budgetExhausted ? 'budget_exhausted' : null;
+  // A scan with a file left unreviewed by an error is Failed, so its review gives no merge verdict.
+  const finalStatus = notReviewed || budgetExhausted ? 'failed' : 'completed';
+  const failReason = notReviewed
+    ? `${notReviewed} ${notReviewed === 1 ? 'file was' : 'files were'} not reviewed: ${firstError}`
+    : budgetExhausted ? 'budget_exhausted' : null;
 
   await getScansRepository().update(scanId, { status: finalStatus, fail_reason: failReason, completed_at: now() });
 
   if (reviewId) {
-    await getReviewsRepository().update(reviewId, { status: budgetExhausted ? 'failed' : 'done' });
+    await getReviewsRepository().update(reviewId, { status: finalStatus === 'failed' ? 'failed' : 'done' });
   }
 }
 
