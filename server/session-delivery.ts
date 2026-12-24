@@ -341,7 +341,7 @@ export async function processPendingSessionMerges(): Promise<void> {
             fixMode && !failed && !own.some((c) => c.confirmed) && (own.some((c) => c.result === 'pass')
               ? 'the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (looking at files, a piped command and a command it did not run do not count)'
               : 'the reviewer reported no passing check for this commit (a repository with no tests, build or lint has nothing to run)'),
-            readiness.hostBlock,
+            readiness.hostBlock?.replace(/\.$/, ''),
           ].filter(Boolean);
           noCiMerge = !missing.length;
           if (!noCiMerge) {

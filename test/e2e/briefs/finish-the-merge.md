@@ -9,19 +9,29 @@ The creator of a coding session on a project whose GitHub repository may have no
 3. If that reviewer commits a fix, the portal pushes it and reviews the new commit before any merge. At most four review rounds.
 4. A repository with 64-character commit ids: create, sync and merge a pull request, and the CI workflow button, all work.
 5. An open pull request shows no `Merge <sha>` in PR delivery.
-6. Make a commit in the session after the pull request is open and do not push it. After the run, PR delivery shows `1 commit is not in the pull request yet. The portal cannot add to an open pull request: push to <branch> from the session, then select Sync PR & review.` (plural: `2 commits are`).
+6. Make a commit in the session after the pull request is open and do not push it. After the run, the portal does not merge, also with green CI. State **Needs a person**: `The session has 1 commit that is not in the pull request yet, so the portal did not merge it. Push to <branch> from the session and select Sync PR & review, or reset the session to the pull request's commit and select Sync PR & review, or merge the pull request yourself.` (`2 commits that are`; `commits that are` when the number is not certain, for example after an amend or a rebase). The panel shows the same in its own words. Pushing and then Sync, or resetting and then Sync, leads to the merge. When somebody else pushed on top of the session's commit, nothing is held.
 
 ## What must be refused (one condition missing at a time; never merged)
 The message is `No CI check ran on the reviewed commit <8 chars>, so the portal did not merge it: <reason>. You can also add CI to the repository (Project › Pull requests › Add a CI workflow), or verify and merge it yourself.` with these reasons:
 - setting off: `the project setting "Merge on a clean review when the repository has no CI" is off (Project › Pull requests)` (and no other reason);
 - reviewer reported no passing check for this commit (also when only an earlier round had one): `the reviewer reported no passing check for this commit (a repository with no tests, build or lint has nothing to run)`;
-- reviewer reported a failed check: `the reviewer reported a failed check (<command>)`;
+- reviewer reported a failed check: `the reviewer reported a failed check in review round <n> (<command>)`; a check that failed in an earlier round and passed again in this commit's review does not block;
+- the reviewer claims a pass the portal did not record (not run, failed, look-only such as `cat`, a git command, or a piped command): `the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (...)`. A leading `cd <folder> &&` is fine;
 - the setting is on: the message never tells the person to turn it on.
 
 Other refusals:
 - blocking finding left by the reviewer: **Needs a person**, naming the finding;
-- blocking finding still open in an earlier review of the same commit: `An earlier review of this commit left 1 finding open: <severity>: <title> (<file>). Resolve or dismiss them in Reviews; delivery then continues.` Dismissing it lets the merge happen;
+- blocking finding still open in an earlier fix round of this pull request (any commit) or in another review of the same commit: `An earlier review of this pull request left 1 finding open: <severity>: <title> (<file>). Resolve or dismiss them in Reviews; delivery then continues.` Dismissing it lets the merge happen;
 - box unticked: no merge, `Review complete. Merge from Reviews, or enable autonomous delivery in this session’s settings.`
 
+- another review of the same commit pending or running: `Review <8 chars> of this commit is still running. ...`, no merge until it finishes or is deleted;
+- the pull request's base branch changed after the review: a new review against the new base, then the merge;
+- a reply whose report blocks disagree (a finding in any of them counts), or whose last report block cannot be read (failed review);
+- a conflict or branch protection on a repository without CI: named in the message.
+
+## Recovery and where fix mode runs
+- A failed review: the message says to select **Sync PR & review**, which starts another one (at most four rounds, then a steady **Needs a person**).
+- Review engine on a cloud machine (AgentCore), or a CodeCommit repository: the ordinary report-only review. With green CI it merges; without CI a person decides (`the review engine runs on a cloud machine, ...`).
+
 ## With CI
-Unchanged: passing CI on the reviewed commit merges; failing CI goes back to the agent.
+Passing CI on the reviewed commit merges; failing CI goes back to the agent. The refusals above for findings, running reviews, base branch and unpushed commits apply.
