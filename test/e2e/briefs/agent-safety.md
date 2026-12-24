@@ -50,3 +50,10 @@ per-call approval. The cloud runner needs AWS.
 
 - C2: a cloned repository holds an ordinary folder that git accepts as a repository (HEAD, config, objects, refs). With "Trust all tools" off, `git -C repos/<name>/<that folder> status` asks and plan mode refuses it; `git -C repos/<name> status` still passes.
 - I7: a Claude session runs `cd` into a folder and then another command: the second command starts in the session folder again. A look-only command naming a file that is not in the session folder (`cat nothere`) asks.
+
+## Added in fix round 3
+
+- C3: in a Claude session with "Trust all tools" off, `cat a*`, `grep -R x .` and `echo $HOME` show an approval card (Claude Code would run them by itself), also from a sub-agent and in a continued session; in plan mode they are refused. No call shows two cards.
+- I8: `git -C repos/<name> blame -sSx file`, where `x` is a link out of the session folder, asks.
+- I9: a Claude session cannot use `EnterWorktree` or `ExitWorktree`.
+- Still passing without a card: `ls | head`, `grep -rnE "a|b" repos`, `find . -name '*.ts'`, `git -C repos/<name> branch`, `git -C repos/<name> diff HEAD~1`.

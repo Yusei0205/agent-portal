@@ -1518,6 +1518,7 @@
         "test/security-fixes.test.ts",
         "test/ssrf.test.ts",
         "test/approval-binding.test.ts",
+        "test/claude-engine-asks.test.ts",
         "test/run-limits.test.ts",
         "test/config-protection.test.ts",
         "test/agent-env-scrub.test.ts",

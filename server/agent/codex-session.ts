@@ -204,7 +204,8 @@ export async function driveCodexTurn(ctx: CodexSessionContext, options: CodexTur
     const threadOptions = { cwd: path.resolve(run.workDir), approvalPolicy: 'untrusted', approvalsReviewer: 'user',
       sandbox: run.trusted ? 'workspace-write' : 'read-only', ...(run.model ? { model: run.model } : {}),
       // Trusted runs may install packages and download inside the sandbox; writes stay confined to the run folder.
-      config: { ...options.config, 'sandbox_workspace_write.network_access': Boolean(run.trusted) },
+      // Codex's image viewer reads any file of this machine without asking, so a run that asks goes without it.
+      config: { ...options.config, 'sandbox_workspace_write.network_access': Boolean(run.trusted), ...(run.trusted ? {} : { 'features.view_image': false }) },
       developerInstructions: 'You are running inside Agent Portal. Work only in the current run folder and its repositories. Read AGENTS.md and CLAUDE.md if present for project context. Do not read credentials, change tool configuration, or access other users\' work folders.' + (options.instructions ? '\n\n' + options.instructions : '') };
     const result = await client.request(run.engineSessionId ? 'thread/resume' : 'thread/start',
       { ...threadOptions, ...(run.engineSessionId ? { threadId: run.engineSessionId } : {}) });

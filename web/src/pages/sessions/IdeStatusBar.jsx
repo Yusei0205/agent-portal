@@ -159,8 +159,8 @@ function UsageButton({ bar, limits }) {
 /** What "ask before tool use" means for each engine. */
 const ASKS = {
   'claude-code': 'Asks before shell commands, file changes and reads outside the session folder. Look-only commands inside it do not ask.',
-  codex: 'Asks when Codex sends a command or change for approval; its own sandbox lets some run without that.',
-  kiro: 'Asks when Kiro asks for permission; what Kiro does without asking does not show up here.',
+  codex: 'Asks before shell commands and file changes. Web searches do not ask.',
+  kiro: 'Asks when Kiro asks for permission. Kiro runs some reads and read-only commands without asking.',
   cursor: 'Cursor cannot ask. Without "Trust all tools" its file edits run without asking and other commands are refused.',
 };
 

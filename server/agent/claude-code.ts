@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import { now, generateId, HttpError } from '../util.ts';
 import { getSettings, getAgentEnv } from '../settings.ts';
 import { resolveCredentialEnv } from '../credentials.ts';
-import { decideToolCall } from './tool-policy.ts';
+import { ASK_EVERY_CALL, DISALLOWED_TOOLS, decideToolCall } from './tool-policy.ts';
 import { engineEnv, shouldScrubSdkEnv } from './env-scrub.ts';
 import {
   rewritePlaywrightMcpHeadless,
@@ -589,6 +589,9 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
         permissionMode: 'default',
         // No pre-allowed tools; every tool routes through canUseTool.
         allowedTools: [],
+        // Claude Code still approves some calls by itself; the hook sends those to canUseTool too.
+        hooks: { PreToolUse: [ASK_EVERY_CALL] },
+        disallowedTools: DISALLOWED_TOOLS,
         // Suppress CLAUDE.md system prompt loading from PORTAL's cwd (not the run's cwd)
         settingSources: [],
         // Resume previous session if available (F-SESSION-RESUME)

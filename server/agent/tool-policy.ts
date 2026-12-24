@@ -39,15 +39,38 @@ export const READ_TOOLS = new Set([
   'WebSearch', 'WebFetch', 'web_search', 'web_fetch',
 ]);
 
-/** Read-only tools besides READ_TOOLS: planning aids and sub-agents (a sub-agent's own tool calls are decided the same way). */
-const PLAN_ALLOWED_EXTRA = new Set(['TodoWrite', 'Task', 'Agent', 'ExitPlanMode', 'NotebookRead']);
+/**
+ * Engine tools besides READ_TOOLS that change nothing outside the session: planning aids, task lists and sub-agents (a
+ * sub-agent's own tool calls are decided the same way). Any other tool name the portal does not know asks, except
+ * connector tools (`mcp__*`), so a new engine version cannot add a silent tool.
+ */
+const QUIET_TOOLS = new Set([
+  'TodoWrite', 'Task', 'Agent', 'EnterPlanMode', 'ExitPlanMode', 'NotebookRead', 'AskUserQuestion', 'Skill', 'ToolSearch',
+  'TaskOutput', 'BashOutput', 'TaskStop', 'KillShell', 'KillBash', 'TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList',
+  'ReportFindings', 'CronList', 'ListAgents', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool',
+]);
+
+/** These move a session out of its own folder, where its file names are checked. */
+export const DISALLOWED_TOOLS = ['EnterWorktree', 'ExitWorktree'];
+
+/**
+ * Claude Code answers some calls itself (commands it holds to be read-only) and never calls canUseTool for them. This
+ * PreToolUse hook sends every call there, so the portal's rules, guard and approvals see it.
+ */
+export const ASK_EVERY_CALL = { hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'ask' as const } })] };
 
 /**
  * The only text a look-only command may hold: letters, digits, spaces, `_ . / - = : , @ % +`, and quotes around those.
- * Everything a shell expands (globs, brackets, braces, $, ~, !, #, ^, backslash, new lines) is left out, so it asks.
+ * Inside quotes also `* ? | ( ) [ ] ^` (and a backslash in single quotes), which only a search pattern may use.
+ * Everything a shell expands ($, backtick, globs and brackets outside quotes, ~, !, #, new lines) asks.
  */
-const PLAIN_COMMAND = /^(?:[A-Za-z0-9 _./\-=:,@%+]|'[A-Za-z0-9 _./\-=:,@%+]*'|"[A-Za-z0-9 _./\-=:,@%+]*")+$/;
-const GIT_LOOKS = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'blame']);
+const PLAIN_COMMAND = /^(?:[A-Za-z0-9 _./\-=:,@%+]|'[A-Za-z0-9 _./\-=:,@%+*?|()[\]^\\]*'|"[A-Za-z0-9 _./\-=:,@%+*?|()[\]^]*")+$/;
+const PATTERN_ONLY = /[*?|()[\]^\\]/;
+const GIT_LOOKS = new Set(['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'branch']);
+/** `git branch` with anything else (a name, -d, -m) changes branches. */
+const BRANCH_LISTING = /^(-a|-r|-v|-vv|--all|--remotes|--list|--verbose|--show-current)$/;
+/** grep and rg options whose value may be the next word. */
+const LONG_WITH_VALUE = /^(regexp|glob|include|exclude|exclude-dir|type|max-count|context|after-context|before-context|sort|max-depth)$/;
 /**
  * The look-only programs and the only options each may carry: [letters, letters that take a value, long options].
  * Everything else asks, so nothing that writes, starts a program or follows links needs to be listed. A number such as
@@ -73,34 +96,51 @@ const LOOK_ONLY: Record<string, [string, string, string]> = {
   git: ['sbpzwiMC', 'nuUSGL', 'oneline stat name-only name-status cached staged porcelain short patch graph all decorate format pretty since until author grep word-diff no-color color no-pager abbrev-ref show-toplevel is-inside-work-tree others exclude-standard follow reverse max-count numstat shortstat summary no-merges merges first-parent branches tags remotes untracked-files ignored unified stage modified deleted line-porcelain'],
 };
 
-/** The words of a command that are not options or their values, or null when an option is not in the program's list. */
-function operandsOf(program: string, args: string[]): { operands: string[]; patternGiven: boolean } | null {
+/**
+ * Reads a command's words: which are operands, which are search or name patterns (never files), and the values glued
+ * to short options. Null when an option is not in the program's list.
+ */
+function readArgs(program: string, args: string[]): { operands: number[]; patterns: Set<number>; glued: string[] } | null {
   const [flags, valued, long] = LOOK_ONLY[program];
-  const operands: string[] = [];
+  const search = program === 'grep' || program === 'rg';
+  const operands: number[] = [];
+  const patterns = new Set<number>();
+  const glued: string[] = [];
   let patternGiven = false;
   for (let i = 0; i < args.length; i++) {
     const word = args[i];
-    if (word === '--') return { operands: [...operands, ...args.slice(i + 1)], patternGiven };
-    if (word.length < 2 || !word.startsWith('-') || /^-\d+$/.test(word)) operands.push(word);
+    if (word === '--') { operands.push(...args.map((_, j) => j).slice(i + 1)); break; }
+    if (word.length < 2 || !word.startsWith('-')) operands.push(i);
+    else if (/^-\d+$/.test(word)) continue;
     else if (program === 'find') {
-      if (valued.split(' ').includes(word.slice(1))) i++;
-      else if (!flags.split(' ').includes(word.slice(1))) return null;
+      if (valued.split(' ').includes(word.slice(1))) {
+        i++;
+        if (/name$|path$/.test(word)) patterns.add(i);
+      } else if (!flags.split(' ').includes(word.slice(1))) return null;
     } else if (word.startsWith('--')) {
       const name = word.slice(2).split('=')[0];
       if (!long.split(' ').includes(name)) return null;
       patternGiven ||= name === 'regexp' || (program === 'rg' && name === 'files');
+      if (search && LONG_WITH_VALUE.test(name)) {
+        const at = word.includes('=') ? i : ++i;
+        if (/^(regexp|glob|include|exclude|exclude-dir)$/.test(name)) patterns.add(at);
+      }
     } else {
       for (let j = 1; j < word.length; j++) {
         if (valued.includes(word[j])) {
+          const isPattern = search && (word[j] === 'e' || (program === 'rg' && word[j] === 'g'));
           patternGiven ||= word[j] === 'e';
-          if (j === word.length - 1) i++; // the value is the next word
+          const at = j === word.length - 1 ? ++i : i; // the value is the next word, or the rest of this one
+          if (isPattern) patterns.add(at);
+          else if (at === i && j < word.length - 1) glued.push(word.slice(j + 1));
           break;
         }
         if (!flags.includes(word[j])) return null;
       }
     }
   }
-  return { operands, patternGiven };
+  if (search && !patternGiven && operands.length) patterns.add(operands.shift()!);
+  return { operands, patterns, glued };
 }
 
 /** A longer command asks: checking every word of a very long one would stall the portal. */
@@ -118,11 +158,20 @@ function isInside(workDir: string | null, target: string): boolean {
 }
 
 /**
- * One plain command that only looks at files of the run folder: a known program with only its listed options, no
- * character the shell expands, every word resolving to a place inside, and every file it names existing there.
+ * Commands that only look at files of the run folder, alone or piped into each other: known programs with only their
+ * listed options, nothing the shell expands, every word resolving to a place inside, and every named file existing.
  */
 function isLookOnly(command: string, workDir: string | null): boolean {
-  if (command.length > MAX_LOOK_ONLY || !PLAIN_COMMAND.test(command)) return false;
+  if (command.length > MAX_LOOK_ONLY) return false;
+  // Split at a `|` outside quotes. `||`, a pipe at an end or an open quote do not give the command back.
+  const parts = command.match(/(?:[^'"|]|'[^']*'|"[^"]*")+/g) ?? [];
+  return parts.join('|') === command && parts.length > 0 && parts.every((part) => isOneLookOnly(part, workDir));
+}
+
+function isOneLookOnly(command: string, workDir: string | null): boolean {
+  // `HEAD~2`: a tilde after a letter or digit is not expanded by the shell.
+  const checked = /^\s*git /.test(command) ? command.replace(/(?<=[A-Za-z0-9_])~\d*(?![^ .])/g, '') : command;
+  if (!PLAIN_COMMAND.test(checked)) return false;
   const words = (command.match(/(?:[^ '"]|'[^']*'|"[^"]*")+/g) ?? []).map((w) => w.replace(/['"]/g, ''));
   const [program, ...rest] = words;
   if (!program || !Object.hasOwn(LOOK_ONLY, program)) return false;
@@ -130,26 +179,43 @@ function isLookOnly(command: string, workDir: string | null): boolean {
   let start = '';
   if (program === 'git') {
     if (args[0] === '-C') { start = args[1] ?? ''; args = args.slice(2); }
-    if (!GIT_LOOKS.has(args[0] ?? '')) return false;
+    const sub = args[0] ?? '';
     args = args.slice(1);
+    if (!GIT_LOOKS.has(sub)) return false;
+    if (sub === 'branch') {
+      if (!args.every((a) => BRANCH_LISTING.test(a))) return false;
+      args = []; // already checked: its options are not the ones the other subcommands take
+    }
   }
   // zsh replaces a word that starts with "=" by the path of a program.
+  if (rest.some((word) => word.startsWith('='))) return false;
+  const parsed = readArgs(program, args);
+  if (!parsed) return false;
   const inside = (name: string): boolean => !name || (isInside(workDir, name)
     && (!start || path.isAbsolute(name) || isInside(workDir, path.join(start, name))));
-  if (rest.some((word) => word.startsWith('='))) return false;
-  const parsed = operandsOf(program, args);
-  if (!parsed) return false;
-  if (!rest.every((word) => (word.startsWith('-')
-    ? [...word.split('=').slice(1), word.startsWith('--') ? '' : word.slice(2), word.includes('/') ? word.slice(word.indexOf('/')) : '']
-    : [word, ...word.split('=')]).every(inside))) return false;
+  const namesInside = (word: string): boolean => !PATTERN_ONLY.test(word) && (word.startsWith('-')
+    ? [...word.split('=').slice(1), word.includes('/') ? word.slice(word.indexOf('/')) : '']
+    : [word, ...word.split('=')]).every(inside);
+  // For git, `rest` also holds `-C <folder>` and the subcommand; git takes no patterns, so the positions do not matter.
+  const toCheck = program === 'git' ? rest : args.filter((_, i) => !parsed.patterns.has(i));
+  if (!toCheck.every(namesInside) || !parsed.glued.every(inside)) return false;
   if (!workDir) return true; // the rule preview has no folder to look in
-  // git reads the config of its start folder, which can start programs. Only a folder with its own `.git` passes:
-  // a clone cannot carry that name, but it can carry a folder git takes for a repository.
-  if (program === 'git') return fs.existsSync(path.join(realPath(path.resolve(workDir, start || '.')), '.git'));
+  if (program === 'git') return isOwnRepo(workDir, start);
   // A name that is not under the run folder may be meant from another folder, so it asks.
-  const skipPattern = (program === 'grep' || program === 'rg') && !parsed.patternGiven ? 1 : 0;
-  const files = ['echo', 'which', 'pwd', 'df'].includes(program) ? [] : parsed.operands.slice(skipPattern);
-  return files.every((file) => file === '-' || /^-\d+$/.test(file) || fs.existsSync(path.resolve(workDir, file)));
+  if (['echo', 'which', 'pwd', 'df'].includes(program)) return true;
+  return parsed.operands.every((i) => args[i] === '-' || fs.existsSync(path.resolve(workDir, args[i])));
+}
+
+/**
+ * git reads the config of its start folder, which can start programs. Only a repository the portal prepared passes: the
+ * run folder or `repos/<name>`, with its own `.git`. A clone cannot carry that name, but it can carry a folder git
+ * takes for a repository, and an unpacked archive can hold a `.git` anywhere.
+ */
+function isOwnRepo(workDir: string, start: string): boolean {
+  const dir = path.resolve(workDir, start || '.');
+  const parts = path.relative(workDir, dir).split(path.sep);
+  if (dir !== path.resolve(workDir) && !(parts.length === 2 && parts[0] === 'repos')) return false;
+  return fs.existsSync(path.join(realPath(dir), '.git'));
 }
 
 /**
@@ -163,7 +229,7 @@ export function asksWithoutRule(toolName: string, input: Record<string, unknown>
     return !isLookOnly(command, workDir);
   }
   if (WRITE_TOOLS.has(toolName)) return true;
-  if (!READ_TOOLS.has(toolName) && toolName !== 'NotebookRead') return false;
+  if (!READ_TOOLS.has(toolName) && toolName !== 'NotebookRead') return !toolName.startsWith('mcp__') && !QUIET_TOOLS.has(toolName);
   const paths = [input.file_path, input.path, input.notebook_path, ...(toolName.toLowerCase() === 'glob' ? [input.pattern] : [])];
   // A glob such as "{..,a}/x" climbs out without a plain ".." part.
   if (toolName.toLowerCase() === 'glob' && String(input.pattern ?? '').includes('..')) return true;
@@ -175,7 +241,7 @@ export function asksWithoutRule(toolName: string, input: Record<string, unknown>
  * commands pass; writes, other commands and tools that are not clearly reads are refused.
  */
 export function planModeDenial(toolName: string, input: Record<string, unknown>, workDir: string | null = null): string | null {
-  if (READ_TOOLS.has(toolName) || PLAN_ALLOWED_EXTRA.has(toolName)) return null;
+  if (READ_TOOLS.has(toolName) || QUIET_TOOLS.has(toolName)) return null;
   if (BASH_TOOLS.has(toolName)) {
     const command = String(input.command ?? input.cmd ?? '');
     if (isLookOnly(command, workDir)) return null;
@@ -356,6 +422,7 @@ export function decideToolCall(c: ToolCallCheck): ToolDecision {
 
   // The portal's own read_skill only returns skill text the portal supplied: nothing to approve, also in plan mode.
   if (toolName === SKILL_TOOL_FULL_NAME) return { action: 'allow' };
+  if (DISALLOWED_TOOLS.includes(toolName)) return { action: 'deny', reason: 'A session stays in its own folder.' };
 
   if (c.planMode) {
     const denial = planModeDenial(toolName, input, c.workDir);
