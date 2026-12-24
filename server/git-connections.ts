@@ -27,6 +27,7 @@ import { getGitConnectionsRepository } from './repositories/git-connections.ts';
 import type { GitConnectionRecord } from './repositories/git-connections.ts';
 
 import { getMemberRow } from './project-access.ts';
+import { isCodeCommitUrl, onHost, parseGitHost, repoAddressProblem } from './repo-address.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type GitConnection = GitConnectionRecord;
@@ -93,7 +94,8 @@ function safeConnection(c: GitConnection) {
       if (cr.mode === 'keys' && cr.sessionToken) hasSessionToken = true;
     } catch { /* ignore */ }
   }
-  return { ...rest, hasSessionToken };
+  const host = c.provider === 'git' ? decryptCreds(c).host : undefined;
+  return { ...rest, hasSessionToken, ...(host ? { host } : {}) };
 }
 
 /**
@@ -163,6 +165,30 @@ function requireConnectionAccess(
   }
   return true;
 }
+
+/** The connection, for someone who may use it: a shared one is everyone's, a personal one its owner's (or an admin's). */
+export async function requireConnectionUse(req: PortalRequest, res: PortalResponse, id: string): Promise<GitConnection | null> {
+  if (!req.user) { sendJson(res, 401, { error: 'Sign in to continue' }); return null; }
+  const conn = await getGitConnectionsRepository().getById(id);
+  if (!conn) { sendJson(res, 404, { error: 'Connection not found' }); return null; }
+  if (conn.scope === 'personal' && !req.user.is_admin && conn.owner_id !== req.user.id) {
+    sendJson(res, 403, { error: 'You do not have access to this connection' });
+    return null;
+  }
+  return conn;
+}
+
+/** Why this connection cannot be used for this address, or null. */
+export function connectionHostProblem(conn: GitConnection, url: string): string | null {
+  const http = /^https?:/i.test(url); // the sign-in is only ever sent over http(s)
+  if (conn.provider === 'codecommit' && http && !isCodeCommitUrl(url)) return 'A CodeCommit connection works only with AWS CodeCommit addresses.';
+  if (conn.provider !== 'git') return null;
+  const host = decryptCreds(conn).host;
+  if (!host) return 'Add the host this connection is for. Its owner does that under My sign-ins > Git > Edit.';
+  return http && !onHost(url, host) ? `This connection is for ${host}. Choose a repository on that host, or another connection.` : null;
+}
+
+const HOST_RULE = 'Add the host this connection is for, for example git.example.com or git.example.com:8443.';
 
 /** Require browser-session (no API token) + authenticated. */
 function requireBrowserAuth(req: PortalRequest, res: PortalResponse): boolean {
@@ -625,7 +651,7 @@ export async function resolveCodeCommitAwsCreds(creds: {
 /** Run git ls-remote with optional credentials in the environment. */
 function testGitRemote(url: string, env: Record<string, string>): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn('git', ['ls-remote', '--exit-code', url], {
+    const proc = spawn('git', ['ls-remote', '--exit-code', '--', url], {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, ...env },
     });
@@ -714,16 +740,15 @@ export async function buildGitEnv(
     // Bitbucket: x-token-auth as username, token as password
     authHeader = `Authorization: Basic ${Buffer.from(`x-token-auth:${credentials.apiToken}`).toString('base64')}`;
     hostScope = 'https://bitbucket.org/';
-  } else if (credentials.username && credentials.password) {
-    authHeader = `Authorization: Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString('base64')}`;
-    // Scope to the host from remoteUrl when available
-    if (remoteUrl) {
-      try {
-        const u = new URL(remoteUrl);
-        hostScope = `${u.protocol}//${u.host}/`;
-      } catch {
-        // fall through — inject without scoping
-      }
+  } else if (credentials.username && credentials.password && remoteUrl &&
+    // A typed sign-in goes only to the connection's own host. Older generic connections have no host stored:
+    // they cannot be given new repositories, and the ones they have keep syncing.
+    (provider === 'codecommit' ? isCodeCommitUrl(remoteUrl)
+      : provider === 'git' && (!credentials.host || onHost(remoteUrl, credentials.host)))) {
+    const u = URL.parse(remoteUrl);
+    if (u) {
+      authHeader = `Authorization: Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString('base64')}`;
+      hostScope = `${u.protocol}//${u.host}/`;
     }
   }
 
@@ -744,11 +769,14 @@ export async function buildGitEnv(
   // An empty value resets the helper list, preventing the system helper from intercepting
   // the request and returning cached (possibly stale) credentials.
   // Entry 1: inject the pre-computed Authorization header scoped to the remote host.
-  env['GIT_CONFIG_COUNT'] = '2';
+  env['GIT_CONFIG_COUNT'] = '3';
   env['GIT_CONFIG_KEY_0'] = 'credential.helper';
   env['GIT_CONFIG_VALUE_0'] = '';
   env['GIT_CONFIG_KEY_1'] = configKey;
   env['GIT_CONFIG_VALUE_1'] = authHeader;
+  // Entry 2: git would send the header on to wherever the host redirects it.
+  env['GIT_CONFIG_KEY_2'] = 'http.followRedirects';
+  env['GIT_CONFIG_VALUE_2'] = 'false';
 
   return env;
 }
@@ -818,6 +846,8 @@ function mergeCredentialsOnUpdate(
     if (username) merged.username = username;
     const password = String(incoming.password ?? '');
     if (password) merged.password = password;
+    const host = String(incoming.host ?? '').trim();
+    if (host) merged.host = host;
     return { merged };
   }
 
@@ -1075,9 +1105,16 @@ export function registerGitConnectionRoutes(): void {
       }
     }
 
+    let credentials = body.credentials;
+    if (provider === 'git') {
+      const host = parseGitHost((credentials as Record<string, unknown> | undefined)?.host);
+      if (!host) { sendJson(res, 400, { error: HOST_RULE }); return; }
+      credentials = { ...(credentials as Record<string, unknown>), host };
+    }
+
     let credentialsEnc: string | null = null;
-    if (body.credentials && typeof body.credentials === 'object') {
-      const plain = JSON.stringify(body.credentials);
+    if (credentials && typeof credentials === 'object') {
+      const plain = JSON.stringify(credentials);
       credentialsEnc = encrypt(plain, config.secretKey);
     }
 
@@ -1126,6 +1163,11 @@ export function registerGitConnectionRoutes(): void {
       }
       patch.scope = s;
     }
+    // A generic connection must have its host by the time it is edited, whatever the edit changes.
+    if (conn.provider === 'git') {
+      const typed = (body.credentials as Record<string, unknown> | undefined)?.host;
+      if (!parseGitHost(String(typed ?? '').trim() || decryptCreds(conn).host)) { sendJson(res, 400, { error: HOST_RULE }); return; }
+    }
     if (body.credentials !== undefined && typeof body.credentials === 'object') {
       const storedCreds = decryptCreds(conn);
       const mergeResult = mergeCredentialsOnUpdate(
@@ -1138,6 +1180,7 @@ export function registerGitConnectionRoutes(): void {
         return;
       }
       const merged = mergeResult.merged;
+      if (conn.provider === 'git') merged.host = parseGitHost(merged.host);
       if (conn.provider === 'codecommit') {
         const validationError = validateCodeCommitCreds(merged);
         if (validationError) {
@@ -1178,17 +1221,8 @@ export function registerGitConnectionRoutes(): void {
   router.post(
     '/api/git-connections/:id/test',
     async (req: PortalRequest, res: PortalResponse): Promise<void> => {
-      if (!req.user) { sendJson(res, 401, { error: 'Sign in to continue' }); return; }
-
-      const conn = await getGitConnectionsRepository().getById(req.params.id);
-      if (!conn) { sendJson(res, 404, { error: 'Connection not found' }); return; }
-
-      // Personal connections: owner or admin only.
-      // Shared connections: any authenticated user can test.
-      if (conn.scope === 'personal' && !req.user.is_admin && conn.owner_id !== req.user.id) {
-        sendJson(res, 403, { error: 'You do not have access to this connection' });
-        return;
-      }
+      const conn = await requireConnectionUse(req, res, req.params.id);
+      if (!conn || !req.user) return;
 
       const creds = decryptCreds(conn);
 
@@ -1238,6 +1272,8 @@ export function registerGitConnectionRoutes(): void {
             });
             return;
           }
+          const problem = repoAddressProblem(url) ?? connectionHostProblem(conn, url);
+          if (problem) { sendJson(res, 200, { ok: false, error: problem }); return; }
           const gitEnv = await buildGitEnv(creds, conn.provider, url);
           await testGitRemote(url, gitEnv);
           account = { login: 'git', name: 'git' };
@@ -1275,15 +1311,8 @@ export function registerGitConnectionRoutes(): void {
   router.get(
     '/api/git-connections/:id/repos',
     async (req: PortalRequest, res: PortalResponse): Promise<void> => {
-      if (!req.user) { sendJson(res, 401, { error: 'Sign in to continue' }); return; }
-
-      const conn = await getGitConnectionsRepository().getById(req.params.id);
-      if (!conn) { sendJson(res, 404, { error: 'Connection not found' }); return; }
-
-      if (conn.scope === 'personal' && !req.user.is_admin && conn.owner_id !== req.user.id) {
-        sendJson(res, 403, { error: 'You do not have access to this connection' });
-        return;
-      }
+      const conn = await requireConnectionUse(req, res, req.params.id);
+      if (!conn || !req.user) return;
 
       const q = req.query.get('q') ?? '';
       const pageParam = req.query.get('page') ?? '';

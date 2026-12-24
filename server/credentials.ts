@@ -674,6 +674,14 @@ export const bedrockRuntimeAvailable = (): boolean => Boolean(process.env.PORTAL
 export const isBedrockRuntimeChoice = (engine: string, credentialId: string | null | undefined): boolean =>
   engine === 'claude-code' && credentialId === BEDROCK_RUNTIME_SIGN_IN && bedrockRuntimeAvailable();
 
+/** Why a session of `ownerId` cannot be given this sign-in, or null. */
+export async function signInProblem(engine: string, credentialId: string, ownerId: string): Promise<string | null> {
+  if (isBedrockRuntimeChoice(engine, credentialId)) return null;
+  const cred = await getCredentialsRepository().getByIdAndUser(credentialId, ownerId);
+  if (!cred) return 'Sign-in not found';
+  return cred.engine === engine ? null : `That sign-in is for ${cred.engine}, not ${engine}`;
+}
+
 /**
  * AWS variables for the Claude Code runner in the cloud, when the sign-in in use is the person's own AWS access
  * (pasted keys, or a role the portal assumed). Otherwise empty: the run uses the AgentCore runtime's role.

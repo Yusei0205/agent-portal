@@ -21,7 +21,21 @@ repository), New project step 2, `POST /api/projects/:id/repos` and `/repos/bulk
   "N failed." followed by each address and its message. Without a name, the last part of the address is used.
 - With `PORTAL_ALLOW_LOCAL_REPOS=1` (the e2e harness sets it) folders, `file://` and loopback `http://` also work.
   A portal started without it refuses them.
-- Repositories already in a project keep syncing.
+- Repositories already in a project keep syncing, also ones named `owner/repo`.
+- `codecommit::<region>://<repo>` and `codecommit::<region>://<profile>@<repo>` are accepted.
+- A repository removed and added again with the same name and another address shows the new address's files after sync.
+
+## Connections and their host
+
+- **My sign-ins > Git**, New connection, Other Git: a **Host** field, required. Saving without it (create or edit, page or
+  API) shows "Add the host this connection is for" (API: 400, "... for example git.example.com or git.example.com:8443.").
+- Test, Add by URL with a connection, and bulk add work for an address on that host (port included). For another host they
+  answer "This connection is for <host>. Choose a repository on that host, or another connection." and that host receives no sign-in.
+- An older connection without a Host: its repositories keep syncing; testing it or adding a repository with it shows
+  "Add the host this connection is for. Its owner does that under My sign-ins > Git > Edit."
+- Adding a repository with someone else's personal connection: 403 "You do not have access to this connection"; unknown id: 404.
+- A host that redirects does not receive the sign-in at the new address; the sync error ends "The address redirects: use
+  the address it redirects to (often the one ending in .git)."
 
 ### Out of reach for E2E
 
@@ -37,9 +51,15 @@ A viewer can:
 - try a simulated API, call it with a token, and use `/api/sim-mcp/:projectId`;
 - mark a learning page read and answer a quiz.
 
-A viewer must be refused with 403 `Editor access required`, in the browser and with a token, for: adding, removing, syncing a repository and setting its default branch; creating, starting, messaging, stopping, renaming, duplicating and deleting a session; answering an Inbox item (an approval or a pull request question); groups; integrations; knowledge upload, delete, ask and decisions; Vault upload, move and delete (after the password confirmation where it asks for one); copying a session output to the Vault; scans; API simulation changes; posting a session result to Jira. Over MCP (`/api/mcp`): start_session, prompt_session, stop_session, delegate_session, start_review, post_review_comments, start_scan, confirm_scan, resume_scan, merge_pull_request, start_test_run, cancel_test_run, generate_test_script answer `Editor access required`; list_sessions still works.
+A viewer must be refused with 403 `Editor access required`, in the browser and with a token, for: adding, removing, syncing a repository and setting its default branch; creating, starting, messaging, stopping, renaming, duplicating and deleting a session; answering an Inbox item (an approval or a pull request question); groups; integrations; knowledge upload, delete, ask and decisions; Vault upload, move and delete of project files (after the password confirmation where it asks for one); copying a session output to the Vault; scans; API simulation changes; posting a session result to Jira. Over MCP (`/api/mcp`): start_session, prompt_session, stop_session, delegate_session, start_review, post_review_comments, start_scan, confirm_scan, resume_scan, merge_pull_request, start_test_run, cancel_test_run, generate_test_script answer `Editor access required`; list_sessions still works.
 
 Editors, owners and admins are not refused for any of these.
+
+A viewer can upload a personal Vault file (`scope=personal`) and delete their own. Only an admin can upload with
+`scope=portal`; others get 403 "Only administrators can add files to the portal Vault."
+
+A session started with another person's sign-in id answers 400 "Sign-in not found". A loop trigger that names one starts
+with the starter's default sign-in instead.
 
 On screen for a viewer:
 - Sessions: no **New session** button, Alt+N opens nothing; an open session shows **You can read this session. Editors and owners can send messages.** instead of the message box.

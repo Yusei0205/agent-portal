@@ -25,6 +25,7 @@ import { getProjectRepository } from './repositories/projects.ts';
 import { getGitReposRepository } from './repositories/git-repos.ts';
 import { newLoopState } from './workflows/loop.ts';
 import type { CheckStep } from './agent/runner-checks.ts';
+import { signInProblem } from './credentials.ts';
 import { startRun } from './workflows/driver.ts';
 import { requestRepoPrep } from './agent/repo-prep.ts';
 import { emit } from './events.ts';
@@ -244,6 +245,9 @@ export async function fireLoopSpec(spec: LoopSpecRecord, opts: FireOptions): Pro
   const ts = now();
   const engineWanted = opts.engine ?? config.engine;
   const engine = ENGINES.includes(String(engineWanted)) ? String(engineWanted) : 'demo';
+  // Only the starter's own sign-in of this engine is stored; otherwise their default one is used.
+  const asked = typeof config.credentialId === 'string' ? config.credentialId : '';
+  const credentialId = asked && !await signInProblem(engine, asked, runAs) ? asked : null;
   await sessions.createWorkflow({
     id, project_id: projectId, goal, status: 'pending', engine,
     trust_tools: 0,
@@ -251,7 +255,7 @@ export async function fireLoopSpec(spec: LoopSpecRecord, opts: FireOptions): Pro
     workspace_id: typeof config.workspaceId === 'string' ? config.workspaceId : null,
     output_files_enabled: 0, repo_ids: JSON.stringify(repoIds),
     iteration_count: 0, max_iterations: spec.max_iterations,
-    credential_id: typeof config.credentialId === 'string' ? config.credentialId : null,
+    credential_id: credentialId,
     model: typeof config.model === 'string' ? config.model : '',
     created_by: runAs, created_at: ts, updated_at: ts,
   });

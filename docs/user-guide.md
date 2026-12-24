@@ -234,7 +234,7 @@ Kyu answers through your own Claude Code subscription using Haiku, or a lightwei
 
 The **All projects** page lists all projects you have access to. Switch projects at any time using the project picker at the top of the menu, or press **g p** to go to All projects.
 
-**What each role can do.** A **viewer** reads the project: sessions, repositories, groups, integrations, documents and results, and can mark learning pages read and take quizzes. A viewer can also try a simulated API and call it. Everything that changes the project or starts an AI session needs an **editor** or **owner**, in the pages and over the API and MCP: the answer to a viewer is **Editor access required**. Portal administrators have full access. Some settings (members, tool rules, pipelines) stay with owners and administrators.
+**What each role can do.** A **viewer** reads the project: sessions, repositories, groups, integrations, documents and results, and can mark learning pages read and take quizzes. A viewer can also try a simulated API and call it. Everything that changes the project or starts an AI session needs an **editor** or **owner**, in the pages and over the API and MCP: the answer to a viewer is **Editor access required**. Portal administrators have full access. Viewers still upload and delete their own personal Vault files. Only administrators add files to the portal-wide Vault. Some settings (members, tool rules, pipelines) stay with owners and administrators.
 
 ---
 
@@ -433,9 +433,11 @@ After adding, the repo list in the dialog updates so newly added repos show the 
 
 **Adding repositories — Add by URL**
 
-Switch to the **Add by URL** tab to add a single repository by its HTTPS or SSH address (`https://…`, `ssh://…` or `git@host:owner/name`). Provide a name, the address and the provider type, then click **Add repository**.
+Switch to the **Add by URL** tab to add a single repository by its HTTPS or SSH address (`https://…`, `ssh://…` or `git@host:owner/name`); CodeCommit's `codecommit::<region>://<name>` and `codecommit::<region>://<profile>@<name>` also work. Provide a name, the address and the provider type, then click **Add repository**.
 
 The name can use only letters, numbers, dots, dashes and underscores (up to 120), and must be different from the other repositories of the project. Folders on the server can be added only when the person who runs it sets `PORTAL_ALLOW_LOCAL_REPOS=1`.
+
+A repository removed and added again under the same name with another address is cloned afresh on the next sync. A host that answers with a redirect is not followed while a sign-in is sent: use the address it redirects to (often the one ending in `.git`).
 
 **Repository status badges**
 
@@ -482,7 +484,11 @@ Click **New connection** to open the two-step dialog.
 | **GitHub** | **Sign in with GitHub** (OAuth device flow — requires a GitHub OAuth App configured in Settings → GitHub) or **Personal access token** (classic token with `repo` and `read:user` scopes). |
 | **AWS CodeCommit** | Region + credential source: **Portal AWS account** (references a project AWS account), **Access key ID + secret**, or **Portal AWS SSO identity** (uses the portal's Bedrock SSO session). |
 | **Bitbucket Cloud** | Atlassian email + API token (create at `id.atlassian.com → Security → API tokens`). App passwords are not supported. Optional workspace filter. |
-| **Other Git** | Token (preferred) or username + password for any HTTPS git host. |
+| **Other Git** | **Host** (required, for example `git.example.com` or `git.example.com:8443`) and a username + password for that HTTPS git host. The sign-in is sent only to that host. |
+
+**Older "Other Git" connections** have no Host. Repositories already added keep syncing, but the connection cannot be tested or given new repositories until its owner adds one: **Edit** the connection, fill in **Host** and save.
+
+A CodeCommit connection's sign-in is sent only to AWS CodeCommit addresses.
 
 **Scope** — Personal connections are only visible to you. Shared connections (admin-only) are available to all portal users.
 

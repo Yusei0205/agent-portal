@@ -27,7 +27,8 @@ import type { PortalRequest, PortalResponse } from './http.ts';
 import { one } from './db.ts';
 import { generateId, now, str, badRequest, notFound, parseJson } from './util.ts';
 import { config } from './config.ts';
-import { buildGitEnv } from './git-connections.ts';
+import { buildGitEnv, connectionHostProblem, requireConnectionUse } from './git-connections.ts';
+import { isCodeCommitUrl, repoAddressProblem } from './repo-address.ts';
 import { decrypt } from './secrets.ts';
 import { ProgressTracker, redactCredentials } from './git-progress.ts';
 import type { ProgressInfo } from './git-progress.ts';
@@ -101,21 +102,11 @@ function withProgress(repo: Repository): Repository & { progress: ProgressInfo |
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const NAME_RULE = 'Repository name can use only letters, numbers, dots, dashes and underscores.';
-const ADDRESS_RULE = 'Use an https or SSH address.';
 
 /** Why a name cannot be given to a new repository, or null. The name becomes a folder and a git argument. */
 function repoNameProblem(name: string): string | null {
   return /^[A-Za-z0-9._-]{1,120}$/.test(name) && !name.startsWith('-') && !['.', '..', '.git'].includes(name.toLowerCase())
     ? null : NAME_RULE;
-}
-
-/** Why an address cannot be cloned from, or null. Folders on this machine need PORTAL_ALLOW_LOCAL_REPOS=1. */
-function repoAddressProblem(url: string): string | null {
-  if (/^(https|ssh):\/\/[^/-]/i.test(url) && URL.canParse(url)) return null;
-  if (/^git@[A-Za-z0-9][A-Za-z0-9.-]*:[^:]/.test(url)) return null;
-  if (process.env.PORTAL_ALLOW_LOCAL_REPOS === '1' &&
-      (path.isAbsolute(url) || /^(file:\/\/|http:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/])/i.test(url))) return null;
-  return ADDRESS_RULE;
 }
 
 /** Two repositories with one name would share one folder (and file systems ignore case). */
@@ -128,8 +119,9 @@ const NAME_TAKEN = 'This project already has a repository with that name.';
 function repoCloneDir(projectSlug: string, repoName: string): string {
   const base = path.resolve(config.dataDir, 'projects', projectSlug, 'repos');
   const dir = path.resolve(base, repoName);
-  // Rows saved before names were checked may point elsewhere.
-  if (path.dirname(dir) !== base) {
+  // Rows saved before names were checked (owner/repo is fine) may point outside, or at the repos folder itself.
+  const inside = path.relative(base, dir);
+  if (!inside || inside === '..' || inside.startsWith('..' + path.sep) || path.isAbsolute(inside)) {
     throw badRequest(`The repository name "${repoName}" cannot be used as a folder. Remove the repository and add it again with another name.`);
   }
   return dir;
@@ -144,6 +136,15 @@ function repoCloneDir(projectSlug: string, repoName: string): string {
  */
 export function repoRefDir(projectSlug: string, repoName: string): string {
   return repoCloneDir(projectSlug, repoName);
+}
+
+/** Deletes the portal's own clone, never through a link. */
+async function removeReferenceClone(projectSlug: string, dir: string): Promise<void> {
+  const base = path.resolve(config.dataDir, 'projects', projectSlug, 'repos');
+  if (await fsp.realpath(dir) !== path.join(await fsp.realpath(base), path.relative(base, dir))) {
+    throw new Error('The folder of this repository is a link, so the old clone was not replaced. Remove the link and sync again.');
+  }
+  await fsp.rm(dir, { recursive: true, force: true });
 }
 
 async function refreshChecklistAfterSync(projectId: string, slug: string): Promise<void> {
@@ -383,7 +384,7 @@ async function getCloneEnv(repo: Repository): Promise<Record<string, string>> {
   // A CodeCommit repository clones with the project's default AWS account (Project settings → AWS) when it has usable keys:
   // refreshing the keys there is enough, no Git connection is needed. Other hosts and projects without such an
   // account fall through to the repository's Git connection.
-  if (repo.project_id && /git-codecommit(-fips)?\.[^.]+\.(vpce\.)?amazonaws\.com/.test(repo.url)) {
+  if (repo.project_id && isCodeCommitUrl(repo.url)) {
     try {
       const { readDefaultId } = await import('./project-aws.ts');
       const accountId = readDefaultId(String(repo.project_id));
@@ -494,6 +495,7 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
   // default branch. Nothing is stored on this machine.
   if (process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.PORTAL_REPO_SYNC_MODE === 'check') {
     try {
+      repoCloneDir(slug, repo.name); // nothing is cloned here, but an unusable name must not read as Ready
       const branchRef = repo.default_branch ? `refs/heads/${repo.default_branch}` : 'HEAD';
       const out = await spawnGit(['ls-remote', '--exit-code', '--symref', '--', repo.url, branchRef], os.tmpdir(), cloneEnv, 30_000);
       const m = out.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD/m);
@@ -519,6 +521,12 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
 
   try {
     const cloneDir = repoCloneDir(slug, repo.name); // inside the try: an unusable name is recorded on the repository
+    // Removed and added again with another address: the old clone holds the other repository's code.
+    if (fs.existsSync(path.join(cloneDir, '.git'))) {
+      const origin = await spawnGit(['config', '--get', 'remote.origin.url'], cloneDir).catch(() => '');
+      if (origin && origin !== repo.url) await removeReferenceClone(slug, cloneDir);
+    }
+
     if (fs.existsSync(path.join(cloneDir, '.git'))) {
       // A clone interrupted before setting up origin can leave no fetch refspec.
       const fetchSpec = '+refs/heads/*:refs/remotes/origin/*';
@@ -594,6 +602,7 @@ registerBackgroundJob('repo-sync', async (a) => { await performSync(String(a.rep
 const emptyMessage = 'This repository is empty.';
 
 async function describeSyncError(repo: Repository, env: Record<string, string>, message: string) {
+  if (/returned error: 30[12378]/.test(message)) return message + ' The address redirects: use the address it redirects to (often the one ending in .git).';
   if (!/Remote branch .* not found|no commit|git exited with 2\b/i.test(message)) return message;
   const refs = await spawnGit(['ls-remote', '--', repo.url], os.tmpdir(), env, 15000).catch(() => null);
   return refs === '' ? emptyMessage : message;
@@ -755,7 +764,13 @@ export function registerRepoRoutes(): void {
     if (problem) { sendJson(res, 400, { error: problem }); return; }
     if (await nameTaken(req.params.id, name)) { sendJson(res, 409, { error: NAME_TAKEN }); return; }
 
-    const connectionId = typeof body.connectionId === 'string' ? body.connectionId.trim() : null;
+    const connectionId = (typeof body.connectionId === 'string' && body.connectionId.trim()) || null;
+    if (connectionId) {
+      const conn = await requireConnectionUse(req, res, connectionId);
+      if (!conn) return;
+      const hostProblem = connectionHostProblem(conn, url);
+      if (hostProblem) { sendJson(res, 400, { error: hostProblem }); return; }
+    }
 
     const id = generateId();
     const ts = now();
@@ -837,9 +852,9 @@ export function registerRepoRoutes(): void {
     }
 
     const slug = await getProjectSlug(req.params.id);
-    const isReclone = slug
-      ? fs.existsSync(path.join(repoCloneDir(slug, repo.name), '.git'))
-      : false;
+    let isReclone = false;
+    // An unusable name is not refused here: the sync records why on the repository.
+    try { isReclone = !!slug && fs.existsSync(path.join(repoCloneDir(slug, repo.name), '.git')); } catch { /* see above */ }
     const nextStatus = isReclone ? 'syncing' : 'cloning';
 
     await getGitReposRepository().updateStatus(repo.id, nextStatus, { lastError: null });
@@ -929,15 +944,8 @@ export function registerRepoRoutes(): void {
     if (repoList.length === 0) { sendJson(res, 400, { error: 'repos array is required and must not be empty' }); return; }
     if (repoList.length > 100) { sendJson(res, 400, { error: 'Cannot bulk-add more than 100 repos at once' }); return; }
 
-    // Verify connection exists and is accessible
-    const conn = await getGitConnectionsRepository().getById(connectionId);
-    if (!conn) { sendJson(res, 404, { error: 'Connection not found' }); return; }
-
-    // Access check: personal connections only usable by their owner
-    if (conn.scope === 'personal' && !req.user!.is_admin && conn.owner_id !== req.user!.id) {
-      sendJson(res, 403, { error: 'You do not have access to this connection' });
-      return;
-    }
+    const conn = await requireConnectionUse(req, res, connectionId);
+    if (!conn) return;
 
     // Collect existing URLs in this project to detect duplicates
     const existingUrlList = await getGitReposRepository().listUrlsByProject(req.params.id);
@@ -961,7 +969,7 @@ export function registerRepoRoutes(): void {
         let name = typeof repoInput.name === 'string' ? repoInput.name.trim() : '';
         // The last part of the address; it works for git@host:owner/name too.
         if (!name) name = url.replace(/\/+$/, '').replace(/\.git$/, '').split(/[/:]/).pop() || 'repo';
-        const problem = repoNameProblem(name) ?? repoAddressProblem(url) ??
+        const problem = repoNameProblem(name) ?? repoAddressProblem(url) ?? connectionHostProblem(conn, url) ??
           (await nameTaken(req.params.id, name) ? NAME_TAKEN : null);
         if (problem) { errors.push({ url, error: problem }); continue; }
         const defaultBranch = typeof repoInput.defaultBranch === 'string' ? repoInput.defaultBranch.trim() : null;

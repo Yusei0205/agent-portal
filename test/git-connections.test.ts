@@ -390,7 +390,7 @@ describe('Git connection test — provider API', () => {
   });
 
   it('test returns 200 ok=false for generic git without url body (bug 6 fix)', async () => {
-    const connId = await createConn(baseUrl, adminCookie, 'git', { username: 'u', password: 'p' });
+    const connId = await createConn(baseUrl, adminCookie, 'git', { host: 'git.example.com', username: 'u', password: 'p' });
 
     const r = await fetchJson(baseUrl, `/api/git-connections/${connId}/test`, {
       method: 'POST',
@@ -591,7 +591,7 @@ describe('Repository discovery — GET /api/git-connections/:id/repos', () => {
   });
 
   it('returns 400 for unsupported provider (git)', async () => {
-    const connId = await createConn(baseUrl, adminCookie, 'git', { username: 'u', password: 'p' });
+    const connId = await createConn(baseUrl, adminCookie, 'git', { host: 'git.example.com', username: 'u', password: 'p' });
     const r = await fetchJson(baseUrl, `/api/git-connections/${connId}/repos`, { cookie: adminCookie });
     assert.equal(r.status, 400);
   });
