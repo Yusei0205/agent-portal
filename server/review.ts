@@ -126,6 +126,8 @@ export interface MergeVerdict {
   worstSeverity: Severity | null;
   reason: string;
   activeFindings: number;
+  /** A branch scan that read some files only in part: which ones. The verdict is never shown without it. */
+  partial?: string;
 }
 
 type MergeStrategy = 'squash' | 'merge';
@@ -222,6 +224,17 @@ export function computeCost(
  *   'none'     → only zero-finding reviews pass
  */
 export function computeMergeVerdict(
+  review: Pick<Review, 'status'> & { scan_id?: string | null; summary?: string | null },
+  findings: Pick<Finding, 'accepted' | 'severity'>[],
+  threshold: MergeThreshold,
+): MergeVerdict {
+  const verdict = verdictOf(review, findings, threshold);
+  // A branch scan's review holds in its summary the files it read only in part.
+  const partial = review.scan_id ? review.summary : null;
+  return partial ? { ...verdict, partial, reason: `${verdict.reason}. ${partial}` } : verdict;
+}
+
+function verdictOf(
   review: Pick<Review, 'status'>,
   findings: Pick<Finding, 'accepted' | 'severity'>[],
   threshold: MergeThreshold,
@@ -934,6 +947,48 @@ function readFindingsReport(text: string): { found: boolean; findings: Array<Par
   return { found: findings.length > 0, findings };
 }
 
+/** The JSON list from the first `[` to the last `]` of a text, with where it stood; null when that is not one list. */
+function jsonList(text: string): { items: unknown[]; before: string; after: string } | null {
+  const from = text.indexOf('['), to = text.lastIndexOf(']');
+  if (from < 0 || to < from) return null;
+  try {
+    const items = JSON.parse(text.slice(from, to + 1)) as unknown;
+    return Array.isArray(items) ? { items, before: text.slice(0, from), after: text.slice(to + 1) } : null;
+  } catch { return null; }
+}
+
+/**
+ * One file's reply to a branch scan. Stricter than readFindingsReport, because a file counted as reviewed can make a
+ * branch mergeable: when in doubt, `found` is false. An empty list counts only when the reply starts or ends with it,
+ * and not when it ends an assignment or a property (quoted code, or a cut-off finding).
+ */
+function readScanReply(text: string): { found: boolean; findings: Array<Partial<Finding>> } {
+  const none = { found: false, findings: [] };
+  // A closing fence at the end of the reply is complete, so its content is read on its own (prose before it may hold brackets).
+  const fenced = text.match(/```[a-z]*[ \t]*\n((?:(?!```)[\s\S])*)```[\s.]*$/i)?.[1];
+  const list = (fenced === undefined ? null : jsonList(fenced)) ?? jsonList(text);
+  if (!list) {
+    const table = text.includes('[') ? [] : parseFindingsFromMarkdown(text);
+    return { found: table.length > 0, findings: table };
+  }
+  if (!list.items.length) {
+    const starts = /^\s*(```[a-z]*\s*|`)?$/i.test(list.before);
+    // {"findings": []} as the whole reply, fenced or not.
+    const wrapped = /^\s*(```[a-z]*\s*)?\{\s*"(findings|results)"\s*:\s*$/i.test(list.before) && /^\s*\}[\s`.]*$/.test(list.after);
+    // `string[]` is a type, not the reply's list.
+    const ends = /^[\s`.]*$/.test(list.after) && !/((=|":)\s*`?|[\w\])])$/.test(list.before);
+    return starts || wrapped || ends ? { found: true, findings: [] } : none;
+  }
+  // A line number that is not one is no line number, not a reason to lose the finding.
+  const items = list.items.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const { line, line_number: lineNumber, ...rest } = item as Record<string, unknown>;
+    const n = Number(line ?? lineNumber);
+    return Number.isInteger(n) && n > 0 ? { ...rest, line: n } : rest;
+  });
+  try { return { found: true, findings: normalizeReviewFindings(items) }; } catch { return none; }
+}
+
 function parseFindingsFromMarkdown(text: string): Array<Partial<Finding>> {
   const findings: Array<Partial<Finding>> = [];
   const rowRe = /^\|(.+)\|$/gm;
@@ -1017,7 +1072,7 @@ export async function processReviewReport(reviewId: string, workDir?: string, re
     }
   }
 
-  const { found: reported, findings: parsed } = readFindingsReport(text);
+  const { found: reported, findings: parsed } = reply === undefined ? readFindingsReport(text) : readScanReply(text);
 
   const existing = await reviewsRepo.listFindings(reviewId);
   const existingKeys = new Set(
@@ -1582,7 +1637,7 @@ export function registerReviewRoutes(): void {
       return {
         id: r.id, project_id: r.project_id, base_ref: r.base_ref, head_ref: r.head_ref,
         pr_number: r.pr_number, repo_id: r.repo_id, repo_name: repoName, status: r.status,
-        finding_count: findings.length, verdict: verdict.verdict, estimatedUsd,
+        finding_count: findings.length, verdict: verdict.verdict, partial: verdict.partial, estimatedUsd,
         merged_at: r.merged_at, created_at: r.created_at,
       };
     }));
@@ -2334,6 +2389,7 @@ export function registerReviewRoutes(): void {
       ['Model', review.model_id ?? ''],
       ['Status', review.status],
       ['Merge Verdict', verdict.verdict],
+      ...(verdict.partial ? [['Read only in part', verdict.partial]] : []),
       ['Estimated Cost (USD)', estimatedUsd.toFixed(6)],
       ['Cache Saved (USD)', cacheSavedUsd.toFixed(6)],
       ['Created At', review.created_at],
@@ -2394,7 +2450,7 @@ export function registerReviewRoutes(): void {
       `- **Dest Commit**: ${review.dest_sha ?? 'N/A'}`,
       `- **Model**: ${review.model_id ?? 'N/A'}`,
       `- **Status**: ${review.status}`,
-      `- **Merge Verdict**: ${verdict.verdict}`,
+      `- **Merge Verdict**: ${verdict.verdict}${verdict.partial ? `. ${verdict.partial}` : ''}`,
       `- **Estimated Cost**: $${estimatedUsd.toFixed(6)} (estimated)`,
       `- **Cache Saved**: $${cacheSavedUsd.toFixed(6)}`,
       `- **Created At**: ${review.created_at}`,

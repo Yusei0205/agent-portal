@@ -46,9 +46,11 @@ function StatTile({ label, value, sub, icon }) {
 
 // ── Verdict badge ──────────────────────────────────────────────────────────────
 
-function VerdictBadge({ verdict }) {
+function VerdictBadge({ verdict, partial }) {
   if (verdict === 'mergeable') {
-    return <span className="badge badge-ok">Mergeable</span>;
+    return partial
+      ? <span className="badge badge-warn" title={partial}>Mergeable, partly read</span>
+      : <span className="badge badge-ok">Mergeable</span>;
   }
   if (verdict === 'blocked') {
     return <span className="badge badge-danger">Blocked</span>;
@@ -91,7 +93,7 @@ function RecentReviewRow({ review }) {
         <StatusBadge status={review.status} />
       </td>
       <td>
-        {review.verdict && <VerdictBadge verdict={review.verdict} />}
+        {review.verdict && <VerdictBadge verdict={review.verdict} partial={review.partial} />}
       </td>
       <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontSize: '0.84rem' }}>
         {fmtUsd(review.estimatedUsd)}

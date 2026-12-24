@@ -557,6 +557,9 @@ async function _doFetchFileContent(
   return '';
 }
 
+/** How much of one file the AI is given. */
+const SCAN_FILE_CHARS = 60_000;
+
 /** The reviewer's instructions and the file, as every provider is asked (the same for LiteLLM, Anthropic and a person's own engine). */
 export function buildScanPrompts(filePath: string, fileContent: string, backgroundText: string): { system: string; user: string } {
   const system = [
@@ -565,7 +568,7 @@ export function buildScanPrompts(filePath: string, fileContent: string, backgrou
     'severity must be one of: critical, high, medium, low, info.',
     backgroundText ? `\n\nBackground context:\n${backgroundText.slice(0, 12000)}` : '',
   ].join('');
-  const user = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, 60000)}\n\`\`\`\n\nReturn findings as JSON array only.`;
+  const user = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, SCAN_FILE_CHARS)}\n\`\`\`\n\nReturn findings as JSON array only.`;
   return { system, user };
 }
 
@@ -638,7 +641,7 @@ async function _doAnthropicReview(
     backgroundText ? `\n\nBackground context:\n${backgroundText.slice(0, 12000)}` : '',
   ].join('');
 
-  const userPrompt = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, 60000)}\n\`\`\`\n\nReturn findings as JSON array only.`;
+  const userPrompt = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, SCAN_FILE_CHARS)}\n\`\`\`\n\nReturn findings as JSON array only.`;
 
   const base = (opts.baseUrl ?? 'https://api.anthropic.com').replace(/\/$/, '');
   const resp = await fetch(`${base}/v1/messages`, {
@@ -815,6 +818,7 @@ async function runEstimation(scanId: string): Promise<void> {
     const { files, pinnedSha } = await _scanProviders.fetchFileTree(repoId, scan.branch, actorId, projectId);
 
     const filtered = files.filter((f) => matchesFilters(f.path, includePats, excludePats));
+    const excluded = files.length - filtered.length;
     const totalBytes = filtered.reduce((sum, f) => sum + f.size, 0);
     const estimatedTokens = filtered.reduce(
       (sum, f) => sum + Math.ceil(f.size / CHARS_PER_TOKEN) + TOKEN_OVERHEAD_PER_FILE,
@@ -826,22 +830,7 @@ async function runEstimation(scanId: string): Promise<void> {
     const estimatedCostUsd = (estimatedTokens / M) * (rateCard.inputUsd + rateCard.outputUsd * 0.3);
     const estimatedMinutes = (filtered.length * SECONDS_PER_FILE) / 60;
 
-    {
-      const current = await getScansRepository().getById(scanId);
-      if (current?.status === 'estimating') {
-        await getScansRepository().update(scanId, {
-          status: 'estimate_ready',
-          pinned_sha: pinnedSha,
-          estimated_files: filtered.length,
-          estimated_bytes: totalBytes,
-          estimated_tokens: estimatedTokens,
-          estimated_cost_usd: estimatedCostUsd,
-          estimated_minutes: estimatedMinutes,
-        });
-      }
-    }
-
-    // Pre-populate the file list for the estimate
+    // Pre-populate the file list before the estimate is shown as ready, so a confirmed scan finds it.
     if (filtered.length > 0) {
       const ts = now();
       const existing = new Set(
@@ -861,6 +850,22 @@ async function runEstimation(scanId: string): Promise<void> {
         });
       }
       await getScansRepository().update(scanId, { files_total: filtered.length });
+    }
+
+    {
+      const current = await getScansRepository().getById(scanId);
+      if (current?.status === 'estimating') {
+        await getScansRepository().update(scanId, {
+          status: 'estimate_ready',
+          pinned_sha: pinnedSha,
+          estimated_files: filtered.length,
+          estimated_bytes: totalBytes,
+          estimated_tokens: estimatedTokens,
+          estimated_cost_usd: estimatedCostUsd,
+          estimated_minutes: estimatedMinutes,
+          summary: excluded ? `${excluded} ${excluded === 1 ? 'file was' : 'files were'} left out by the include and exclude paths.` : null,
+        });
+      }
     }
   } catch (e: unknown) {
     const msg = scrubSecrets(e instanceof Error ? e.message : String(e));
@@ -954,10 +959,10 @@ async function runScan(scanId: string): Promise<void> {
   let filesDone = scan.files_done ?? 0;
   let budgetExhausted = false;
   let rawOutputAccumulator = '';
-  // A reply must hold a list of findings; an empty one on its own counts, prose does not.
-  const emptyList = /(^|\s)\[\s*\]\s*(```\s*)?($|\n)/;
   // Files an error kept from review. They stay pending, so Resume tries them again.
   let notReviewed = 0;
+  // Files the provider will not hand over at all: Resume cannot read them.
+  const refused: string[] = [];
   let firstError = '';
   const failedFile = (e: unknown) => {
     notReviewed++;
@@ -982,6 +987,8 @@ async function runScan(scanId: string): Promise<void> {
       if (!scan.pinned_sha) throw new Error('This scan has no pinned commit. Start a new scan.');
       fileContent = await _scanProviders.fetchFileContent(repoId, file.file_path, file.file_sha ?? '', actorId, projectId, scan.pinned_sha);
     } catch (e) {
+      const err = e as { message?: string; name?: string };
+      if (/HTTP (403|413)\b/.test(err.message ?? '') || err.name === 'FileTooLargeException') refused.push(file.file_path);
       failedFile(e);
       continue;
     }
@@ -1032,21 +1039,32 @@ async function runScan(scanId: string): Promise<void> {
       } else {
         throw new Error('No AI provider is set up for this scan. Add a sign-in in My sign-ins › AI engines, or ask an admin to set up the portal provider.');
       }
+      // The reply was paid for, whatever it turns out to hold.
+      tokensUsed += fileTokens;
+      await getScansRepository().update(scanId, { tokens_used: tokensUsed });
+
       // Findings are read per file: read all at once, only the first file's list is found.
       const { reported } = await processReviewReport(reviewId, undefined, reviewText);
-      if (!reported && !emptyList.test(reviewText)) throw new Error('The AI reply held no list of findings.');
+      if (!reported) throw new Error('The AI reply held no list of findings.');
     } catch (e) {
+      // The reply is kept with the review, so a person can read what the AI said.
+      if (reviewText) rawOutputAccumulator += `\n\n<!-- file: ${file.file_path} (not reviewed) -->\n${scrubSecrets(reviewText).slice(0, 20_000)}`;
       failedFile(e);
       continue;
     }
 
     rawOutputAccumulator += `\n\n<!-- file: ${file.file_path} -->\n${reviewText}`;
-
-    tokensUsed += fileTokens;
     filesDone++;
 
+    if (fileContent.length > SCAN_FILE_CHARS) {
+      const note = (await getReviewsRepository().getById(reviewId))?.summary;
+      await getReviewsRepository().update(reviewId, {
+        summary: note ? `${note}, ${file.file_path}` : `Read only in part (the first ${SCAN_FILE_CHARS.toLocaleString('en-US')} characters): ${file.file_path}`,
+      });
+    }
+
     await getScansRepository().updateFile(file.id, { status: 'done', tokens_used: fileTokens, done_at: now() });
-    await getScansRepository().update(scanId, { tokens_used: tokensUsed, files_done: filesDone });
+    await getScansRepository().update(scanId, { files_done: filesDone });
   }
 
   // Keep the replies with the linked review record
@@ -1059,8 +1077,9 @@ async function runScan(scanId: string): Promise<void> {
   }
 
   // A scan with a file left unreviewed by an error is Failed, so its review gives no merge verdict.
+  const exclude = refused.length ? ` Start a new scan that excludes ${refused.slice(0, 5).join(', ')}; Resume alone will not read ${refused.length === 1 ? 'it' : 'them'}.` : '';
   const failReason = notReviewed
-    ? `${notReviewed} ${notReviewed === 1 ? 'file was' : 'files were'} not reviewed: ${firstError}`
+    ? `${notReviewed} ${notReviewed === 1 ? 'file was' : 'files were'} not reviewed: ${firstError}${exclude}`
     : budgetExhausted ? 'budget_exhausted'
       : filesDone ? null : 'No file had text to review.';
   const finalStatus = failReason ? 'failed' : 'completed';
@@ -1347,8 +1366,10 @@ export function registerScanRoutes(): void {
     const fakeCostInput = { input_tokens: scan.tokens_used ?? 0, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0 };
     const { estimatedUsd } = computeCost(fakeCostInput, rateCard);
 
+    const skippedFiles = (await getScansRepository().listFiles(scan.id)).filter((f) => f.status === 'skipped').length;
+    const partialNote = scan.review_id ? (await getReviewsRepository().getById(scan.review_id))?.summary ?? null : null;
     sendJson(res, 200, {
-      scan: { ...scan, estimatedRunUsd: estimatedUsd },
+      scan: { ...scan, estimatedRunUsd: estimatedUsd, skippedFiles, partialNote },
     });
   });
 

@@ -588,6 +588,19 @@ export default function BranchScanDetail({ projectId, scanId, user }) {
         </div>
       )}
 
+      {/* What the scan did not read */}
+      {(scan.partialNote || scan.summary || scan.skippedFiles > 0) && (
+        <div role="note" className="card" style={{ marginBottom: 16, fontSize: 13, overflowWrap: 'anywhere' }}>
+          {scan.partialNote && <p style={{ margin: 0, color: 'var(--warn)' }}>{scan.partialNote}</p>}
+          {scan.skippedFiles > 0 && (
+            <p style={{ margin: 0 }}>
+              {scan.skippedFiles} {scan.skippedFiles === 1 ? 'file was' : 'files were'} skipped (empty, binary, or text that is not UTF-8).
+            </p>
+          )}
+          {scan.summary && <p style={{ margin: 0 }}>{scan.summary}</p>}
+        </div>
+      )}
+
       {/* Estimate card */}
       <EstimateCard scan={scan} />
 

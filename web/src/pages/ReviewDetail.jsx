@@ -133,7 +133,7 @@ function VerdictBanner({ verdict, threshold, merged }) {
           style={{ color: isMergeable ? 'var(--ok)' : 'var(--danger)', flexShrink: 0 }}
         />
         <span style={{ fontWeight: 700, color: isMergeable ? 'var(--ok)' : 'var(--danger)' }}>
-          {isMergeable ? 'Mergeable' : 'Blocked'}
+          {isMergeable ? 'Mergeable' : 'Blocked'}{verdict.partial ? ' (some files read in part)' : ''}
         </span>
         {verdict.worstSeverity && (
           <SevBadge severity={verdict.worstSeverity} />
