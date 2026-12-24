@@ -19,13 +19,13 @@ async function pollUntil(check: () => boolean, timeoutMs = 5000): Promise<void> 
 }
 
 describe('scan prompts', () => {
-  it('asks for a JSON array of findings and carries the file and the background', () => {
+  it('asks for the reviewed-and-findings object and carries the file and the background', () => {
     const { system, user } = buildScanPrompts('src/a.ts', 'const x = 1;', 'Payments rules');
     assert.match(system, /senior code reviewer/);
     assert.match(system, /Background context:\nPayments rules/);
     assert.match(user, /Review this file: src\/a\.ts/);
     assert.match(user, /const x = 1;/);
-    assert.match(user, /JSON array only/);
+    assert.match(user, /JSON object only/);
     assert.doesNotMatch(buildScanPrompts('a', 'b', '').system, /Background/);
   });
   it('reads the sign-in out of an engine provider id', () => {

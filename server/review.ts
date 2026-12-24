@@ -947,20 +947,29 @@ function readFindingsReport(text: string): { found: boolean; findings: Array<Par
   return { found: findings.length > 0, findings };
 }
 
-/** The JSON list from the first `[` to the last `]` of a text, with where it stood; null when that is not one list. */
-function jsonList(text: string): { items: unknown[]; before: string; after: string } | null {
+/** The JSON list from the first `[` to the last `]` of a text; null when that is not one list. */
+function jsonList(text: string): unknown[] | null {
   const from = text.indexOf('['), to = text.lastIndexOf(']');
   if (from < 0 || to < from) return null;
   try {
     const items = JSON.parse(text.slice(from, to + 1)) as unknown;
-    return Array.isArray(items) ? { items, before: text.slice(0, from), after: text.slice(to + 1) } : null;
+    return Array.isArray(items) ? items : null;
   } catch { return null; }
 }
 
 /**
+ * Whether an empty list means "reviewed, nothing found". A refusal can hold one too, and so can the source it quotes, so
+ * the whole reply (a code fence around it aside) must be the asked-for object with "reviewed": true, or a bare list.
+ */
+function saysReviewed(text: string): boolean {
+  const whole = text.trim().replace(/^```(json)?\s*|\s*```$/gi, '');
+  if (/^`?\[\s*\]`?\.?$/.test(whole)) return true;
+  try { return (JSON.parse(whole) as { reviewed?: unknown } | null)?.reviewed === true; } catch { return false; }
+}
+
+/**
  * One file's reply to a branch scan. Stricter than readFindingsReport, because a file counted as reviewed can make a
- * branch mergeable: when in doubt, `found` is false. An empty list counts only when the reply starts or ends with it,
- * and not when it ends an assignment or a property (quoted code, or a cut-off finding).
+ * branch mergeable: when in doubt, `found` is false.
  */
 function readScanReply(text: string): { found: boolean; findings: Array<Partial<Finding>> } {
   const none = { found: false, findings: [] };
@@ -971,16 +980,9 @@ function readScanReply(text: string): { found: boolean; findings: Array<Partial<
     const table = text.includes('[') ? [] : parseFindingsFromMarkdown(text);
     return { found: table.length > 0, findings: table };
   }
-  if (!list.items.length) {
-    const starts = /^\s*(```[a-z]*\s*|`)?$/i.test(list.before);
-    // {"findings": []} as the whole reply, fenced or not.
-    const wrapped = /^\s*(```[a-z]*\s*)?\{\s*"(findings|results)"\s*:\s*$/i.test(list.before) && /^\s*\}[\s`.]*$/.test(list.after);
-    // `string[]` is a type, not the reply's list.
-    const ends = /^[\s`.]*$/.test(list.after) && !/((=|":)\s*`?|[\w\])])$/.test(list.before);
-    return starts || wrapped || ends ? { found: true, findings: [] } : none;
-  }
+  if (!list.length) return saysReviewed(text) ? { found: true, findings: [] } : none;
   // A line number that is not one is no line number, not a reason to lose the finding.
-  const items = list.items.map((item) => {
+  const items = list.map((item) => {
     if (!item || typeof item !== 'object') return item;
     const { line, line_number: lineNumber, ...rest } = item as Record<string, unknown>;
     const n = Number(line ?? lineNumber);

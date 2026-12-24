@@ -519,7 +519,11 @@ async function _doFetchFileContent(
       `https://api.github.com/repos/${ownerRepo.owner}/${ownerRepo.repo}/git/blobs/${sha}`,
       { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(15_000) },
     );
-    if (!resp.ok) throw new Error(`GitHub could not return the file (HTTP ${resp.status}).`);
+    if (!resp.ok) {
+      // GitHub also answers 403 for rate limits and lost access, which a Resume gets past; a file over its limit it never will.
+      const tooLarge = resp.status === 403 && (await resp.text()).includes('too_large');
+      throw new Error(`GitHub could not return the file (HTTP ${resp.status}${tooLarge ? ', too_large' : ''}).`);
+    }
     const data = await resp.json() as { content?: string; encoding?: string };
     if (data.encoding !== 'base64') throw new Error('GitHub returned the file without its content.');
     return Buffer.from((data.content ?? '').replace(/\n/g, ''), 'base64').toString('utf8');
@@ -564,11 +568,12 @@ const SCAN_FILE_CHARS = 60_000;
 export function buildScanPrompts(filePath: string, fileContent: string, backgroundText: string): { system: string; user: string } {
   const system = [
     'You are a senior code reviewer. Review the provided code file and identify security vulnerabilities, bugs, and code quality issues.',
-    'Return findings ONLY as a JSON array with objects: { file, line, severity, title, body }.',
+    'Return ONLY this JSON object: {"reviewed": true, "findings": [{ file, line, severity, title, body }]}.',
+    ' An empty findings array means you reviewed the file and found nothing. If you could not review the file, set "reviewed" to false.',
     'severity must be one of: critical, high, medium, low, info.',
     backgroundText ? `\n\nBackground context:\n${backgroundText.slice(0, 12000)}` : '',
   ].join('');
-  const user = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, SCAN_FILE_CHARS)}\n\`\`\`\n\nReturn findings as JSON array only.`;
+  const user = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, SCAN_FILE_CHARS)}\n\`\`\`\n\nReturn the JSON object only.`;
   return { system, user };
 }
 
@@ -634,14 +639,7 @@ async function _doAnthropicReview(
   backgroundText: string,
   opts: { apiKey: string; model: string; baseUrl?: string },
 ): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
-  const systemPrompt = [
-    'You are a senior code reviewer. Review the provided code file and identify security vulnerabilities, bugs, and code quality issues.',
-    'Return findings ONLY as a JSON array with objects: { file, line, severity, title, body }.',
-    'severity must be one of: critical, high, medium, low, info.',
-    backgroundText ? `\n\nBackground context:\n${backgroundText.slice(0, 12000)}` : '',
-  ].join('');
-
-  const userPrompt = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, SCAN_FILE_CHARS)}\n\`\`\`\n\nReturn findings as JSON array only.`;
+  const { system: systemPrompt, user: userPrompt } = buildScanPrompts(filePath, fileContent, backgroundText);
 
   const base = (opts.baseUrl ?? 'https://api.anthropic.com').replace(/\/$/, '');
   const resp = await fetch(`${base}/v1/messages`, {
@@ -988,7 +986,7 @@ async function runScan(scanId: string): Promise<void> {
       fileContent = await _scanProviders.fetchFileContent(repoId, file.file_path, file.file_sha ?? '', actorId, projectId, scan.pinned_sha);
     } catch (e) {
       const err = e as { message?: string; name?: string };
-      if (/HTTP (403|413)\b/.test(err.message ?? '') || err.name === 'FileTooLargeException') refused.push(file.file_path);
+      if (/too_large|HTTP 413\b/.test(err.message ?? '') || err.name === 'FileTooLargeException') refused.push(file.file_path);
       failedFile(e);
       continue;
     }
