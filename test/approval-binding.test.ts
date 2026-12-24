@@ -163,6 +163,10 @@ describe('Approval utility functions', () => {
     assert.equal(r.label, 'docs.example.com');
   });
 
+  it('rememberKey scopes a skill to that skill and its arguments', () => {
+    assert.notEqual(rememberKey('Skill', { skill: 'a' }).key, rememberKey('Skill', { skill: 'b' }).key);
+  });
+
   it('rememberKey falls back to tool for other tools', () => {
     const r = rememberKey('Write', { file_path: 'foo.txt' });
     assert.equal(r.scope, 'tool');

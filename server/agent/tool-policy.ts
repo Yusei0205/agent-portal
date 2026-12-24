@@ -340,6 +340,11 @@ export function rememberKey(toolName: string, input: Record<string, unknown>, wo
     const command = String(input.command ?? input.cmd ?? canonicalJson(input));
     return { key: `Bash\u0000${command}`, scope: 'command', label: command };
   }
+  // "For the rest of this run" covers the skill that was approved, not every skill.
+  if (toolName === 'Skill') {
+    const named = [input.skill, input.args].map((v) => String(v ?? ''));
+    return { key: `Skill\u0000${named.join('\u0000')}`, scope: 'command', label: named.join(' ').trim() };
+  }
   if (toolName === 'WebFetch' || toolName === 'web_fetch') {
     let host = '';
     try {
