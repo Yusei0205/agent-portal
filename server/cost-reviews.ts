@@ -26,6 +26,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { notResultDir } from './agent/runner-files.ts';
 import { router, sendJson } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
 import type { Row } from './db.ts';
@@ -528,7 +529,7 @@ export function findRunFile(workDir: string, name = COST_REVIEW_FILE): string | 
   const walk = (dir: string, depth: number): string | null => {
     if (depth > 3) return null;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (['.git', 'node_modules', 'repos'].includes(entry.name)) continue;
+      if (entry.isDirectory() && notResultDir(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isFile() && entry.name === name) return full;
       if (entry.isDirectory()) {

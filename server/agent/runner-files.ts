@@ -296,6 +296,9 @@ export function createFileReceiver(workDir: string, onWritten?: (abs: string) =>
 /** Folders of the work folder whose files are sent to the runner before the agent starts. */
 export const INPUT_DIRS = ['attachments', 'docs/md'] as const;
 
+/** A folder of a run that never holds the run's result: what it was given, repository copies and instruction folders. */
+export const notResultDir = (name: string): boolean => name.startsWith('.') || ['attachments', 'node_modules', 'repos'].includes(name);
+
 export const INPUT_FILE_EXTS = new Set([
   '.md', '.txt', '.csv', '.json', '.yaml', '.yml', '.html', '.pdf', '.docx', '.xlsx', '.pptx', '.zip',
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.drawio', '.mmd',

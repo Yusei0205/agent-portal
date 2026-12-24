@@ -197,8 +197,12 @@ export async function processPresentationOutput(workflowId: string, runId: strin
     if (fs.existsSync(workDir)) {
       let files = fs.readdirSync(workDir);
       // The agent writes deck.json; the portal builds the PowerPoint file from it (no make-doc command is needed on the runner).
-      if (!files.some((f) => f.endsWith('.pptx'))) {
-        const specName = files.find((f) => f === 'deck.json') ?? files.find((f) => /\.spec\.json$/.test(f));
+      // A later turn in the same folder leaves the first turn's file there, so the newest one counts.
+      const written = (f: string) => fs.statSync(path.join(workDir, f)).mtimeMs;
+      const newestPptx = () => files.filter((f) => f.endsWith('.pptx')).sort((a, b) => written(b) - written(a))[0];
+      const specName = files.find((f) => f === 'deck.json') ?? files.find((f) => /\.spec\.json$/.test(f));
+      const built = newestPptx();
+      if (!built || (specName && written(specName) > written(built))) {
         if (specName) {
           try {
             const spec = JSON.parse(fs.readFileSync(path.join(workDir, specName), 'utf8')) as { slides?: unknown };
@@ -213,7 +217,8 @@ export async function processPresentationOutput(workflowId: string, runId: strin
           }
         }
       }
-      const pptxFile = files.find((f) => f.endsWith('.pptx'));
+      // A newer deck.json that could not be built must not show the older file as this turn's deck.
+      const pptxFile = buildError ? undefined : newestPptx();
       if (pptxFile) {
         pptxPath = path.join(workDir, pptxFile);
 

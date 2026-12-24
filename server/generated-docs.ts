@@ -323,11 +323,11 @@ export async function processDocOutput(workflowId: string, runId: string, workDi
 
   // Only the file the agent was asked to write: a run folder also holds instruction files (CLAUDE.md, AGENTS.md).
   const mdPath = path.join(workDir, 'document.md');
-  if (!fs.existsSync(mdPath)) {
+  if (!fs.existsSync(mdPath) || !fs.readFileSync(mdPath, 'utf8').trim()) {
     // Nothing to download: say so instead of showing a document that cannot be opened.
     await getGeneratedDocRepository().update(String(d.id), {
       status: 'failed',
-      error: 'The agent finished without writing document.md, so there is no document. Try again, or choose a different model.',
+      error: 'The agent finished without writing anything into document.md, so there is no document. Try again, or choose a different model.',
     });
     return;
   }
@@ -571,12 +571,15 @@ export function registerGeneratedDocRoutes(): void {
 
     // A version stored from another file (an instruction file) with document.md beside it is read again from that
     // folder: no new agent run is needed.
-    const latest = rawAttachmentIds === null && d.latest_version_id
+    // Not while a run is active: that run's document must stay the one the page waits for.
+    const latest = rawAttachmentIds === null && d.latest_version_id && d.status !== 'generating'
       ? (await getGeneratedDocRepository().listVersions(String(d.id))).find((v) => v.id === d.latest_version_id) : null;
     if (latest?.md_path && latest.workflow_id && path.basename(String(latest.md_path)) !== 'document.md'
       && await restoreFile(path.join(path.dirname(String(latest.md_path)), 'document.md'))) {
       await getGeneratedDocRepository().update(String(d.id), { workflow_id: String(latest.workflow_id) });
       await processDocOutput(String(latest.workflow_id), '', path.dirname(String(latest.md_path)));
+      // Reading the old run again brings nothing newer, so a stale document stays stale.
+      await getGeneratedDocRepository().update(String(d.id), { stale: d.stale ? 1 : 0 });
       sendJson(res, 200, { workflowId: String(latest.workflow_id) });
       return;
     }
