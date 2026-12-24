@@ -217,8 +217,8 @@ export async function processPresentationOutput(workflowId: string, runId: strin
           }
         }
       }
-      // A newer deck.json that could not be built must not show the older file as this turn's deck.
-      const pptxFile = buildError ? undefined : newestPptx();
+      // A newer deck.json that could not be built keeps the earlier deck, with the reason beside it.
+      const pptxFile = newestPptx();
       if (pptxFile) {
         pptxPath = path.join(workDir, pptxFile);
 
@@ -240,7 +240,7 @@ export async function processPresentationOutput(workflowId: string, runId: strin
     preview_json: previewJson,
     stale: 0,
     status: pptxPath ? 'ready' : 'error',
-    error: pptxPath ? null : (buildError || 'The agent finished without producing a deck (no deck.json or .pptx file). Try again.'),
+    error: pptxPath ? (buildError ? `${buildError} The earlier deck is kept.` : null) : (buildError || 'The agent finished without producing a deck (no deck.json or .pptx file). Try again.'),
     updated_at: ts,
   });
 }

@@ -511,7 +511,7 @@ export function Presentations({ projectId }) {
                         {' '}{p.attachments.length}
                       </span>
                     )}
-                    {p.status === 'failed' && p.error && (
+                    {p.error && (
                       <div style={{ fontSize: '0.75rem', color: 'var(--danger)', marginTop: 2 }}>{p.error}</div>
                     )}
                   </td>
