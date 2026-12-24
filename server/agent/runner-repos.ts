@@ -107,6 +107,26 @@ export function parseRunnerRepos(
   return { ok: true, repos };
 }
 
+// Here, and not in ../repo-address.ts, because the runner images copy only the runner-*.ts files.
+/** The same HTTP(S) address with `.git` added (the one form GitLab does not redirect), or null when it already ends so. */
+export function dotGitForm(url: string): string | null {
+  return /^https?:\/\/[^?#]+$/i.test(url) && !/\.git\/*$/i.test(url) ? url.replace(/\/+$/, '') + '.git' : null;
+}
+
+/** git's report of a redirect it was told not to follow. */
+export const isRedirect = (error: unknown): boolean => /returned error: 30[12378]/.test(String((error as Error)?.message ?? error));
+
+/** Push to origin. A copy made before `.git` was added to its repository's address is redirected, so that form is tried once. */
+export async function pushToOrigin(push: (remote: string) => Promise<unknown>, originUrl: () => Promise<string>): Promise<void> {
+  try {
+    await push('origin');
+  } catch (e) {
+    const url = isRedirect(e) ? dotGitForm((await originUrl()).trim()) : null;
+    if (!url) throw e;
+    await push(url);
+  }
+}
+
 function runGit(args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, onStderr?: (chunk: string) => void): Promise<{ code: number; err: string; signal?: string }> {
   return new Promise((resolve) => {
     const proc = spawn('git', args, { cwd, env, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -184,6 +204,9 @@ async function refreshExisting(
 ): Promise<void> {
   const env = gitEnv(repo);
   const branch = repo.branch ?? '';
+  // A copy made before `.git` was added to the repository's address: point it at the saved one.
+  const origin = (await gitOut([...trust, 'config', '--get', 'remote.origin.url'], dest, env)).trim();
+  if (dotGitForm(origin) === repo.url) await runGit([...trust, 'config', 'remote.origin.url', repo.url], dest, env, 30_000);
   const out = await gitOut([...trust, 'status', '--porcelain'], dest, env);
   const ahead = branch ? await gitOut([...trust, 'rev-list', '--count', `origin/${branch}..HEAD`], dest, env) : '0';
   if (out.trim() !== '' || (ahead.trim() !== '' && ahead.trim() !== '0')) {

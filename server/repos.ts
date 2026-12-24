@@ -464,17 +464,15 @@ async function getCloneEnv(repo: Repository): Promise<Record<string, string>> {
 export const _getCloneEnv = getCloneEnv;
 
 /**
- * With a sign-in, redirects are not followed. GitLab redirects an address without .git to the one with it, so
- * that one form is tried and, when it works, saved: sessions and the cloud clone from the saved address.
+ * With a sign-in, redirects are not followed. GitLab redirects an address without .git to the one with it, so after a
+ * redirect that one form is tried and, when it works, saved: sessions and the cloud clone from the saved address.
+ * A saved address ends in .git, so this answers true once at most.
  */
-async function addDotGit(repo: Repository, env: Record<string, string>): Promise<void> {
+async function addDotGit(repo: Repository, env: Record<string, string>): Promise<boolean> {
   const url = dotGitForm(repo.url);
-  if (!url || !Object.values(env).includes('http.followRedirects')) return;
-  const reach = (address: string) => spawnGit(['ls-remote', '--', address], os.tmpdir(), env, 30_000);
-  const redirected = await reach(repo.url).then(() => false, isRedirect);
-  if (!redirected || !await reach(url).then(() => true, () => false)) return;
+  if (!url || !await spawnGit(['ls-remote', '--', url], os.tmpdir(), env, 30_000).then(() => true, () => false)) return false;
   await getGitReposRepository().updateStatus(repo.id, repo.status, { url });
-  repo.url = url;
+  return true;
 }
 
 /** Background clone/sync operation. Updates status in the database. */
@@ -506,7 +504,6 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
   }
 
   const cloneEnv = await getCloneEnv(repo);
-  await addDotGit(repo, cloneEnv);
 
   // In the cloud the agents clone the repository themselves inside their own microVM, and Lambda's disk is
   // temporary and small, so "adding" a repository only checks that the portal can reach it and finds its
@@ -524,6 +521,10 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
       });
       await refreshChecklistAfterSync(repo.project_id, slug);
     } catch (e: unknown) {
+      if (isRedirect(e) && await addDotGit(repo, cloneEnv)) {
+        syncInFlight.delete(repoId);
+        return await performSync(repoId, projectId);
+      }
       const raw = e instanceof Error ? e.message : String(e);
       await getGitReposRepository().updateStatus(repoId, 'error', {
         lastError: await describeSyncError(repo, cloneEnv, `Could not reach the repository: ${raw}`.replace(/https?:\/\/[^@\s]*@/g, 'https://').slice(0, 500)),
@@ -598,6 +599,10 @@ async function performSync(repoId: string, projectId: string): Promise<void> {
     }, 2000);
 
   } catch (e: unknown) {
+    if (isRedirect(e) && await addDotGit(repo, cloneEnv)) {
+      syncInFlight.delete(repoId);
+      return await performSync(repoId, projectId);
+    }
     const raw = e instanceof Error ? e.message : String(e);
     // Enrich error with the phase context so users know where it failed
     const snap = tracker.snapshot;

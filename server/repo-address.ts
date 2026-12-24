@@ -31,9 +31,4 @@ export function onHost(url: string, host: string): boolean {
   return !!u && !url.includes('\\') && URL.parse(`${u.protocol}//${host}`)?.host === u.host;
 }
 
-/** The same http(s) address ending in .git, or null when there is nothing to add. GitLab redirects one to the other. */
-export function dotGitForm(url: string): string | null {
-  return /^https?:\/\/[^?#]+$/i.test(url) && !/\.git\/*$/i.test(url) ? url.replace(/\/+$/, '') + '.git' : null;
-}
-
-export const isRedirect = (error: unknown): boolean => /returned error: 30[12378]/.test(String((error as Error)?.message ?? error));
+export { dotGitForm, isRedirect } from './agent/runner-repos.ts';

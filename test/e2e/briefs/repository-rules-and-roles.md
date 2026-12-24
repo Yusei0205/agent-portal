@@ -72,3 +72,5 @@ On screen for a viewer:
 
 `GET /api/projects/:id` answers `can_edit: false` for a viewer and `true` for the others.
 
+
+A session whose repository copy was made before `.git` was added to the address still opens a pull request and takes updates (the host redirects the old address).

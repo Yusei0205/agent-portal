@@ -14,6 +14,7 @@ import { getDiagramRepository } from './repositories/diagrams-data.ts';
 import { getGeneratedDocRepository } from './repositories/generated-docs-data.ts';
 import { getPresentationRepository } from './repositories/presentations-data.ts';
 import path from 'node:path';
+import { pushToOrigin } from './agent/runner-repos.ts';
 import { one, all, run as dbRun } from './db.ts';
 import type { Row } from './db.ts';
 import { now } from './util.ts';
@@ -353,7 +354,10 @@ async function recordReviewFixes(review: { id: string; repo_id: string | null; h
     await git(['merge-base', '--is-ancestor', review.source_sha, head]).catch(() => { throw new Error('The reviewer rewrote the reviewed commits, so nothing was pushed.'); });
     const settings = getPullRequestSettings(String(workflow.project_id ?? ''));
     if (isProtectedBranch(review.head_ref, settings.protectedBranches, String((repo.record as any).default_branch || '') || null)) throw new Error(`Refusing to push reviewer fixes to protected branch ${review.head_ref}.`);
-    await git(['-c', 'push.followTags=false', 'push', '--no-verify', '--no-follow-tags', 'origin', `${head}:refs/heads/${review.head_ref}`], repo.env);
+    await pushToOrigin(
+      (remote) => git(['-c', 'push.followTags=false', 'push', '--no-verify', '--no-follow-tags', remote, `${head}:refs/heads/${review.head_ref}`], repo.env),
+      () => git(['config', '--get', 'remote.origin.url']),
+    );
     result.pushedSha = head;
   } catch (e) {
     result.error = scrubSecrets(e instanceof Error ? e.message : String(e)).slice(0, 500);
