@@ -209,7 +209,7 @@ function failed(message: string): PullRequestError {
 const CODECOMMIT_HOST_RE = /git-codecommit(-fips)?\.([a-z0-9-]+)\.(vpce\.)?amazonaws\.com/;
 const CODECOMMIT_GRC_RE = /^codecommit:(?::([a-z0-9-]+))?\/\/(?:[A-Za-z0-9_-]+@)?([A-Za-z0-9_.-]+)$/;
 
-function hostKind(repo: Repository): 'github' | 'codecommit' | null {
+export function hostKind(repo: Repository): 'github' | 'codecommit' | null {
   const url = repo.url ?? '';
   if (repo.provider === 'github' || /^https:\/\/github\.com\//i.test(url)) return 'github';
   if (repo.provider === 'codecommit' || CODECOMMIT_HOST_RE.test(url) || CODECOMMIT_GRC_RE.test(url)) return 'codecommit';
