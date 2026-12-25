@@ -347,6 +347,9 @@ e2e('owner, editor, viewer, admin and a stranger see their own rights on each se
   ] as const) {
     const page = await open(portal, '', who);
     const goto = async (path: string, title: string) => { await page.goto(`/${P}/${path}`); await page.reload(); await h1(page, title); await page.waitForTimeout(800); };
+    const reads = role === 'viewer';
+    const why: number[] = []; // the one line that says a viewer can only read, on every page but Pull requests
+    const explained = async () => why.push(await page.getByText('You can read this project. Editors and owners can make changes.').count());
     const n = (name: string | RegExp) => page.getByRole('main').getByRole('button', { name, exact: true }).count();
 
     await goto(`settings/team/${editor.id}`, 'Team and permissions');
@@ -358,15 +361,22 @@ e2e('owner, editor, viewer, admin and a stranger see their own rights on each se
       rulesControls: rulesControls > 0,
       refusal: await page.getByText('Only project owners can see and change permission rules.').count(),
     };
+    await explained();
     await goto('settings/aws', 'AWS');
+    await page.getByText('Sandbox').first().waitFor();
     const aws = { add: await n('Add AWS account'), edit: await n('Edit'), remove: await n('Remove') };
+    if (reads) assert.equal(await n('Use for agents'), 0, 'a viewer can pick the account agents use');
+    await explained();
     await goto('settings/alerts', 'Alerts');
     const alerts = { save: await n('Save settings'), chatUrl: await page.getByLabel('Chat webhook URL').count() };
+    await explained();
     await goto('settings/pull-requests', 'Pull requests');
+    assert.equal(await page.getByText('You can read this project. Editors and owners can make changes.').count(), 0, 'Pull requests keeps its own wording');
     const boxes = await page.getByRole('main').getByRole('checkbox').all();
     const pr = { boxes: boxes.length, enabled: (await Promise.all(boxes.map((b) => b.isEnabled()))).filter(Boolean).length };
     await goto('readiness', 'Readiness');
     await page.getByRole('heading', { name: 'Deployment & security' }).waitFor();
+    await explained();
     const readiness = { add: await n('Add requirement'), generate: await n('Regenerate') + await n('Generate checklists'), save: await n('Save changes') };
     await goto('autofix', 'Auto-fix');
     await page.getByRole('radiogroup', { name: 'Mode' }).waitFor();
@@ -375,18 +385,22 @@ e2e('owner, editor, viewer, admin and a stranger see their own rights on each se
       save: await n('Save policy'), pause: await page.getByRole('switch', { name: /Auto-fix/ }).count(), rotate: await n('Rotate secret'),
       tabs: await page.getByRole('main').getByRole('tab').count(),
     };
+    if (reads) assert.equal(await n('Add'), 0, 'a viewer can add a kind or a protected path');
+    await explained();
     await goto('pipelines', 'Pipelines');
     await page.getByRole('link', { name: 'Alert settings' }).waitFor();
     const pipelines = { save: await n('Save settings'), chatUrl: await page.getByLabel('Chat webhook URL').count() };
-    actual[role] = { team, aws, alerts, pr, readiness, autofix, pipelines };
+    await explained();
+    actual[role] = { team, aws, alerts, pr, readiness, autofix, pipelines, why };
     expected[role] = {
-      team: { list: 1, addMember: 1, roleSelect: +rights.manage, remove: +rights.manage, rulesControls: rights.rules, refusal: +!rights.rules },
-      aws: { add: 1, edit: 1, remove: 1 },
+      team: { list: 1, addMember: +!reads, roleSelect: +rights.manage, remove: +rights.manage, rulesControls: rights.rules, refusal: +!rights.rules },
+      aws: { add: +!reads, edit: +!reads, remove: +!reads },
       alerts: { save: +rights.alerts, chatUrl: +rights.alerts },
       pr: { boxes: 3, enabled: rights.pr ? 3 : 0 },
       readiness: { add: +rights.readiness, generate: +rights.readiness, save: +rights.readiness },
       autofix: { modes: rights.manage, save: +rights.manage, pause: +rights.manage, rotate: +rights.manage, tabs: 0 },
       pipelines: { save: 0, chatUrl: 0 },
+      why: Array(6).fill(+reads),
     };
     await portal.artifacts.screenshot(page, `${role} pull requests`);
   }
@@ -402,13 +416,10 @@ e2e('owner, editor, viewer, admin and a stranger see their own rights on each se
   }
   assert.equal((await viewer.api.post(`/api/projects/${id}/aws-accounts`, { name: 'Sneaky', region: 'ap-southeast-1', accessKeyId: 'AKIAEXAMPLE111111111', secretAccessKey: 'not-a-real-secret-111111' })).status, 403, 'a viewer added an AWS account');
 
-  // a viewer's refused action on the page shows its message and changes nothing
-  const v = await open(portal, `${P}/settings/aws`, viewer);
-  await h1(v, 'AWS');
-  await v.getByRole('main').getByRole('button', { name: 'Remove' }).click();
-  await v.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
-  await v.getByRole('alert').first().waitFor();
-  assert.equal((await portal.api.get(`/api/projects/${id}/aws-accounts`)).body.accounts.length, 1);
+  // the viewer has no Remove button; the server refuses the request too, and the account stays
+  const [account] = (await portal.api.get(`/api/projects/${id}/aws-accounts`)).body.accounts;
+  assert.equal((await viewer.api.delete(`/api/projects/${id}/aws-accounts/${account.id}`)).status, 403);
+  assert.deepEqual((await portal.api.get(`/api/projects/${id}/aws-accounts`)).body.accounts.map((x: any) => x.id), [account.id]);
 
   const s = await open(portal, '', stranger);
   for (const path of ['settings/team', 'settings/aws', 'settings/alerts', 'settings/pull-requests']) {
