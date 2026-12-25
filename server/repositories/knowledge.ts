@@ -110,6 +110,7 @@ export interface UpdateDocPatch {
   markdown_path?: string | null;
   error?: string | null;
   name?: string;
+  size_bytes?: number;
 }
 
 export interface CreateDecisionInput {

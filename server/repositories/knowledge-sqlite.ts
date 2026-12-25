@@ -106,6 +106,7 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
     if (patch.markdown_path !== undefined) { sets.push('markdown_path = ?'); vals.push(patch.markdown_path); }
     if (patch.error !== undefined) { sets.push('error = ?'); vals.push(patch.error); }
     if (patch.name !== undefined) { sets.push('name = ?'); vals.push(patch.name); }
+    if (patch.size_bytes !== undefined) { sets.push('size_bytes = ?'); vals.push(patch.size_bytes); }
     if (sets.length === 0) return;
     dbRun(`UPDATE knowledge_docs SET ${sets.join(', ')} WHERE id = ?`, ...(vals as string[]), id);
   }

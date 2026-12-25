@@ -78,7 +78,7 @@ export async function syncGeneratedDocToKnowledge(projectId: string, genDocId: s
     fs.writeFileSync(mdPath, markdown, 'utf8');
     await persistFile(mdPath, 'text/markdown');
     await repo.indexDoc(docId, projectId, markdown);
-    await repo.updateDoc(docId, { status: 'ready', markdown_path: mdPath, error: null, name: fileName });
+    await repo.updateDoc(docId, { status: 'ready', markdown_path: mdPath, error: null, name: fileName, size_bytes: Buffer.byteLength(markdown) });
     if (link.docId !== docId) await setLink(genDocId, gen.sources_json, { on: true, docId });
     emit(projectId, { type: 'knowledge:ready', docId });
     await onDocumentReady({ id: projectId, slug: project.slug }, docId, fileName, markdown).catch((e) => console.warn('[knowledge-from-code] search backends not updated:', e instanceof Error ? e.message : e));
