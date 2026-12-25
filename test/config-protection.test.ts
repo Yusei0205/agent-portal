@@ -158,6 +158,12 @@ test('symbolic links are followed: a link that points outside is outside', () =>
     assert.ok(!isReallyInsideDir(alias, path.join(real, 'docs', 'link', 'secret.txt')), 'the link that leads out stays refused');
     assert.ok(!isReallyInsideDir(alias, `${real}/../elsewhere`), '.. stays refused');
     fs.unlinkSync(alias);
+    // A link to a place that does not exist yet counts by where it leads; a loop counts as outside.
+    const link = (name: string, to: string) => { fs.symlinkSync(to, path.join(base, name)); return path.join(base, name); };
+    assert.ok(!isReallyInsideDir(base, link('later', path.join(outside, 'not-yet.txt'))), 'leads outside');
+    assert.ok(!isReallyInsideDir(base, link('hop', 'later')), 'through another link');
+    assert.ok(isReallyInsideDir(base, link('soon', 'docs/not-yet.txt')), 'leads inside');
+    assert.ok(!isReallyInsideDir(base, link('loop', 'loop')), 'a loop');
     assert.equal(
       realPath(path.join(base, 'docs', 'link', 'x')),
       path.join(fs.realpathSync.native(outside), 'x'),
