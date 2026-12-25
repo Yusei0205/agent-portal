@@ -933,10 +933,16 @@ function reportBlocks(text: string): Array<{ value?: any; raw: string }> {
   });
 }
 
-/** Every item with a severity of every JSON list in a reply: fenced or not, and under whatever key. */
+/**
+ * Every item with a severity of every JSON list in a reply: fenced or not. Lists of what was fixed are not findings. A
+ * `findings` list is taken as it stands; under any other key only what is a valid finding counts.
+ */
 function severityItems(text: string): unknown[] {
   const found: unknown[] = [];
+  let skipTo = 0;
   for (const { index } of text.matchAll(/\[(?=\s*\{)/g)) {
+    if (index < skipTo) continue;
+    const key = /"(\w+)"\s*:\s*$/.exec(text.slice(Math.max(0, index - 40), index))?.[1];
     let depth = 0, quoted = false;
     for (let i = index; i < text.length; i++) {
       const c = text[i];
@@ -944,12 +950,22 @@ function severityItems(text: string): unknown[] {
       else if (c === '"') quoted = true;
       else if (c === '[' || c === '{') depth++;
       else if ((c === ']' || c === '}') && !--depth) {
-        try { found.push(...(JSON.parse(text.slice(index, i + 1)) as unknown[]).filter((v) => v && typeof v === 'object' && 'severity' in v)); } catch { /* not a JSON list */ }
+        if (key === 'fixed' || key === 'resolved') skipTo = i;
+        else {
+          try {
+            const rated = (JSON.parse(text.slice(index, i + 1)) as unknown[]).filter((v) => v && typeof v === 'object' && 'severity' in v);
+            found.push(...(key === 'findings' ? rated : rated.filter(isFinding)));
+          } catch { /* not a JSON list */ }
+        }
         break;
       }
     }
   }
   return found;
+}
+
+function isFinding(item: unknown): boolean {
+  try { return normalizeReviewFindings([item]).length === 1; } catch { return false; }
 }
 
 /**
