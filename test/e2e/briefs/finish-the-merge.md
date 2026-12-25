@@ -17,7 +17,9 @@ The message is `No CI check ran on the reviewed commit <8 chars>, so the portal 
 - reviewer reported no passing check for this commit (also when only an earlier round had one): `the reviewer reported no passing check for this commit (a repository with no tests, build or lint has nothing to run)`;
 - reviewer reported a failed check: `the reviewer reported a failed check in review round <n> (<command>)`; a check that failed in an earlier round and passed again in this commit's review does not block;
 - the reviewer claims a pass the portal did not record (not run, failed, moved to the background, look-only such as `cat`, a git command, an install such as `npm ci`, `--version`, a command with `!`, `$(` or backticks, or a pipe other than `set -o pipefail && <command> | tail -N`): `the reviewer reported a passing check, but the portal has no record that it ran that command and it passed (...)`. A leading `cd <folder> &&`, `CI=1`-style settings, a trailing `2>&1` and a passed `a && b` chain (confirms `a` and `b`) are fine;
-- a failed check is settled only by a later pass of the same command in the same folder of the repository;
+- a failed check is settled only by a later pass of the same command in the same folder of the repository. The folder comes from the command's `cd` or the one the engine records beside it (Codex `cwd`). A report naming two folders for one command does not count a claim without a folder. A later run that never ended means not passed. `npm run` without a script, `npm ls`, `exit`, `make -n` and `env` are not checks, also with `sudo`, `env` or `time` in front;
+- a severity item under `fixed` or `resolved`, or a non-finding list elsewhere, never fails a review; a malformed item inside `findings` does;
+- when nothing was pushed, the message ends `Merge it yourself, or delete review <id> in Reviews and select Sync PR & review.`;
 - the setting is on: the message never tells the person to turn it on.
 
 Other refusals:
@@ -39,7 +41,7 @@ Other refusals:
 - fixes listed as fixed but no commit: `The reviewer reported <n> fix(es) but committed nothing, so the pull request is as it was reviewed. ...`.
 
 ## When the session's work cannot be looked at
-A later run (also a failed or stopped one) whose working copy is gone or unreachable: **Needs a person**, `The portal could not look at the session's work (<reason>), so it did not merge. Select Sync PR & review to look again.` It does not retry by itself; Sync does.
+A later run (also a failed or stopped one) whose working copy is gone or unreachable: **Needs a person**, `The portal could not look at the session's work (<reason>), so it did not merge. Select Sync PR & review to look again.` It tries three delivery ticks first (the status stays reviewing), then stops; Sync looks again. A session without autonomous delivery keeps **Awaiting approval**.
 
 ## With CI
 Passing CI on the reviewed commit merges; failing CI goes back to the agent. The refusals above for findings, running reviews, base branch and unpushed commits apply.

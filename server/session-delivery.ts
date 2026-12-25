@@ -46,6 +46,8 @@ export interface DeliveryRecord {
   capped?: boolean;
   /** The latest run's work could not be looked at; only running delivery again looks. */
   unseen?: boolean;
+  /** Failed looks at this run's work so far. */
+  looks?: { runId: string; count: number };
   /** When CI was first seen missing on the reviewed commit (no check run or status at all). */
   noChecksSince?: string | null;
   /** When a finished fix-mode review was first seen without its fix record (the portal may have stopped mid-push). */
@@ -71,6 +73,7 @@ export interface MergeProof {
   backfilled?: boolean;
 }
 /** Review rounds on one PR before the portal stops and asks a person (each reviewer push starts a fresh round). */
+const MAX_LOOKS = 3;
 export const MAX_REVIEW_ROUNDS = 4;
 /** How long a reviewed commit may have no CI at all, or a finished fix-mode review no fix record, before the portal asks a person instead of waiting. */
 export const NO_CI_GRACE_MS = 15 * 60_000;
@@ -132,10 +135,15 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
       if (!(await sessionDeliveries(id)).length) throw error;
       unreachable = scrubSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300).replace(/\.$/, '');
     }
-    // A repository that cannot be looked at is remembered for this run: looking again every tick would keep a cloud machine awake.
+    // A machine may still be waking, so a few ticks try again; then the run is remembered, as looking on would keep it awake.
     for (const d of await sessionDeliveries(id)) {
-      if (d.mergedAt || resolved.some((r) => String(r.record.id) === d.repoId && status?.repos?.some((repo: any) => repo.name === r.runnerName))) continue;
-      await save({ ...d, runId: run.id, unseen: true, state: 'needs-decision', message: `The portal could not look at the session's work (${unreachable}), so it did not merge. Select Sync PR & review to look again.` });
+      // Without hands-off delivery a person merges anyway, so the record stays as it is.
+      if (d.mergedAt || !sessionAutoMerge(id) || resolved.some((r) => String(r.record.id) === d.repoId && status?.repos?.some((repo: any) => repo.name === r.runnerName))) continue;
+      const count = !d.unseen && d.looks?.runId === run.id ? d.looks.count + 1 : 1;
+      const looks = { runId: run.id, count };
+      // Only a record with a review is retried by the tick, and an empty runId is what makes it look again.
+      if (d.reviewId && count < MAX_LOOKS) await save({ ...d, looks, runId: '', unseen: false, state: 'reviewing', message: `The portal could not look at the session's work yet (${unreachable}). It tries again.` });
+      else await save({ ...d, looks, runId: run.id, unseen: true, state: 'needs-decision', message: `The portal could not look at the session's work (${unreachable}), so it did not merge. Select Sync PR & review to look again.` });
     }
     for (const r of resolved) {
       let entry = status?.repos?.find((repo: any) => repo.name === r.runnerName);
@@ -289,8 +297,10 @@ export async function processPendingSessionMerges(): Promise<void> {
         else await save({ ...record, fixWaitSince: since, state: 'reviewing', message: 'The reviewer is finishing its fixes.' });
         continue;
       }
-      if (fix?.error) { await save({ ...record, state: 'needs-decision', message: `The reviewer's fixes could not be pushed: ${fix.error} A person must check the PR.` }); continue; }
-      if (fix?.unsaved) { await save({ ...record, state: 'needs-decision', message: `${fix.unsaved} A person must check the PR before it is merged.` }); continue; }
+      // With nothing pushed this review stays the one for this commit, so the message says how to leave it.
+      const wayOut = fix?.pushedSha ? '' : ` Merge it yourself, or delete review ${review.id.slice(0, 8)} in Reviews and select Sync PR & review.`;
+      if (fix?.error) { await save({ ...record, state: 'needs-decision', message: `The reviewer's fixes could not be pushed: ${fix.error} A person must check the PR.${wayOut}` }); continue; }
+      if (fix?.unsaved) { await save({ ...record, state: 'needs-decision', message: `${fix.unsaved} A person must check the PR before it is merged.${wayOut}` }); continue; }
       if (fix?.pushedSha) {
         staleSessions.add(w.id);
         await save({ ...record, state: 'reviewing', message: `The reviewer pushed ${fix.fixed.length || 'its'} fix${fix.fixed.length === 1 ? '' : 'es'} (${fix.pushedSha.slice(0, 8)}). A fresh review round checks them.` });

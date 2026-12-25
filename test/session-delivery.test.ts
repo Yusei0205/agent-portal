@@ -452,17 +452,34 @@ test('fixes the reviewer reports but did not commit are not merged without them,
   assert.match((await sessionDeliveries(session))[0].message, /committed nothing/);
 });
 
-test('a later run whose work cannot be looked at is looked at once, then asks a person', async () => {
+test('a later run whose work cannot be looked at is looked at three times, then asks a person', async () => {
   await setSessionAutoMerge(session, true);
   _setSessionDeliveryDeps({ ...baseStubs, review: async (input) => { const id = fixModeReview(input.sourceSha!); await saveReviewFixResult(id, fixResult()); return (await getReviewsRepository().getById(id))!; }, checks: async () => passing });
   await reconcileSessionDelivery(session);
   run('INSERT INTO p6_runs (id,workflow_id,status,created_at,finished_at) VALUES (?,?,?,?,?)', generateId(), session, 'failed', new Date(Date.now() + 5000).toISOString(), now());
   let looks = 0;
   _setSessionDeliveryDeps({ ...baseStubs, checks: async () => passing, inspect: async () => { looks++; throw new Error('The cloud machine is asleep.'); } });
-  for (let tick = 0; tick < 4; tick++) await processPendingSessionMerges();
-  assert.equal(looks, 1);
+  for (let tick = 0; tick < 6; tick++) await processPendingSessionMerges();
+  assert.equal(looks, 3);
   assert.equal(merges.length, 0);
   const [record] = await sessionDeliveries(session);
   assert.equal(record.state, 'needs-decision');
   assert.match(record.message, /asleep/);
+});
+
+test('a folder the engine records beside the command counts like a cd', () => {
+  const call = (id: string, cwd: string, status: string) => [
+    { type: 'tool-start', payload: JSON.stringify({ toolCallId: id, toolName: 'Bash', toolInput: JSON.stringify({ command: 'npm test', cwd }) }) },
+    { type: 'tool-end', payload: JSON.stringify({ toolCallId: id, status }) },
+  ];
+  const events = [...call('1', '/w/run/repos/shop/packages/a', 'failed'), ...call('2', '/w/run/repos/shop/packages/b', 'completed')];
+  const got = confirmChecks(['npm test', 'cd packages/a && npm test', 'cd packages/b && npm test'].map((command) => ({ command, result: 'pass' as const, detail: '' })), events, '/w/run');
+  assert.deepEqual(got.map((c) => c.confirmed), [false, false, true]);
+});
+
+test('a rated list that is no finding does not fail the review, a malformed finding does', async () => {
+  const bad = '{"severity":"high","title":"no body"}';
+  const read = async (report: string) => { const id = fixModeReview(head); await getReviewsRepository().update(id, { raw_output: '```json\n' + report + '\n```' } as any); return processReviewReport(id); };
+  assert.deepEqual(await read(`{"findings":[],"fixed":[${bad}],"resolved":[${bad}],"checked":[${bad}]}`), { count: 0, reported: true });
+  assert.equal((await read(`{"findings":[${bad}]}`)).reported, false);
 });
