@@ -46,6 +46,8 @@ export interface RepoAnalysis {
 export interface Checklist {
   version: 1; revision: number; generatedAt: string | null; updatedAt: string;
   targets: ChecklistTarget[]; items: ChecklistItem[]; suppressed: string[]; analysis: RepoAnalysis[];
+  /** Revision of the last change a person made; later revisions are the portal's own scans and additions. */
+  editedRevision?: number;
 }
 const ignored = new Set(['.git', '.claude', '.codex', 'node_modules', 'vendor', '.venv', 'venv', 'dist', 'build', 'target', 'bin', 'obj', '.terraform']);
 const languages: Record<string, string> = { '.js': 'JavaScript', '.jsx': 'JavaScript', '.ts': 'TypeScript', '.tsx': 'TypeScript', '.py': 'Python', '.go': 'Go', '.rs': 'Rust', '.java': 'Java', '.kt': 'Kotlin', '.cs': 'C#', '.fs': 'F#', '.rb': 'Ruby', '.php': 'PHP', '.swift': 'Swift', '.c': 'C', '.cpp': 'C++', '.scala': 'Scala', '.ex': 'Elixir', '.dart': 'Dart', '.sh': 'Shell', '.r': 'R', '.lua': 'Lua' };
@@ -180,7 +182,7 @@ export function generateChecklist(previous: Checklist | null, analysis: RepoAnal
     }
     existing.set(item.id, item);
   }
-  return { version: 1, revision: (previous?.revision ?? 0) + 1, generatedAt: timestamp, updatedAt: timestamp, targets, items: [...existing.values()], suppressed, analysis };
+  return { version: 1, revision: (previous?.revision ?? 0) + 1, generatedAt: timestamp, updatedAt: timestamp, targets, items: [...existing.values()], suppressed, analysis, ...(previous?.editedRevision ? { editedRevision: previous.editedRevision } : {}) };
 }
 
 export function checklistMarkdown(doc: Checklist): string {
