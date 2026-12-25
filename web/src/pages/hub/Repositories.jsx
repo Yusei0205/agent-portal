@@ -102,9 +102,9 @@ export function RepoProgressBar({ repoName, progress }) {
 }
 const FILTERS = [
   { id: 'all', label: 'All', matches: () => true },
-  { id: 'ready', label: 'Ready', matches: (r) => r.status === 'ready' && !isRepoInProgress(r) },
+  { id: 'ready', label: 'Ready', matches: (r) => r.status === 'ready' },
   { id: 'failed', label: 'Failed', matches: (r) => r.status === 'error' },
-  { id: 'working', label: 'Working', matches: isRepoInProgress },
+  { id: 'working', label: 'Working', matches: (r) => r.status === 'cloning' || r.status === 'syncing' },
 ];
 
 function InitializeRepository({ projectId, repo, onStarted }) {
@@ -501,7 +501,7 @@ export function Repositories({ projectId, selectedId }) {
         <span className="muted"> — new sessions start from it.{canEdit && <> Open <em>Branches</em> to change it.</>}</span>
       </p>
       <RepoCodeGraph projectId={projectId} repo={repo} toast={toast} />
-      {repo.progress && repo.status !== 'ready' ? (
+      {repo.progress ? (
         <RepoProgressBar repoName={repo.name} progress={repo.progress} />
       ) : (
         <>

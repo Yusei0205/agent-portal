@@ -3,8 +3,8 @@ import { api } from './api.js';
 
 /** True while any operation (clone or re-sync) is running on this repo. */
 export function isRepoInProgress(r) {
-  // a finished clone still reports progress for a moment: 'ready' wins, as the badge shows
-  return r.status === 'cloning' || r.status === 'syncing' || (r.progress != null && r.status !== 'ready');
+  // work can go on after the status says ready: the progress report tells when it is over
+  return r.status === 'cloning' || r.status === 'syncing' || r.progress != null;
 }
 
 /**
