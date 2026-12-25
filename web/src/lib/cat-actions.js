@@ -20,7 +20,7 @@ export function catActions(route) {
     out.push({ id: 'pipelines', label: 'Pipelines', href: `${p}/pipelines`, keywords: ['pipeline', 'deploy', 'deployments'] });
     out.push({ id: 'knowledge', label: 'Search knowledge', href: `${p}/knowledge`, keywords: ['knowledge', 'search', 'documents', 'docs', 'decisions'] });
   } else {
-    out.push({ id: 'projects', label: 'Open a project', href: '#/projects', keywords: ['projects', 'project', 'open project', 'setup', 'project setup'] });
+    out.push({ id: 'projects', label: 'Open a project', href: '#/projects', keywords: ['projects', 'project', 'open project'], exact: ['setup', 'project setup'] });
   }
   return out;
 }
@@ -59,7 +59,8 @@ export function matchCatInput(text, actions, pages) {
     for (const t of terms) s = Math.max(s, scoreTerm(q, norm(t)));
     if (s > best.score) best = { score: s, kind, item };
   };
-  for (const a of actions ?? []) consider('action', a, [a.label, ...(a.keywords ?? [])]);
+  // `exact` words count only as the whole text: "agent setup" must still find its own page.
+  for (const a of actions ?? []) consider('action', a, [a.label, ...(a.keywords ?? []), ...(a.exact ?? []).filter((t) => t === q)]);
   for (const pg of pages ?? []) if (pg && pg.href) consider('page', pg, [pg.label, ...(pg.keywords ?? [])]);
   if (best.score < 45) return { kind: 'none' };
   // Long or question-like text that merely contains a page or action word is a question for the assistant, not a shortcut.
