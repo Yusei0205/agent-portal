@@ -6,6 +6,7 @@ import { generateId, now } from '../server/util.ts';
 import { _setSessionDeliveryDeps, reconcileSessionDelivery, processPendingSessionMerges, sessionDeliveries } from '../server/session-delivery.ts';
 import { setSessionAutoMerge } from '../server/session-delivery-settings.ts';
 import { getReviewsRepository } from '../server/repositories/reviews.ts';
+import { getCredentialsRepository } from '../server/repositories/credentials.ts';
 import { saveReviewFixResult } from '../server/review-lifecycle.ts';
 import { confirmChecks } from '../server/review-checks.ts';
 import { processReviewReport, reviewFixInstructions } from '../server/review.ts';
@@ -497,4 +498,17 @@ test('a serious item about a file under another key fails the review', async () 
   const read = async (report: string) => { const id = fixModeReview(head); await getReviewsRepository().update(id, { raw_output: '```json\n' + report + '\n```' } as any); return (await processReviewReport(id)).reported; };
   assert.equal(await read(`{"findings":[],"issues":[${item}]}`), false);
   assert.equal(await read(`{"findings":[],"fixed":[${item}],"resolved":[${item}]}`), true);
+});
+
+test('a project reviewer on another engine does not get the session’s model, and a failed review is not a round', async () => {
+  await getCredentialsRepository().create({ id: generateId(), user_id: owner, engine: 'kiro', name: 'Kiro', mode: 'api_key', secret_enc: null,
+    extra_config: '{}', is_default: 1, last4: '', created_at: now(), updated_at: now(), updated_by: null });
+  run("UPDATE p6_workflows SET engine='claude-code', model='claude-haiku-5-5' WHERE id=?", session);
+  await setPullRequestSettings(project, { reviewEngine: 'kiro' });
+  await setSessionAutoMerge(session, true);
+  for (let i = 0; i < MAX_REVIEW_ROUNDS; i++) await getReviewsRepository().update(fixModeReview(String(i).repeat(40)), { status: 'failed' });
+  const models: unknown[] = [];
+  _setSessionDeliveryDeps({ ...baseStubs, review: async (input: any) => { models.push(input.model); return (await getReviewsRepository().getById(fixModeReview(head)))!; } });
+  await reconcileSessionDelivery(session);
+  assert.deepEqual(models, [null]);
 });

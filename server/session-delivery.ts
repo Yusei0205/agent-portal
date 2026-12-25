@@ -196,7 +196,7 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
           const retrospectiveBase = pr.mergedAt && COMMIT_ID.test(entry.base || '') ? entry.base : null;
           const earlier = fixMode ? await blockingFindings(sameCommit as ReviewRecord[]) : [];
           review = await deps.review({ projectId: w.project_id!, userId: w.created_by!, repoId: record.repoId, baseRef: retrospectiveBase || pr.base, headRef: pr.head, prNumber: pr.number,
-            sourceSha: pr.sourceSha, destSha: retrospectiveBase || pr.destSha, headCommitSha: pr.sourceSha, credentialId, model: settings.reviewModel || w.model || null, postMode: 'draft', trustTools: sessionAutoMerge(id), fixMode, spec: String(w.goal ?? ''),
+            sourceSha: pr.sourceSha, destSha: retrospectiveBase || pr.destSha, headCommitSha: pr.sourceSha, credentialId, model: settings.reviewModel || (engine === w.engine ? w.model : null) || null, postMode: 'draft', trustTools: sessionAutoMerge(id), fixMode, spec: String(w.goal ?? ''),
             earlierFindings: earlier.map((f) => `- ${f.severity}: ${f.title}${f.file_path ? ` (${f.file_path})` : ''}`).join('\n') });
         }
         if (pr.mergedAt) await getReviewsRepository().update(review.id, { merged_at: pr.mergedAt, merge_commit_sha: pr.mergeCommitSha, merge_source: review.merge_source || 'external' });
@@ -242,7 +242,8 @@ async function blockingFindings(reviews: ReviewRecord[]) {
 async function prReviewRounds(projectId: string, repoId: string, prNumber: number | null) {
   const rounds = await prReviews(projectId, repoId, prNumber);
   const fixes = rounds.map((v) => getReviewFixResult(v.id)).filter((f) => f !== null);
-  return { count: rounds.length, fixed: fixes.flatMap((f) => f.fixed).slice(0, 50), reviewerChecks: fixes.flatMap((f) => f.verification).slice(0, 30) };
+  // A review that failed (its sign-in, its model) checked nothing, so it is not a round.
+  return { count: rounds.filter((v) => v.status !== 'failed').length, fixed: fixes.flatMap((f) => f.fixed).slice(0, 50), reviewerChecks: fixes.flatMap((f) => f.verification).slice(0, 30) };
 }
 
 const backfillTried = new Set<string>();

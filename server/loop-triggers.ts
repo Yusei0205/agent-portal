@@ -256,7 +256,8 @@ export async function fireLoopSpec(spec: LoopSpecRecord, opts: FireOptions): Pro
     output_files_enabled: 0, repo_ids: JSON.stringify(repoIds),
     iteration_count: 0, max_iterations: spec.max_iterations,
     credential_id: credentialId,
-    model: typeof config.model === 'string' ? config.model : '',
+    // The spec's model is for the spec's engine: a caller that picks another engine gets that engine's default.
+    model: typeof config.model === 'string' && (!opts.engine || opts.engine === config.engine) ? config.model : '',
     created_by: runAs, created_at: ts, updated_at: ts,
   });
   await sessions.updateWorkflow(id, { loop_state: loopState, updated_at: ts });

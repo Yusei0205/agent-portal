@@ -58,9 +58,11 @@ export function getPullRequestSettings(projectId: string): PullRequestSettings {
   const branches = readJson(protectedKey(projectId));
   const engine = readJson(reviewEngineKey(projectId));
   const model = readJson(reviewModelKey(projectId));
+  const reviewEngine = typeof engine === 'string' && (REVIEW_ENGINES as readonly string[]).includes(engine) ? engine as ReviewEngine : null;
   return {
-    reviewEngine: typeof engine === 'string' && (REVIEW_ENGINES as readonly string[]).includes(engine) ? engine as ReviewEngine : null,
-    reviewModel: typeof model === 'string' && MODEL_RE.test(model) ? model : null,
+    reviewEngine,
+    // A model belongs to the engine chosen with it: without one it would reach whatever engine the session runs on.
+    reviewModel: reviewEngine && typeof model === 'string' && MODEL_RE.test(model) ? model : null,
     openPullRequests: typeof open === 'boolean' ? open : true,
     reviewAllSessions: readJson(`project:${projectId}:reviewAllSessions`) === true,
     mergeWithoutCi: readJson(`project:${projectId}:mergeWithoutCi`) === true,
