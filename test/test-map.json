@@ -250,6 +250,7 @@
         "test/project-pr-settings.test.ts"
       ],
       "e2e": [
+        "test/e2e/workflow-steps.e2e.ts",
         "test/e2e/viewer-buttons.e2e.ts",
         "test/e2e/sign-in-and-projects.e2e.ts",
         "test/e2e/new-project.e2e.ts",
@@ -446,6 +447,9 @@
         "test/resume-retry.test.ts",
         "test/transcript-coalesce.test.ts",
         "test/conditional-transitions.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/workflow-steps.e2e.ts"
       ],
       "smokeIds": [
         "sessions"
