@@ -389,7 +389,12 @@ def _pace(frame, seconds, w, h):
     import numpy as np
     import tempo
     size = (192, round(192 * h / w)) if w > h else (round(192 * w / h), 192)
-    times = np.arange(0, seconds - 1e-6, 0.1)
+    began = time.time()
+    for p in (.25, .5, .75):
+        frame(float(seconds * p))
+    # 10 samples a second, or fewer when a long film would outlast the review's time limit.
+    step = max(0.1, seconds * (time.time() - began) / 3 / 90)
+    times = np.arange(0, seconds - 1e-6, step)
     small = (cv2.resize(frame(float(t)), size, interpolation=cv2.INTER_AREA) for t in times)
     report = tempo.summarize(tempo.samples(small, times, seconds), seconds, tail=1.5)
     slow = [run for run in report["quiet_runs"] if run["end"] - run["start"] >= 3]
