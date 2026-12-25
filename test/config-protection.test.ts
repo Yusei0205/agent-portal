@@ -222,6 +222,15 @@ describe('guardToolCall — blocks protected file writes', () => {
   });
 });
 
+test('guardToolCall refuses a write through a link that leads nowhere, not a listing of its folder', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-link-'));
+  fs.symlinkSync(path.join(work, 'missing'), path.join(work, 'gone'), 'junction');
+  assert.equal(guardToolCall('fs_write', { path: 'gone/a.txt' }, work), 'Blocked by Agent Portal: a link on the way leads nowhere.');
+  assert.equal(guardToolCall('ls', { path: '.' }, work), null);
+  assert.equal(guardToolCall('Bash', { command: 'ls' }, work), null);
+  fs.rmSync(work, { recursive: true, force: true });
+});
+
 describe('guardToolCall — blocks dangerous bash commands', () => {
   test('blocks git config core.hooksPath', () => {
     const result = guardToolCall('Bash', { command: 'git config core.hooksPath evil' }, '/workdir');

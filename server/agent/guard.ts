@@ -209,6 +209,8 @@ export function guardToolCall(
       // By its name and by where it leads: a link must not give a protected file another name.
       const real = workDir ? realPath(path.resolve(workDir, relPath)) : null;
       const reason = protectedConfigReason(relPath) ?? (real && protectedConfigReason(real));
+      // Where the file would land is unknown. Kiro has no other write check than this guard.
+      if (workDir && real === null) return 'Blocked by Agent Portal: a link on the way leads nowhere.';
       if (reason) return `Blocked by Agent Portal: ${reason}`;
     }
   }
