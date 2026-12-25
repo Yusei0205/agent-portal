@@ -345,7 +345,7 @@ export const _reviewFixGit = {
  */
 async function recordReviewFixes(review: { id: string; repo_id: string | null; head_ref: string; source_sha: string | null }, workflow: { id: string; work_dir?: unknown; project_id?: string | null }, assistantText: string, runId: string): Promise<void> {
   const report = readReviewFixReport(assistantText);
-  const verification = confirmChecks(report.verification, (await getSessionsRepository().listRunEvents(runId, 20000)) as unknown as Row[]);
+  const verification = confirmChecks(report.verification, (await getSessionsRepository().listRunEvents(runId, 20000)) as unknown as Row[], String(workflow.work_dir ?? ''));
   const result: ReviewFixResult = { ...report, verification, pushedSha: null, error: null, note: null, at: now() };
   try {
     const { resolveRepos } = await import('./session-pr.ts');

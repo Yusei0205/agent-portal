@@ -3,6 +3,7 @@
  * command and it succeeded, and the command is one whose exit status can stand for a check. The report alone is the
  * reviewer's word, and no CI may stand behind it, so anything unclear does not count.
  */
+import path from 'node:path';
 import { asksWithoutRule } from './agent/tool-policy.ts';
 import type { Row } from './db.ts';
 import type { ReviewFixReport } from './review.ts';
@@ -12,7 +13,7 @@ interface Part { folder: string; command: string }
 
 const SHELL_TOOLS = new Set(['Bash', 'bash', 'execute_bash', 'execute_command', 'PowerShell', 'shell']);
 /** Looking, installing and shell plumbing: their success says nothing about the change. */
-const NOT_A_CHECK = /^(?:(?:git|gh|cd|true|false|:|echo|printf|cat|head|tail|ls|pwd|which|grep|rg|find|wc|sed|jq|awk|sort|diff|stat|file|du|df|test|\[|sleep|set|export|source|\.|mkdir|touch|cp|mv|rm)(?=\s|$)|(?:npm|pnpm|bun) (?:ci|install|i|add)\b|yarn(?:$| (?:install|add)\b)|(?:pip3?|python3? -m pip|poetry|bundle|composer|brew|apt|apt-get|uv|uv pip) (?:install|sync|add)\b|go (?:mod|get)\b|(?:node|npm|pnpm|yarn) -v$)|(?:^|\s)(?:--version|--help|-V)$/;
+const NOT_A_CHECK = /^(?:(?:env|exit|git|gh|cd|true|false|:|echo|printf|cat|head|tail|ls|pwd|which|grep|rg|find|wc|sed|jq|awk|sort|diff|stat|file|du|df|test|\[|sleep|set|export|source|\.|mkdir|touch|cp|mv|rm)(?=\s|$)|(?:npm|pnpm|bun) (?:ci|install|i|add)\b|(?:npm|pnpm|yarn|bun) (?:ls|list)\b|(?:npm|pnpm|yarn|bun) run(?:-script)?(?: -\S+)*$|make(?: \S+)* (?:-n|--dry-run|--just-print)(?= |$)|yarn(?:$| (?:install|add)\b)|(?:pip3?|python3? -m pip|poetry|bundle|composer|brew|apt|apt-get|uv|uv pip) (?:install|sync|add)\b|go (?:mod|get)\b|(?:node|npm|pnpm|yarn) -v$)|(?:^|\s)(?:--version|--help|-V)$/;
 
 /** The folder of a `cd`, seen from the repository's root: each review has a run folder of its own. */
 const insideRepo = (folder: string) => folder.replace(/^(?:.*?\/)?repos\/[^/]+(?:\/|$)/, '').replace(/^(?:\.(?:\/|$))+|\/+$/g, '');
@@ -22,7 +23,7 @@ const insideRepo = (folder: string) => folder.replace(/^(?:.*?\/)?repos\/[^/]+(?
  * hide a failure. An engine's `bash -lc '…'` wrapper, `CI=1`-style settings and a trailing `2>&1` do not matter; a pipe
  * passes only as `set -o pipefail && … | tail -N`.
  */
-function readCommand(raw: string): Part[] | null {
+function readCommand(raw: string, cwd = ''): Part[] | null {
   let text = raw.trim();
   const wrapped = /^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(?:'([\s\S]*)'|"([\s\S]*)"|(\S+))$/.exec(text);
   if (wrapped) text = (wrapped[1]?.replaceAll(`'\\''`, "'") ?? wrapped[2]?.replace(/\\(["\\$`])/g, '$1') ?? wrapped[3]).trim();
@@ -31,7 +32,7 @@ function readCommand(raw: string): Part[] | null {
   if (piped) text = text.slice(0, piped.index);
   if (/[|;&\n]/.test(text.replace(/\d*>&\d*|&>|&&/g, ' '))) return null;
   const parts: Part[] = [];
-  let folder = '';
+  let folder = cwd;
   let pipefail = false;
   for (const segment of text.split('&&')) {
     const command = segment.trim().replace(/\s*2>&1$/, '').replace(/^(?:[A-Za-z_]\w*=[\w.:,-]*\s+)+/, '');
@@ -44,13 +45,23 @@ function readCommand(raw: string): Part[] | null {
 }
 
 const key = (p: Part) => `${p.folder}\0${p.command}`;
-const isCheck = (command: string) => !NOT_A_CHECK.test(command) && asksWithoutRule('Bash', { command }, null);
+function isCheck(command: string): boolean {
+  const own = command.replace(/^(?:(?:sudo|env|time) +(?:(?:-\S+|[A-Za-z_]\w*=\S*) +)*)+/, '');
+  return !NOT_A_CHECK.test(own) && asksWithoutRule('Bash', { command: own }, null);
+}
+
+/** The folder a call ran in, where the engine records it beside the command (Codex, Cursor, Kiro), as seen from the run folder. */
+function callFolder(input: any, runFolder: string): string {
+  const cwd = [input.cwd, input.working_dir, input.workingDirectory].find((v) => typeof v === 'string' && v) ?? '';
+  const inside = cwd && runFolder ? path.relative(runFolder, path.resolve(runFolder, cwd)) : cwd;
+  return inside.startsWith('..') ? cwd : inside;
+}
 
 /** What one reported check is, as it is compared between review rounds: folder and command. */
 export const checkKeys = (check: ConfirmedCheck): string[] => check.ran ?? readCommand(check.command)?.map(key) ?? [check.command];
 
 /** A reported pass counts only when the last recorded run of each command in it succeeded. */
-export function confirmChecks(checks: ReviewFixReport['verification'], events: Row[]): Array<ReviewFixReport['verification'][number] & { confirmed: boolean; ran?: string[] }> {
+export function confirmChecks(checks: ReviewFixReport['verification'], events: Row[], runFolder = ''): Array<ReviewFixReport['verification'][number] & { confirmed: boolean; ran?: string[] }> {
   const calls = new Map<string, Part[]>();
   const runs = new Map<string, Part & { passed: boolean }>();
   for (const ev of events) {
@@ -61,19 +72,25 @@ export function confirmChecks(checks: ReviewFixReport['verification'], events: R
     if (ev.type === 'tool-start') {
       let input: any;
       try { input = JSON.parse(String(p.toolInput)); } catch { continue; }
-      if (typeof input?.command !== 'string' || input.run_in_background || !(SHELL_TOOLS.has(p.toolName) || p.kind === 'execute')) continue;
-      const parts = readCommand(input.command);
-      if (parts) calls.set(p.toolCallId, parts);
+      if (typeof input?.command !== 'string' || !(SHELL_TOOLS.has(p.toolName) || p.kind === 'execute')) continue;
+      const parts = readCommand(input.command, callFolder(input, runFolder));
+      // Until it ends a run has not passed, also when an earlier one of the same command did.
+      for (const part of parts ?? []) runs.set(key(part), { ...part, passed: false });
+      if (parts && !input.run_in_background) calls.set(p.toolCallId, parts);
     } else if (p.status !== 'in_progress') {
       for (const part of calls.get(p.toolCallId) ?? []) runs.set(key(part), { ...part, passed: p.status === 'completed' });
     }
   }
+  // An engine may not say where a command ran: a claim without a folder is then worth nothing beside two folders for that command.
+  const named = new Map<string, Set<string>>();
+  for (const part of checks.flatMap((c) => readCommand(c.command) ?? [])) if (part.folder) named.set(part.command, (named.get(part.command) ?? new Set()).add(part.folder));
   return checks.map((c) => {
     // The report keeps 300 characters of a command: a longer one was cut, and its end could hide a failure.
     const parts = c.command.length < 300 ? readCommand(c.command) : null;
     // A claim that names no folder stands for every folder the command ran in.
     const found = (parts ?? []).map((part) => [...runs.values()].filter((r) => r.command === part.command && (!part.folder || r.folder === part.folder)));
-    const confirmed = c.result === 'pass' && !!parts && parts.some((part) => isCheck(part.command)) && found.every((list) => list.length > 0 && list.every((r) => r.passed));
+    const confirmed = c.result === 'pass' && !!parts && parts.some((part) => isCheck(part.command))
+      && !parts.some((part) => !part.folder && (named.get(part.command)?.size ?? 0) > 1) && found.every((list) => list.length > 0 && list.every((r) => r.passed));
     const ran = found.flatMap((list, i) => (list.length ? list : [parts![i]]).map(key));
     // Stored only where the runs say more than the claim: a folder, or several of them.
     return { ...c, confirmed, ...(parts && ran.join() !== parts.map(key).join() ? { ran } : {}) };
