@@ -148,6 +148,7 @@
         "test/web-setup-wizard.test.ts"
       ],
       "e2e": [
+        "test/e2e/project-settings.e2e.ts",
         "test/e2e/setup-without-provider-step.e2e.ts"
       ],
       "smokeIds": [
@@ -246,7 +247,9 @@
         "test/project-pr-settings.test.ts"
       ],
       "e2e": [
-        "test/e2e/sign-in-and-projects.e2e.ts"
+        "test/e2e/sign-in-and-projects.e2e.ts",
+        "test/e2e/new-project.e2e.ts",
+        "test/e2e/project-overview.e2e.ts"
       ],
       "smokeIds": [
         "projects"
@@ -960,6 +963,9 @@
         "test/repos-progress.test.ts",
         "test/git-repos-repo.test.ts"
       ],
+      "e2e": [
+        "test/e2e/project-settings.e2e.ts"
+      ],
       "smokeIds": [
         "repos"
       ]
@@ -1010,6 +1016,9 @@
       ],
       "tests": [
         "test/aws-accounts-repo.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/project-settings.e2e.ts"
       ],
       "smokeIds": [
         "aws-accounts"
@@ -1369,6 +1378,9 @@
       "tests": [
         "test/overlay-dismiss.test.ts",
         "test/web-portal-interactions.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/portal-places.e2e.ts"
       ],
       "smokeIds": [
         "shell"
@@ -2263,6 +2275,9 @@
         "test/runner-finalize.test.ts",
         "test/kiro-runner-finalize.test.ts"
       ],
+      "e2e": [
+        "test/e2e/project-settings.e2e.ts"
+      ],
       "smokeIds": [
         "setup"
       ],
@@ -2285,6 +2300,9 @@
         "test/pipelines-record.test.ts",
         "test/pipelines-routes.test.ts",
         "test/pipelines-settings.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/project-settings.e2e.ts"
       ],
       "smokeIds": [
         "setup",
