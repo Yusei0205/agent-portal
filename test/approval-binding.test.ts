@@ -24,7 +24,7 @@ import { getDb, one } from '../server/db.ts';
 import { generateId, now } from '../server/util.ts';
 import { insert } from '../server/db.ts';
 import { inputFingerprint, rememberKey, MAX_REVIEWABLE_COMMAND } from '../server/agent/runner.ts';
-import { trustCovers } from '../server/agent/tool-policy.ts';
+import { trustCovers, approvalFile } from '../server/agent/tool-policy.ts';
 import { setConfig } from '../server/config.ts';
 import type { Config } from '../server/config.ts';
 import { pendingApprovals, resolveApproval, type PendingApproval } from '../server/agent/approvals.ts';
@@ -825,5 +825,14 @@ describe('trustCovers: what Trust tools may release once turned on', () => {
     assert.equal(trustCovers({ ...base, toolName: 'Bash', input: { command: 'ls', reason: 'needs write access outside the sandbox' } }), false);
     const block = { id: 'b', pattern: '^cdk deploy', category: null, action: 'block' as const, scope: 'always' as const, reason: null };
     assert.equal(trustCovers({ ...base, rules: [block], toolName: 'Bash', input: { command: 'cdk deploy' } }), false);
+  });
+});
+
+describe('the file an approval card names', () => {
+  it('names every file of a patch, both names of a rename, and marks what is outside', () => {
+    const work = path.resolve(os.tmpdir(), 'card-run');
+    const changes = [{ path: path.join(work, 'a, b.txt') }, { path: 'old.txt', kind: { move_path: '/elsewhere/new\u202e.txt' } }];
+    assert.equal(approvalFile('Write', { file_path: 'joined', changes }, work),
+      `a, b.txt, old.txt, ${path.resolve('/elsewhere')}${path.sep}new\\u202e.txt (outside the session folder)`);
   });
 });

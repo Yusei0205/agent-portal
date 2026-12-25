@@ -337,11 +337,13 @@ export function approvalFile(toolName: string, input: Record<string, unknown>, w
     : null;
   const named = (changes ?? [input.file_path, input.path, input.notebook_path, input.new_path, ...operations])
     .filter((p): p is string => typeof p === 'string' && p !== '');
+  // A line break or a direction mark in a name could make the card read as something else.
+  const escaped = (name: string): string => name.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, '0')}`);
   const shown = named.map((p) => {
-    if (!workDir) return p;
+    if (!workDir) return escaped(p);
     const root = realPath(workDir);
     const file = realPath(path.resolve(workDir, p));
-    return isInsideDir(root, file) ? path.relative(root, file) || '.' : file;
+    return isInsideDir(root, file) ? escaped(path.relative(root, file) || '.') : `${escaped(file)} (outside the session folder)`;
   });
   return shown.length ? [...new Set(shown)].join(', ') : undefined;
 }

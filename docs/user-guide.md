@@ -350,7 +350,7 @@ Shows the current agent, model, token counts for this turn and session total, co
 
 A code review you start yourself asks the same way, except for writing its own result files; while it waits, the review page says **Waiting for your approval** with a link to the reviewer's session (the Inbox lists it too). An approval nobody answers expires and the call is declined. After the first one expires, later questions in the same run are declined at once, so the run finishes and says what was not approved; send a new message to be asked again.
 
-An approval card appears in the conversation. For a file it names the file (from the session's folder, or in full when it is outside it). Click **Approve**, **Approve all** (for the rest of the run, also approves the same thing again: the same shell command, the same file or folder being read, the same web site, or the same editing tool), or **Deny**. You can also handle approvals from the **Inbox** page without opening the session.
+An approval card appears in the conversation. For a file it names the file (from the session's folder, or in full with "(outside the session folder)" when it is outside it; a patch names every file; a cloud run shows the path on its own machine). Click **Approve**, **Approve all** (for the rest of the run, also approves the same thing again: the same shell command, the same file or folder being read, the same web site, or the same editing tool), or **Deny**. You can also handle approvals from the **Inbox** page without opening the session.
 
 ### Rename
 

@@ -1014,7 +1014,8 @@ async function awaitApproval(
   }
   const remember = rememberKey(toolName, toolInput, run.workDir);
   const view = approvalView(toolInput);
-  const file = approvalFile(toolName, toolInput, run.workDir);
+  // A cloud run's paths are its own machine's: there is no folder here to compare them with.
+  const file = approvalFile(toolName, toolInput, runsOnAgentCore(run.engine) ? null : run.workDir);
 
   // Expiry: forgotten approvals must not hold a run (and an AgentCore microVM) for ever.
   const settings = getSettings();
