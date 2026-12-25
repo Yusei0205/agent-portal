@@ -1,7 +1,8 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestServer, cleanup, fetchJson } from './fixtures.ts';
-import { run, one } from '../server/db.ts';
+import { run, one, getDb } from '../server/db.ts';
+import { setSetting } from '../server/settings.ts';
 import { generateId, now } from '../server/util.ts';
 import { _setSessionDeliveryDeps, reconcileSessionDelivery, processPendingSessionMerges, sessionDeliveries } from '../server/session-delivery.ts';
 import { setSessionAutoMerge } from '../server/session-delivery-settings.ts';
@@ -517,4 +518,37 @@ test('a cd by full path into the run folder is kept for the comparison between r
   const command = 'cd /w/run/packages/a && npm test';
   const [got] = confirmChecks([{ command, result: 'fail', detail: '' }], [], '/w/run');
   assert.deepEqual(got.ran, ['packages/a\u0000npm test']);
+});
+
+/** A delivery record as the portal wrote it before it noted the run: a failed review, no runId. */
+async function oldRecord() {
+  await setSessionAutoMerge(session, true);
+  const id = fixModeReview(head);
+  await getReviewsRepository().update(id, { status: 'failed' });
+  await setSetting(getDb(), `session-delivery:record:${session}:${repo}`, JSON.stringify({ sessionId: session, projectId: project, repoId: repo, repo: 'shop', branch: 'feature/task',
+    state: 'blocked', message: 'old', updatedAt: now(), prNumber: 42, url: 'https://github.com/acme/shop/pull/42', mergedAt: null, mergeCommitSha: null, reviewId: id }));
+  return id;
+}
+
+test('a record from before an upgrade starts no review by itself; Sync goes on', async () => {
+  await oldRecord();
+  _setSessionDeliveryDeps({ ...baseStubs, prState: async () => 'open' });
+  await processPendingSessionMerges();
+  await processPendingSessionMerges();
+  assert.equal(reviews, 0);
+  const [waiting] = await sessionDeliveries(session);
+  assert.equal(waiting.state, 'needs-decision');
+  assert.equal(waiting.message, 'The portal was updated since this pull request was last looked at. Select Sync PR & review to continue.');
+  await reconcileSessionDelivery(session);
+  assert.equal(reviews, 1);
+});
+
+test('a look that fails keeps the link to the pull request and its review', async () => {
+  const id = await oldRecord();
+  _setSessionDeliveryDeps({ ...baseStubs, discover: async () => { throw new Error('fetch failed'); } });
+  await reconcileSessionDelivery(session);
+  await processPendingSessionMerges();
+  const [record] = await sessionDeliveries(session);
+  assert.deepEqual([record.state, record.reviewId, record.prNumber, record.url], ['blocked', id, 42, 'https://github.com/acme/shop/pull/42']);
+  assert.match(record.message, /fetch failed/);
 });

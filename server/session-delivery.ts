@@ -15,7 +15,7 @@ import { inspectWorkspace } from './agent/runner-inspect.ts';
 import { inspectViaRunner, isCloudSession } from './agent/runner-inspect-client.ts';
 import { COMMIT_ID } from './agent/runner-repos.ts';
 import { createReview, computeMergeVerdict, getMergeThreshold, prDeliveryStatusKey } from './review.ts';
-import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, commitCheckResults, commitsAhead, scrubSecrets } from './pull-requests.ts';
+import { findPullRequestForBranch, sessionMergeReadiness, mergeSessionPullRequest, commitCheckResults, commitsAhead, githubPullRequestState, scrubSecrets } from './pull-requests.ts';
 import { credentialIdForEngine } from './create-ai.ts';
 import { getPullRequestSettings } from './project-settings-pr.ts';
 import { sessionAutoMerge } from './session-delivery-settings.ts';
@@ -82,7 +82,7 @@ const recordKey = (id: string, repoId: string) => `${prefix}${id}:${repoId}`;
 const locks = new Set<string>();
 const defaults = {
   discover: findPullRequestForBranch, review: createReview, publish: createPullRequestForSession,
-  checks: sessionMergeReadiness, merge: mergeSessionPullRequest, commitChecks: commitCheckResults, ahead: commitsAhead,
+  checks: sessionMergeReadiness, merge: mergeSessionPullRequest, commitChecks: commitCheckResults, ahead: commitsAhead, prState: githubPullRequestState,
   inspect: async (w: WorkflowRecord): Promise<any> => {
     const result = isCloudSession(w.engine) ? await inspectViaRunner(w.id, w.engine, { op: 'git-status' }) : await inspectWorkspace(w.work_dir ? [w.work_dir] : [], { op: 'git-status' });
     if (!result.ok) throw new Error(result.error);
@@ -204,7 +204,13 @@ export async function reconcileSessionDelivery(id: string, publish = false): Pro
         const { emitRunEvent } = await import('./agent/runner.ts');
         emitRunEvent(run.id, w.project_id, id, 'pull-request', { type: 'pull-request', repoId: record.repoId, repo: record.repo, branch: pr.head, base: pr.base, number: pr.number, url: pr.url, reviewId: review.id, state: 'review-started' });
         await save(record);
-      } catch (error) { await save({ ...record, state: 'blocked', message: scrubSecrets(error instanceof Error ? error.message : String(error)).slice(0, 800) }); }
+      } catch (error) {
+        // A failed look keeps the link to the earlier review, and nothing is merged from it until delivery runs again.
+        const prior = (await sessionDeliveries(id)).find((d) => d.repoId === record.repoId);
+        const kept = prior?.reviewId && (record.prNumber ?? prior.prNumber) === prior.prNumber
+          ? { reviewId: prior.reviewId, prNumber: prior.prNumber, url: prior.url, unseen: true } : {};
+        await save({ ...record, ...kept, state: 'blocked', message: scrubSecrets(error instanceof Error ? error.message : String(error)).slice(0, 800) });
+      }
     }
     return sessionDeliveries(id);
   } finally { locks.delete(id); }
@@ -286,6 +292,14 @@ export async function processPendingSessionMerges(): Promise<void> {
       if (await getSessionsRepository().getActiveRun(w.id)) continue;
       // A run that ended without a delivery pass (failed or stopped) may have left commits: look before merging.
       const latest = await getSessionsRepository().getLatestRun(w.id);
+      // A record from before the portal noted the run starts no paid work by itself: a person selects Sync.
+      if (record.runId === undefined) {
+        const repo = await getGitReposRepository().getById(record.repoId);
+        const closed = repo && review.pr_number != null && await deps.prState(repo as any, review.pr_number) === 'closed';
+        await save({ ...record, runId: latest?.id ?? '', unseen: true,
+          ...(closed ? {} : { state: 'needs-decision', message: 'The portal was updated since this pull request was last looked at. Select Sync PR & review to continue.' }) });
+        continue;
+      }
       if (latest && record.runId !== latest.id) { staleSessions.add(w.id); continue; }
       if (review.status === 'failed') { await save({ ...record, state: 'blocked', message: `${(review.summary || 'The review failed.').slice(0, 600)} Fix its sign-in or runtime, then select Sync PR & review.` }); continue; }
       if (review.status !== 'done') continue;
