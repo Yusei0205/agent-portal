@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { protectedCommandReason, protectedConfigReason, guardToolCall } from '../server/agent/guard.ts';
 import { isReallyInsideDir, realPath } from '../server/real-path.ts';
+import { asksWithoutRule } from '../server/agent/tool-policy.ts';
 import { GIT_BASE } from '../server/git.ts';
 
 // ── Protected file paths ───────────────────────────────────────────────────────
@@ -164,6 +165,11 @@ test('symbolic links are followed: a link that points outside is outside', () =>
     assert.ok(!isReallyInsideDir(base, link('hop', 'later')), 'through another link');
     assert.ok(isReallyInsideDir(base, link('soon', 'docs/not-yet.txt')), 'leads inside');
     assert.ok(!isReallyInsideDir(base, link('loop', 'loop')), 'a loop');
+    assert.ok(!isReallyInsideDir(path.join(base, 'loop'), path.join(base, 'docs', 'a.md')), 'a loop holds nothing');
+    // A link that leads back into itself many times over ends quickly.
+    const before = Date.now();
+    assert.equal(realPath(link('twice', 'twice/../twice/../twice')), null);
+    assert.ok(Date.now() - before < 1000, 'ends quickly');
     assert.equal(
       realPath(path.join(base, 'docs', 'link', 'x')),
       path.join(fs.realpathSync.native(outside), 'x'),
@@ -238,4 +244,23 @@ describe('guardToolCall — blocks dangerous bash commands', () => {
     const result = guardToolCall('Bash', { command: 'git status' }, '/workdir');
     assert.equal(result, null, 'should allow git status');
   });
+});
+
+test('a `repos` link counts as the run\'s own only where a cloud runner says it linked it', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'repos-run-'));
+  const foreign = fs.mkdtempSync(path.join(os.tmpdir(), 'repos-other-'));
+  const linked = fs.mkdtempSync(path.join(os.tmpdir(), 'repos-linked-'));
+  const repos = path.join(work, 'repos');
+  const asks = (file: string, roots: string[] = []) => asksWithoutRule('Read', { file_path: file }, work, roots);
+  const root = path.parse(work).root;
+  for (const [to, file] of [[repos, 'repos/x'], [root, `repos/${path.relative(root, foreign)}/x`], [foreign, 'repos/x']] as const) {
+    fs.symlinkSync(to, repos, 'junction');
+    assert.ok(asks(file), `repos -> ${to}`);
+    assert.ok(asks(file, [fs.realpathSync.native(linked)]), `repos -> ${to}, another place linked`);
+    fs.unlinkSync(repos);
+  }
+  fs.mkdirSync(repos);
+  fs.symlinkSync(foreign, path.join(repos, 'name'), 'junction');
+  assert.ok(asks('repos/name/x'), 'repos/<name> -> a foreign folder');
+  assert.ok(!asks('repos/name/x', [fs.realpathSync.native(foreign)]), 'the place the runner linked');
 });

@@ -165,28 +165,28 @@ function readArgs(program: string, args: string[]): { operands: number[]; patter
 const MAX_LOOK_ONLY = 1000;
 
 /** Without a working folder to compare with (the rule preview), only a relative path counts as inside. */
-function isInside(workDir: string | null, target: string): boolean {
+function isInside(workDir: string | null, target: string, repoRoots: readonly string[]): boolean {
   if (target.startsWith('~') || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
   if (!workDir) return !path.isAbsolute(target);
   const abs = path.resolve(workDir, target);
-  // The cloud runner links `repos` (or one repository) to a folder elsewhere: those are still the run's own files.
-  const repos = path.join(workDir, 'repos');
-  const repo = path.join(repos, path.relative(repos, abs).split(path.sep)[0]);
-  return [workDir, repos, repo].some((root) => isReallyInsideDir(root, abs));
+  if (isReallyInsideDir(workDir, abs)) return true;
+  // A cloud runner links `repos` to folders it made elsewhere and names them: those are the run's own files too.
+  const real = realPath(abs);
+  return real !== null && repoRoots.some((root) => isInsideDir(root, real));
 }
 
 /**
  * Commands that only look at files of the run folder, alone or piped into each other: known programs with only their
  * listed options, nothing the shell expands, every word resolving to a place inside, and every named file existing.
  */
-function isLookOnly(command: string, workDir: string | null): boolean {
+function isLookOnly(command: string, workDir: string | null, repoRoots: readonly string[]): boolean {
   if (command.length > MAX_LOOK_ONLY) return false;
   // Split at a `|` outside quotes. `||`, a pipe at an end or an open quote do not give the command back.
   const parts = command.match(/(?:[^'"|]|'[^']*'|"[^"]*")+/g) ?? [];
-  return parts.join('|') === command && parts.length > 0 && parts.every((part) => isOneLookOnly(part, workDir));
+  return parts.join('|') === command && parts.length > 0 && parts.every((part) => isOneLookOnly(part, workDir, repoRoots));
 }
 
-function isOneLookOnly(command: string, workDir: string | null): boolean {
+function isOneLookOnly(command: string, workDir: string | null, repoRoots: readonly string[]): boolean {
   // `HEAD~2`: a tilde after a letter or digit is not expanded by the shell.
   const checked = /^\s*git /.test(command) ? command.replace(/(?<=[A-Za-z0-9_])~\d*(?![^ .])/g, '') : command;
   if (!PLAIN_COMMAND.test(checked)) return false;
@@ -209,8 +209,8 @@ function isOneLookOnly(command: string, workDir: string | null): boolean {
   if (rest.some((word) => word.startsWith('='))) return false;
   const parsed = readArgs(program, args);
   if (!parsed) return false;
-  const inside = (name: string): boolean => !name || (isInside(workDir, name)
-    && (!start || path.isAbsolute(name) || isInside(workDir, path.join(start, name))));
+  const inside = (name: string): boolean => !name || (isInside(workDir, name, repoRoots)
+    && (!start || path.isAbsolute(name) || isInside(workDir, path.join(start, name), repoRoots)));
   const namesInside = (word: string): boolean => !PATTERN_ONLY.test(word) && (word.startsWith('-')
     ? [...word.split('=').slice(1), word.includes('/') ? word.slice(word.indexOf('/')) : '']
     : [word, ...word.split('=')]).every(inside);
@@ -233,7 +233,8 @@ function isOwnRepo(workDir: string, start: string): boolean {
   const dir = path.resolve(workDir, start || '.');
   const parts = path.relative(workDir, dir).split(path.sep);
   if (dir !== path.resolve(workDir) && !(parts.length === 2 && parts[0] === 'repos')) return false;
-  return fs.existsSync(path.join(realPath(dir), '.git'));
+  const real = realPath(dir);
+  return real !== null && fs.existsSync(path.join(real, '.git'));
 }
 
 /**
@@ -241,28 +242,28 @@ function isOwnRepo(workDir: string, start: string): boolean {
  * (except look-only ones inside the run folder), file changes, and file reads outside the run folder. The run's own
  * home is inside the run folder, so what an engine reads at its start does not ask.
  */
-export function asksWithoutRule(toolName: string, input: Record<string, unknown>, workDir: string | null): boolean {
+export function asksWithoutRule(toolName: string, input: Record<string, unknown>, workDir: string | null, repoRoots: readonly string[] = []): boolean {
   if (BASH_TOOLS.has(toolName)) {
     const command = String(input.command ?? input.cmd ?? '');
-    return !isLookOnly(command, workDir);
+    return !isLookOnly(command, workDir, repoRoots);
   }
   if (WRITE_TOOLS.has(toolName)) return true;
   if (!READ_TOOLS.has(toolName) && toolName !== 'NotebookRead') return !toolName.startsWith('mcp__') && !QUIET_TOOLS.has(toolName);
   const paths = [input.file_path, input.path, input.notebook_path, ...(toolName.toLowerCase() === 'glob' ? [input.pattern] : [])];
   // A glob such as "{..,a}/x" climbs out without a plain ".." part.
   if (toolName.toLowerCase() === 'glob' && String(input.pattern ?? '').includes('..')) return true;
-  return paths.some((p) => typeof p === 'string' && p !== '' && !isInside(workDir, p));
+  return paths.some((p) => typeof p === 'string' && p !== '' && !isInside(workDir, p, repoRoots));
 }
 
 /**
  * Why plan mode refuses a tool call, or null when it is allowed: reads, searches, planning aids and read-looking shell
  * commands pass; writes, other commands and tools that are not clearly reads are refused.
  */
-export function planModeDenial(toolName: string, input: Record<string, unknown>, workDir: string | null = null): string | null {
+export function planModeDenial(toolName: string, input: Record<string, unknown>, workDir: string | null = null, repoRoots: readonly string[] = []): string | null {
   if (READ_TOOLS.has(toolName) || QUIET_TOOLS.has(toolName)) return null;
   if (BASH_TOOLS.has(toolName)) {
     const command = String(input.command ?? input.cmd ?? '');
-    if (isLookOnly(command, workDir)) return null;
+    if (isLookOnly(command, workDir, repoRoots)) return null;
   } else if (/^mcp__/.test(toolName) && /(^|_)(get|list|read|search|fetch|find|view|describe|query|lookup)/i.test(toolName.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, ''))) {
     return null;
   }
@@ -343,9 +344,13 @@ export function approvalFile(toolName: string, input: Record<string, unknown>, w
     if (!workDir) return escaped(p);
     const root = realPath(workDir);
     const file = realPath(path.resolve(workDir, p));
-    return isInsideDir(root, file) ? escaped(path.relative(root, file) || '.') : `${escaped(file)} (outside the session folder)`;
+    if (root !== null && file !== null && isInsideDir(root, file)) return escaped(path.relative(root, file) || '.');
+    return `${escaped(file ?? path.resolve(workDir, p))} (outside the session folder)`;
   });
-  return shown.length ? [...new Set(shown)].join(', ') : undefined;
+  if (!shown.length) return undefined;
+  const list = [...new Set(shown)].join(', ');
+  // A cloud run's files are on its own machine: the portal cannot tell where they are.
+  return workDir ? list : `${list} (on the cloud machine, not checked against the session folder)`;
 }
 
 /**
@@ -356,7 +361,8 @@ export function rememberKey(toolName: string, input: Record<string, unknown>, wo
   if ((READ_TOOLS.has(toolName) && !/web/i.test(toolName)) || toolName === 'NotebookRead') {
     const real = [input.file_path, input.path, input.notebook_path]
       .filter((p): p is string => typeof p === 'string' && p !== '')
-      .map((p) => realPath(path.resolve(workDir ?? '/', p)));
+      .map((p) => path.resolve(workDir ?? '/', p))
+      .map((p) => realPath(p) ?? p);
     if (toolName.toLowerCase() === 'glob') real.push(String(input.pattern ?? ''));
     if (real.length) return { key: `${toolName}\u0000${real.join('\u0000')}`, scope: 'command', label: real.join(' ') };
   }
@@ -449,6 +455,8 @@ export interface ToolCallCheck {
   trusted: boolean;
   /** Keys allowed earlier in this run (rememberKey().key). */
   allowed: ReadonlySet<string>;
+  /** Cloud runner: the real folders outside workDir that it linked its repositories into (runner-repos.ts linkedRepoFolders). */
+  repoRoots?: readonly string[];
   /** Plan mode is on for the session: only reads and plain look-only commands pass (planModeDenial). */
   planMode?: boolean;
 }
@@ -475,7 +483,7 @@ export function decideToolCall(c: ToolCallCheck): ToolDecision {
   }
 
   if (c.planMode) {
-    const denial = planModeDenial(toolName, input, c.workDir);
+    const denial = planModeDenial(toolName, input, c.workDir, c.repoRoots);
     if (denial) return { action: 'deny', reason: denial };
   }
 
@@ -493,7 +501,7 @@ export function decideToolCall(c: ToolCallCheck): ToolDecision {
   if (rule.action === 'block') {
     return { action: 'deny', reason: rule.reason || `Tool "${toolName}" is blocked by portal guardrails.` };
   }
-  if (rule.action === 'allow' && (rule.ruleId !== null || c.trusted || !asksWithoutRule(toolName, input, c.workDir))) {
+  if (rule.action === 'allow' && (rule.ruleId !== null || c.trusted || !asksWithoutRule(toolName, input, c.workDir, c.repoRoots))) {
     return { action: 'allow' };
   }
 

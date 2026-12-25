@@ -134,10 +134,12 @@ const inside = (base: string, p: string): boolean => p === base || p.startsWith(
  */
 function portalFileReason(toolName: string, input: Record<string, unknown>, workDir: string): string | null {
   if (!portalFiles || toolName.startsWith('mcp__')) return null;
-  const real = (p: string): string => fold(realPath(p));
+  // A path that cannot be followed cannot be opened either: it is compared as spelled.
+  const real = (p: string): string => fold(realPath(p) ?? path.resolve(p));
   const dataDir = real(portalFiles.dataDir);
   const envFile = real(portalFiles.envFile);
-  const own = workDir ? real(workDir) : '';
+  // A run folder that cannot be followed excuses nothing.
+  const own = workDir && realPath(workDir) !== null ? real(workDir) : '';
   let hit = false;
 
   if (typeof input.command === 'string' || typeof input.cmd === 'string') {

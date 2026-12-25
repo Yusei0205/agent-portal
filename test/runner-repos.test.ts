@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { parseRunnerRepos, cloneRunnerRepos } from '../server/agent/runner-repos.ts';
+import { parseRunnerRepos, cloneRunnerRepos, linkedRepoFolders } from '../server/agent/runner-repos.ts';
+import { asksWithoutRule } from '../server/agent/tool-policy.ts';
 
 describe('parseRunnerRepos', () => {
   it('accepts a normal repository with git auth settings', () => {
@@ -124,6 +125,8 @@ describe('cloneRunnerRepos with persistent storage', () => {
     assert.ok(!m2.some((m) => m.startsWith('Cloning')), m2.join(' | '));
     assert.ok(m2.some((m) => m.includes('up to date')), m2.join(' | '));
     assert.ok(fs.existsSync(path.join(persist, 'repos', 'proj', 'b.txt')));
+    // Reading through the runner's own link needs no card.
+    assert.equal(asksWithoutRule('Read', { file_path: 'repos/proj/b.txt' }, work2, [...linkedRepoFolders]), false);
 
     // The agent edits a file: the next run leaves the repository alone.
     fs.writeFileSync(path.join(persist, 'repos', 'proj', 'a.txt'), 'edited');

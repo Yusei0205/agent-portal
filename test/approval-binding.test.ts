@@ -835,4 +835,8 @@ describe('the file an approval card names', () => {
     assert.equal(approvalFile('Write', { file_path: 'joined', changes }, work),
       `a, b.txt, old.txt, ${path.resolve('/elsewhere')}${path.sep}new\\u202e.txt (outside the session folder)`);
   });
+
+  it('says that a cloud run\'s files are not checked', () => {
+    assert.equal(approvalFile('Write', { file_path: '/work/a.txt' }, null), '/work/a.txt (on the cloud machine, not checked against the session folder)');
+  });
 });

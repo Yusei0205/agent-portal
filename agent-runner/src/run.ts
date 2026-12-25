@@ -78,7 +78,7 @@ import { AgentCoreBrowser, BROWSER_SERVER_NAME, createBrowserMcpServer } from '.
 import { parseAccounts, capture, captureSummary, signIn } from '../shared/runner-browser-capture.js';
 import { emitRunnerFiles, writeInputFilesAsync } from '../shared/runner-files.js';
 import { runCheckSteps } from '../shared/runner-checks.js';
-import { parseRunnerRepos, cloneRunnerRepos, usablePersistRoot, PERSIST_ROOT } from '../shared/runner-repos.js';
+import { parseRunnerRepos, cloneRunnerRepos, usablePersistRoot, PERSIST_ROOT, linkedRepoFolders } from '../shared/runner-repos.js';
 import { parseSnapshot, restoreWorkspace } from '../shared/runner-snapshot.js';
 import { parseMcpServers } from '../shared/runner-mcp.js';
 import { claudeCodeMemoryHooks } from '../shared/runner-memory.js';
@@ -507,7 +507,7 @@ export async function runInvocation(
       return { behavior: 'deny', message: 'The run has stopped.' };
     }
 
-    const decision = decideToolCall({ toolName, input, workDir, rules, trusted, allowed });
+    const decision = decideToolCall({ toolName, input, workDir, rules, trusted, allowed, repoRoots: [...linkedRepoFolders] });
     if (decision.action === 'deny') return deny(decision.reason);
 
     // Without a policy nobody can be asked: the trust check below answers.

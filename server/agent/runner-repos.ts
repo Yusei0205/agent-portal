@@ -154,6 +154,9 @@ function runGit(args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: 
 export const PERSIST_ROOT = process.env.RUNNER_WORKSPACE_DIR || path.join(os.tmpdir(), 'agent-workspace');
 const MIN_FREE_BYTES = 150 * 1024 * 1024;
 
+/** The real folders outside a work folder that this process linked repositories into; the tool policy takes them as the run's own. */
+export const linkedRepoFolders = new Set<string>();
+
 /** The workspace folder, when it is writable and has room; otherwise null (repositories stay in the temporary work folder). */
 export function usablePersistRoot(root = PERSIST_ROOT): string | null {
   try {
@@ -316,6 +319,8 @@ export async function cloneRunnerRepos(
     }
     // If the link could not be made, the repositories stay in the temporary work folder instead.
     try { if (fs.realpathSync(reposDir) !== fs.realpathSync(realReposDir)) realReposDir = reposDir; } catch { realReposDir = reposDir; }
+    // Spelled from the workspace folder, not by following `repos`: that is the place this function linked to.
+    if (realReposDir !== reposDir) linkedRepoFolders.add(path.join(fs.realpathSync(persist), 'repos'));
   }
   const trusted: string[] = [];
   const ready = new Set<string>();
@@ -355,7 +360,11 @@ export async function cloneRunnerRepos(
         localRoot, gitEnv(repo), RUNNER_REPO_LIMITS.cloneMs,
       );
       if (retry.code === 0) {
-        try { fs.symlinkSync(localDest, dest, 'dir'); res = retry; } catch { /* keep the original failure */ }
+        try {
+          fs.symlinkSync(localDest, dest, 'dir');
+          linkedRepoFolders.add(path.join(fs.realpathSync(localRoot), repo.name));
+          res = retry;
+        } catch { /* keep the original failure */ }
       } else {
         try { fs.rmSync(localRoot, { recursive: true, force: true }); } catch { /* ok */ }
         res = { ...retry, err: `${res.err}\n${retry.err}` };
