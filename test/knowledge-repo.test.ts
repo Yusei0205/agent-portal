@@ -183,6 +183,20 @@ function runContract(label: string, makeRepo: () => Promise<KnowledgeRepository>
       assert.ok(results.some((r) => r.docId === id));
     });
 
+    test('searchDocs -- each document once, however long it is', async () => {
+      const pid = `ksch3-${sfx}`;
+      maybeProject(pid, isSqlite);
+      const [long, short] = [generateId(), generateId()];
+      for (const id of [long, short]) {
+        await repo.createDoc(makeDoc(id, pid));
+        await repo.updateDoc(id, { status: 'ready' });
+      }
+      await repo.indexDoc(long, pid, 'Restart the server with npm start. '.repeat(400));
+      await repo.indexDoc(short, pid, 'The server listens on a port.');
+      const results = await repo.searchDocs(pid, 'start server', 2);
+      assert.deepEqual(results.map((r) => r.docId).sort(), [long, short].sort());
+    });
+
     test('searchDocs -- miss for non-indexed content', async () => {
       const pid = `ksch2-${sfx}`;
       maybeProject(pid, isSqlite);

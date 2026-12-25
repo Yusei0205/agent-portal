@@ -148,16 +148,17 @@ export class SqliteKnowledgeRepository implements KnowledgeRepository {
            JOIN knowledge_docs kd ON kd.id = ks.doc_id
           WHERE kd.project_id = ?
             AND knowledge_search MATCH ?
-          ORDER BY rank
-          LIMIT ?`,
+          ORDER BY rank`,
         projectId,
         match,
-        limit,
       );
     } catch {
       // FTS match can fail for odd query strings
     }
-    return rows.map((r) => ({
+    // The index has one row per chunk: a document counts once, by its best one, and `limit` counts documents.
+    const best = new Map<unknown, Row>();
+    for (const r of rows) if (!best.has(r.doc_id)) best.set(r.doc_id, r);
+    return [...best.values()].slice(0, limit).map((r) => ({
       docId: String(r.doc_id),
       name: String(r.name),
       snippet: String(r.snippet ?? ''),
