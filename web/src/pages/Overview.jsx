@@ -90,15 +90,19 @@ function Prerequisites({ projectId, sections }) {
   const [settings, setSettings] = useState(null);
 
   useEffect(() => {
-    api.get('/api/settings').then((data) => setSettings({ data }), () => setSettings({ error: true }));
+    Promise.all([api.get('/api/settings'), api.get('/api/credentials/summary').catch(() => ({ summary: [] }))])
+      .then(([data, { summary }]) => setSettings({ data, summary }), () => setSettings({ error: true }));
   }, []);
 
   const provider = settings?.data?.provider;
   const signedOut = provider?.mode === 'bedrock' && provider.bedrockAuth === 'sso' && !provider.sso?.signedIn;
   const base = `#/p/${encodeURIComponent(projectId)}/settings`;
+  // A session runs with the person's own sign-in, or with the portal's provider when an admin set one.
+  const ownSignIn = settings?.summary?.some((e) => e.credentials?.length > 0 || (e.engine === 'codex' && e.configured));
   const checks = [
     { label: 'Model provider configured', from: settings,
-      ok: Boolean(provider?.mode && provider.mode !== 'demo' && !signedOut), fix: <a href="#/settings">Settings › Provider</a> },
+      ok: Boolean(ownSignIn || (provider?.mode && provider.mode !== 'demo' && !signedOut)),
+      fix: <>{signedOut ? 'the portal’s AWS sign-in is signed out' : 'no AI sign-in of yours and no portal provider'}: <a href="#/config/sign-ins">My sign-ins</a> or <a href="#/settings">Settings › Provider</a></> },
     { label: 'At least one repository cloned and ready', from: sections.repos,
       ok: Boolean(sections.repos?.data?.repos?.some((r) => r.status === 'ready')), fix: <a href={`${base}/repositories`}>Repositories</a> },
     { label: 'At least one team member added', from: sections.members,
