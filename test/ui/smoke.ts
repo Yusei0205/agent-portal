@@ -1968,7 +1968,7 @@ async function main() {
 
       // Navigate away from the setup page first so that when we navigate back,
       // the page performs a genuine load with the mock already active.
-      // (Same-document hash navigation would not re-run ProjectHub's load().)
+      // (Same-document hash navigation would not reload the page's data.)
       await goto(p, '/projects', 300);
 
       await p.route(reposPattern, (route) => {

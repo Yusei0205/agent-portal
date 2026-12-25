@@ -1,6 +1,6 @@
 /* ── Connections page ──────────────────────────────────── */
 
-/* ── Repo browser (used in ProjectHub "Add Repositories" dialog) ── */
+/* ── Repo browser (used in the "Add Repositories" dialog) ── */
 .conn-repo-list {
   border: 1px solid var(--line);
   border-radius: var(--radius);

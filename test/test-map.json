@@ -1391,7 +1391,6 @@
         "web/src/styles/places.css",
         "web/src/components/ModuleLayout.jsx",
         "web/src/styles/module-layout.css",
-        "web/src/lib/pages-extra.js",
         "web/src/lib/useBulkSelect.js",
         "web/src/lib/useFocusTrap.js",
         "web/src/lib/useOverlayDismiss.js",
