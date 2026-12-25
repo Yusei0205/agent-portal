@@ -9,7 +9,8 @@ function progress(record, review) {
   const reviewState = review?.status === 'done' ? 'complete' : review?.status || (record.reviewId ? 'linked' : 'pending');
   const checks = record.proof ? 'passed (proof recorded)' : source === 'agent' ? 'passed' : record.state === 'checking' ? 'waiting' : merged ? 'see GitHub' : 'unconfirmed';
   const merge = source === 'external' ? 'Merged outside the portal' : source === 'agent' ? 'Merged by agent' : merged ? 'Merged' : 'Merge pending';
-  return [record.prNumber ? 'PR #' + record.prNumber : 'PR pending', 'Review ' + reviewState, 'Checks ' + checks, merge].join(' → ');
+  const checked = record.proof?.noCi ? 'No CI, reviewer’s checks passed (proof recorded)' : 'Checks ' + checks;
+  return [record.prNumber ? 'PR #' + record.prNumber : 'PR pending', 'Review ' + reviewState, checked, merge].join(' → ');
 }
 
 export function SessionDelivery({ workflow, projectId, onPolicyChanged }) {
@@ -56,7 +57,7 @@ export function SessionDelivery({ workflow, projectId, onPolicyChanged }) {
     <section className="session-delivery" aria-label="PR delivery flow">
     <h3>Deliver the result</h3>
     <label className="choice"><input type="checkbox" checked={Boolean(workflow?.auto_merge)} disabled={busy} onChange={(event) => changePolicy(event.target.checked)} />
-      <span>AI may review, fix, verify and merge this session’s PR<span className="muted small"> Enables delivery tool calls without approval. The agent makes it work; a fresh reviewer makes it good and fixes what it finds. No merge without a completed review and passing CI on the same commit, recorded as proof. Anything that needs a person stops here with the reason.</span></span>
+      <span>AI may review, fix, verify and merge this session’s PR<span className="muted small"> Enables delivery tool calls without approval. The agent makes it work; a fresh reviewer makes it good and fixes what it finds. No merge without a completed review and passing CI on the same commit, or, where the project allows it, the reviewer’s own passing checks, recorded as proof. Anything that needs a person stops here with the reason.</span></span>
     </label>
     {records.map((record) => <article className="session-delivery-record" key={record.repoId}>
       <header><strong>{record.repo}</strong><span className={`badge ${record.state === 'merged' ? 'badge-ok' : record.state === 'blocked' ? 'badge-danger' : record.state === 'needs-decision' ? 'badge-warn' : 'badge-info'}`}>{record.state.replaceAll('-', ' ')}</span></header>

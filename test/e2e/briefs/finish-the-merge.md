@@ -49,3 +49,6 @@ A later run (also a failed or stopped one) whose working copy is gone or unreach
 
 ## With CI
 Passing CI on the reviewed commit merges; failing CI goes back to the agent. The refusals above for findings, running reviews, base branch and unpushed commits apply.
+
+## A merge without CI reads as one
+The proof on the session panel and the Dashboard says "No CI on this repository. The reviewer's own checks passed on <commit>", lists the reviewer's commands and has no CI row; the delivery line does not say "Checks passed". With CI nothing changes.
