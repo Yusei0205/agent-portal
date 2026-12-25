@@ -80,7 +80,7 @@ export function describeToolCall(event: Json): { key: string; name: string; inpu
     const isNew = 'streamContent' in args || 'fileText' in args;
     name = isNew ? 'Write' : 'Edit';
     input = { file_path: str(args.path) };
-  } else if (key === 'shellToolCall') input = { command: str(args.command), ...(str(args.workingDirectory) ? { workingDirectory: str(args.workingDirectory) } : {}) };
+  } else if (key === 'shellToolCall') input = { command: str(args.command), ...('workingDirectory' in args ? { workingDirectory: str(args.workingDirectory) } : {}) };
   else if (key === 'function') {
     name = str(asObj(body).name) || 'Tool';
   } else if (name) input = args;

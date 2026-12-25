@@ -954,7 +954,7 @@ function severityItems(text: string): unknown[] {
         else {
           try {
             const rated = (JSON.parse(text.slice(index, i + 1)) as unknown[]).filter((v) => v && typeof v === 'object' && 'severity' in v);
-            found.push(...(key === 'findings' ? rated : rated.filter(isFinding)));
+            found.push(...(key === 'findings' ? rated : rated.filter((v) => isFinding(v) || isSerious(v))));
           } catch { /* not a JSON list */ }
         }
         break;
@@ -962,6 +962,11 @@ function severityItems(text: string): unknown[] {
     }
   }
   return found;
+}
+
+/** A critical or high item about a file is never dropped: when it is no valid finding, it fails the review. */
+function isSerious(item: any): boolean {
+  return typeof item.file === 'string' && ['critical', 'high'].includes(String(item.severity).toLowerCase().trim());
 }
 
 function isFinding(item: unknown): boolean {
@@ -1407,7 +1412,7 @@ export function reviewFixInstructions(spec: string, earlierFindings = ''): strin
     '',
     'Whether or not you fixed anything, run the repository\'s own checks (tests, typecheck, build or lint) on the checked-out commit, also when the change is only text, and list each one in "verification" with its real result. Reading files, git commands and looking at the diff are not checks. When the repository has nothing to run, leave "verification" empty and say so in the summary. Never report a check you did not run.',
     '',
-    'Run each check as a command of its own (no ";", "||" or pipes; to shorten long output use exactly set -o pipefail && <command> 2>&1 | tail -40) and give it in "verification" as you ran it: the portal counts a pass only when it finds that command among your shell calls and it succeeded.',
+    'Run each check as a command of its own (no ";", "||" or pipes; to shorten long output use exactly set -o pipefail && <command> 2>&1 | tail -40). Start each check with `cd <folder> &&` and give it in "verification" as you ran it: the portal counts a pass only when it finds that command among your shell calls and it succeeded.',
     '',
     'Report as findings ONLY problems that need a human decision: an unclear or conflicting requirement, a product, security or data trade-off, a change outside this PR\'s scope, or a fix you could not make or verify. Never report what you fixed as a finding.',
     '',

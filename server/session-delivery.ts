@@ -72,8 +72,8 @@ export interface MergeProof {
   /** Recorded after the merge, for a PR merged before proof was stored: read back from GitHub, not checked before merging. */
   backfilled?: boolean;
 }
-/** Review rounds on one PR before the portal stops and asks a person (each reviewer push starts a fresh round). */
 const MAX_LOOKS = 3;
+/** Review rounds on one PR before the portal stops and asks a person (each reviewer push starts a fresh round). */
 export const MAX_REVIEW_ROUNDS = 4;
 /** How long a reviewed commit may have no CI at all, or a finished fix-mode review no fix record, before the portal asks a person instead of waiting. */
 export const NO_CI_GRACE_MS = 15 * 60_000;

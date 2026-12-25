@@ -483,3 +483,18 @@ test('a rated list that is no finding does not fail the review, a malformed find
   assert.deepEqual(await read(`{"findings":[],"fixed":[${bad}],"resolved":[${bad}],"checked":[${bad}]}`), { count: 0, reported: true });
   assert.equal((await read(`{"findings":[${bad}]}`)).reported, false);
 });
+
+test('a call whose recorded folder is empty counts only with a cd', () => {
+  const run = (command: string) => confirmChecks([{ command, result: 'pass', detail: '' }], [
+    { type: 'tool-start', payload: JSON.stringify({ toolCallId: '1', toolName: 'Bash', toolInput: JSON.stringify({ command, workingDirectory: '' }) }) },
+    { type: 'tool-end', payload: JSON.stringify({ toolCallId: '1', status: 'completed' }) },
+  ], '/w/run')[0].confirmed;
+  assert.deepEqual([run('npm test'), run('cd repos/shop && npm test')], [false, true]);
+});
+
+test('a serious item about a file under another key fails the review', async () => {
+  const item = '{"severity":"High","file":"a.ts"}';
+  const read = async (report: string) => { const id = fixModeReview(head); await getReviewsRepository().update(id, { raw_output: '```json\n' + report + '\n```' } as any); return (await processReviewReport(id)).reported; };
+  assert.equal(await read(`{"findings":[],"issues":[${item}]}`), false);
+  assert.equal(await read(`{"findings":[],"fixed":[${item}],"resolved":[${item}]}`), true);
+});
