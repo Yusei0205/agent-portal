@@ -13,6 +13,7 @@ import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { SectionHead } from '../components/PageHeader.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 /**
  * Create › Cost review: an agent reviews a solution's AWS architecture and running cost (components with cost ranges,
@@ -293,6 +294,7 @@ function ImportModal({ projectId, onClose, onImported }) {
  * explanation get the full width, and the main column (header and viewer).
  */
 function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun, onCorrect, onDelete }) {
+  const canEdit = useMayEdit();
   const [versions, setVersions] = useState([]);
   const [selected, setSelected] = useState(null); // version number; null = the latest
   const [loaded, setLoaded] = useState(null);     // { spec, inputs, version }
@@ -371,7 +373,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
             <section aria-label="Assumptions">
               <div className="row tight" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
                 <h4>Assumptions</h4>
-                <button type="button" className="btn btn-sm" onClick={correct} disabled={review.generating}>Correct and re-run</button>
+                {canEdit && <button type="button" className="btn btn-sm" onClick={correct} disabled={review.generating}>Correct and re-run</button>}
               </div>
               <ul className="small">
                 {assumptions.map((a) => (
@@ -408,18 +410,24 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
             </a>
           ))}
           {needsCheck && (
-            <button type="button" className="btn btn-sm" onClick={recheck} disabled={checking || review.generating}>
-              <Icon name="refresh" size={13} /> {checking ? 'Checking…' : 'Re-check'}
-            </button>
+            <>{canEdit && (
+              <button type="button" className="btn btn-sm" onClick={recheck} disabled={checking || review.generating}>
+                <Icon name="refresh" size={13} /> {checking ? 'Checking…' : 'Re-check'}
+              </button>
+            )}</>
           )}
           {canRerun && (
-            <button type="button" className="btn btn-sm" onClick={() => onRerun(review, inputs)} disabled={review.generating}>
-              <Icon name="refresh" size={13} /> Re-run
+            <>{canEdit && (
+              <button type="button" className="btn btn-sm" onClick={() => onRerun(review, inputs)} disabled={review.generating}>
+                <Icon name="refresh" size={13} /> Re-run
+              </button>
+            )}</>
+          )}
+          {canEdit && (
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => onDelete(review)} aria-label={`Delete ${review.title}`}>
+              <Icon name="trash" size={13} />
             </button>
           )}
-          <button type="button" className="btn btn-sm btn-danger" onClick={() => onDelete(review)} aria-label={`Delete ${review.title}`}>
-            <Icon name="trash" size={13} />
-          </button>
         </div>
       </div>
 
@@ -439,7 +447,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
       {spec && <EvidenceUsage projectId={projectId} refresh={`${checking}:${verifiedAt}`} />}
       {shown > 0 && !spec && !error && <div className="spinner" aria-label="Loading…" />}
 
-      {spec && <CostReviewViewer key={`${review.id}:${shown}`} review={spec} onCorrectAssumptions={correct} fitKey={sideOpen} />}
+      {spec && <CostReviewViewer key={`${review.id}:${shown}`} review={spec} onCorrectAssumptions={canEdit ? correct : undefined} fitKey={sideOpen} />}
     </div>
     </div>
   );
@@ -448,6 +456,7 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function CostReviews({ projectId }) {
+  const canEdit = useMayEdit();
   const [reviews, setReviews] = useState([]);
   const [meta, setMeta] = useState({ limits: null, hasAwsAccount: false, awsRegion: null, cloudAvailable: false });
   const [loading, setLoading] = useState(true);
@@ -524,11 +533,13 @@ export function CostReviews({ projectId }) {
     <div className="page">
       <SectionHead description="An agent reviews a solution's AWS architecture and running cost: components with a monthly cost range, the assumptions behind them, and findings to save money or improve the design. These are estimates, not a quote.">
         <div className="row tight">
-          <button type="button" className="btn" onClick={() => setDialog('import')}>Import</button>
-          <button type="button" className="btn btn-primary" onClick={() => setDialog('new')}>
-            <Icon name="plus" size={14} />
-            New cost review
-          </button>
+          {canEdit && <button type="button" className="btn" onClick={() => setDialog('import')}>Import</button>}
+          {canEdit && (
+            <button type="button" className="btn btn-primary" onClick={() => setDialog('new')}>
+              <Icon name="plus" size={14} />
+              New cost review
+            </button>
+          )}
         </div>
       </SectionHead>
 

@@ -8,6 +8,7 @@ import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { SectionHead } from '../components/PageHeader.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 /**
  * Create › Blueprints: an agent explains an existing system, or designs a new one, as a blueprint (summary, block diagram,
@@ -255,6 +256,7 @@ function ViewBlueprintModal({ blueprint, onClose }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function Blueprints({ projectId }) {
+  const canEdit = useMayEdit();
   const [blueprints, setBlueprints] = useState([]);
   const [repos, setRepos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -316,11 +318,13 @@ export function Blueprints({ projectId }) {
     <div className="page">
       <SectionHead description="An agent explains a system, or designs one: a summary for people, block diagram, request flows, before/after and tasks.">
         <div className="row tight">
-          <button type="button" className="btn" onClick={() => setDialog('import')}>Import</button>
-          <button type="button" className="btn btn-primary" onClick={() => setDialog('new')}>
-            <Icon name="plus" size={14} />
-            New blueprint
-          </button>
+          {canEdit && <button type="button" className="btn" onClick={() => setDialog('import')}>Import</button>}
+          {canEdit && (
+            <button type="button" className="btn btn-primary" onClick={() => setDialog('new')}>
+              <Icon name="plus" size={14} />
+              New blueprint
+            </button>
+          )}
         </div>
       </SectionHead>
 
@@ -357,13 +361,17 @@ export function Blueprints({ projectId }) {
                     <div className="row tight">
                       <button type="button" className="btn btn-sm" onClick={() => setDialog({ view: b })} disabled={!b.version} aria-label={`View ${b.title}`}>View</button>
                       {(b.repo_ids?.length > 0 || b.brief) && (
-                        <button type="button" className="btn btn-sm" onClick={() => refresh(b)} disabled={b.generating} aria-label={`Write a new version of ${b.title}`} title="Write a new version">
-                          <Icon name="refresh" size={13} />
+                        <>{canEdit && (
+                          <button type="button" className="btn btn-sm" onClick={() => refresh(b)} disabled={b.generating} aria-label={`Write a new version of ${b.title}`} title="Write a new version">
+                            <Icon name="refresh" size={13} />
+                          </button>
+                        )}</>
+                      )}
+                      {canEdit && (
+                        <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(b)} aria-label={`Delete ${b.title}`}>
+                          <Icon name="trash" size={13} />
                         </button>
                       )}
-                      <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(b)} aria-label={`Delete ${b.title}`}>
-                        <Icon name="trash" size={13} />
-                      </button>
                     </div>
                   </td>
                 </tr>

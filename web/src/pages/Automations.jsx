@@ -11,6 +11,7 @@ import { AutomationTemplateLibrary } from '../components/AutomationTemplateLibra
 import { AttachmentPicker } from '../components/AttachmentPicker.jsx';
 import { useAttachmentLimits, limitsHint } from '../lib/attachment-limits.js';
 import { WorkflowJiraContextPicker } from '../components/WorkflowJiraContextPicker.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 const kinds = { start: 'Start', agent: 'Agent task', condition: 'Condition', approval: 'Human approval', end: 'End' };
 const engineLabel = { codex: 'Codex', cursor: 'Cursor', 'claude-code': 'Claude Code', kiro: 'Kiro', demo: 'Demo' };
@@ -132,6 +133,7 @@ function RunOptions({ projectId, engine, agents, value, onChange }) {
  *   edit - one workflow: Design (settings + canvas) and Runs tabs, with Save, Publish and history
  */
 export default function Automations({ projectId }) {
+  const canEdit = useMayEdit();
   const base = `/api/projects/${projectId}/automations`;
   const { confirmState, requestConfirm } = useConfirm();
   const [view, setView] = useState('list'); const [tab, setTab] = useState('design');
@@ -313,11 +315,11 @@ export default function Automations({ projectId }) {
   if (view === 'list' || (view === 'edit' && !definition) || (view === 'new' && !templates.length)) {
     return <div className="page automations-page">
       <header className="automation-heading"><div><h1>Workflows</h1><p className="muted">Build repeatable agent tasks with checks, branches, and human approvals.</p></div>
-        <div className="automation-actions"><button type="button" className="btn" disabled={loading} onClick={goLibrary}>Template library</button><button className="btn btn-primary" disabled={loading || !templates.length} onClick={startNew}>New workflow</button></div></header>
+        <div className="automation-actions"><button type="button" className="btn" disabled={loading} onClick={goLibrary}>Template library</button>{canEdit && <button className="btn btn-primary" disabled={loading || !templates.length} onClick={startNew}>New workflow</button>}</div></header>
       {banners}
       {loading ? <p role="status">Loading workflows…</p> : definitions.length === 0 ? <section className="automation-empty">
         <h2>No workflows yet</h2><p className="muted">Start from a system or user template and change every step to fit your process.</p>
-        <button className="btn btn-primary" onClick={startNew}>Create your first workflow</button>
+        {canEdit && <button className="btn btn-primary" onClick={startNew}>Create your first workflow</button>}
       </section> : <div style={{ overflowX: 'auto' }}><table className="table automation-list" aria-label="Workflows">
         <thead><tr><th>Name</th><th>Engine</th><th>Steps</th><th>Status</th><th>Latest run</th><th>Updated</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{definitions.map((d) => {
@@ -329,7 +331,7 @@ export default function Automations({ projectId }) {
             <td>{d.published_version === null ? <span className="badge">Draft only</span> : <span className="badge badge-ok">Published v{d.published_version}</span>}</td>
             <td>{s?.lastStartedAt ? <>{s.active > 0 && <span className="badge badge-info">{s.active} running</span>} <span className="muted small">{s.lastStatus} · {formatRelative(s.lastStartedAt)}</span></> : <span className="muted small">Never run</span>}</td>
             <td className="muted small">{formatRelative(d.updated_at)}</td>
-            <td style={{ whiteSpace: 'nowrap' }}><button className="btn btn-sm" onClick={() => openWorkflow(d)}>Open</button> <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => remove(d)} aria-label={`Delete ${d.name}`}>Delete</button></td>
+            <td style={{ whiteSpace: 'nowrap' }}><button className="btn btn-sm" onClick={() => openWorkflow(d)}>Open</button> {canEdit && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => remove(d)} aria-label={`Delete ${d.name}`}>Delete</button>}</td>
           </tr>;
         })}</tbody>
       </table></div>}
@@ -390,10 +392,10 @@ export default function Automations({ projectId }) {
     <header className="automation-heading"><div><h1>{definition.name}</h1>
       <p className="muted automation-meta">{templateEditing ? <span className="badge">{templateEditing.source === 'system' ? 'System template · Project customization' : 'User template'}</span> : definition.published_version === null ? <span className="badge">Draft only</span> : <span className="badge badge-ok">Published v{definition.published_version}</span>} {dirty && <span className="automation-dirty">Unsaved changes</span>}</p></div>
       <div className="automation-actions automation-toolbar">
-        <button className="btn" disabled={busy || !dirty} onClick={() => task(async () => { await save(); setNotice(templateEditing ? 'Template saved for this project. Existing workflows were not changed.' : 'Draft saved.'); })}>{templateEditing ? templateEditing.source === 'system' ? 'Save project override' : 'Save user template' : 'Save draft'}</button>
-        {!templateEditing && <><button className="btn btn-primary" disabled={busy} onClick={publish}>Publish version</button><button className="btn" disabled={busy} onClick={() => task(async () => { const r = await api.get(`${base}/${definition.id}/versions`); setVersions(r.versions); setTab('design'); })}>Version history</button><button type="button" className="btn" disabled={busy} onClick={() => setCopyTemplate({ name: uniqueName(definition.name, templates.filter((t) => t.source === 'user').map((t) => t.name)), description: '' })}>Save as template</button></>}
-        {templateEditing?.source === 'system' && <button type="button" className="btn" disabled={busy || (!templateEditing.customized && !dirty)} onClick={() => resetTemplate(templateEditing)}>Reset to default</button>}
-        {dirty && <button className="btn" disabled={busy} onClick={() => templateEditing ? templateEditing.id ? openTemplate(templates.find((t) => t.id === templateEditing.id) || templateEditing) : goLibrary() : open(definitions.find((d) => d.id === definition.id) || definition)}>Discard changes</button>}
+        {canEdit && <button className="btn" disabled={busy || !dirty} onClick={() => task(async () => { await save(); setNotice(templateEditing ? 'Template saved for this project. Existing workflows were not changed.' : 'Draft saved.'); })}>{templateEditing ? templateEditing.source === 'system' ? 'Save project override' : 'Save user template' : 'Save draft'}</button>}
+        {!templateEditing && <>{canEdit && <button className="btn btn-primary" disabled={busy} onClick={publish}>Publish version</button>}<button className="btn" disabled={busy} onClick={() => task(async () => { const r = await api.get(`${base}/${definition.id}/versions`); setVersions(r.versions); setTab('design'); })}>Version history</button>{canEdit && <button type="button" className="btn" disabled={busy} onClick={() => setCopyTemplate({ name: uniqueName(definition.name, templates.filter((t) => t.source === 'user').map((t) => t.name)), description: '' })}>Save as template</button>}</>}
+        {templateEditing?.source === 'system' && <>{canEdit && <button type="button" className="btn" disabled={busy || (!templateEditing.customized && !dirty)} onClick={() => resetTemplate(templateEditing)}>Reset to default</button>}</>}
+        {dirty && <>{canEdit && <button className="btn" disabled={busy} onClick={() => templateEditing ? templateEditing.id ? openTemplate(templates.find((t) => t.id === templateEditing.id) || templateEditing) : goLibrary() : open(definitions.find((d) => d.id === definition.id) || definition)}>Discard changes</button>}</>}
       </div></header>
     {banners}
     {templateEditing && <p className="automation-template-note">{templateEditing.source === 'system' ? 'Changes apply only to this project’s reusable template. Reset restores the current system default.' : 'This reusable template is shared within this project.'} Existing workflows and published runs keep their own copies.</p>}
@@ -404,7 +406,7 @@ export default function Automations({ projectId }) {
     </div>}
 
     {tab === 'design' && <>
-      {versions && <section className="automation-versions"><h2>Published versions</h2><button className="btn" onClick={() => setVersions(null)}>Close history</button>{versions.length ? versions.map((v) => <div key={v.version}><strong>Version {v.version}</strong> · {new Date(v.created_at).toLocaleString()} <button className="btn" disabled={dirty} onClick={() => { const f = toFlow(v.graph); setGraph(v.graph); setNodes(f.nodes); setEdges(f.edges); setDirty(true); setVersions(null); }}>Copy to draft</button></div>) : <p>No published versions yet.</p>}</section>}
+      {versions && <section className="automation-versions"><h2>Published versions</h2><button className="btn" onClick={() => setVersions(null)}>Close history</button>{versions.length ? versions.map((v) => <div key={v.version}><strong>Version {v.version}</strong> · {new Date(v.created_at).toLocaleString()} {canEdit && <button className="btn" disabled={dirty} onClick={() => { const f = toFlow(v.graph); setGraph(v.graph); setNodes(f.nodes); setEdges(f.edges); setDirty(true); setVersions(null); }}>Copy to draft</button>}</div>) : <p>No published versions yet.</p>}</section>}
       <details className="automation-settingsbox" open>
         <summary>Settings <span className="muted small">· {engineLabel[graph.engine] || graph.engine} · up to {graph.maxSteps} steps · {graph.timeoutMinutes} min · {graph.repoIds.length} {graph.repoIds.length === 1 ? 'repository' : 'repositories'}</span></summary>
         <div className="automation-settings">
@@ -418,7 +420,7 @@ export default function Automations({ projectId }) {
         <fieldset className="automation-repos"><legend>Repositories</legend>{repos.length ? repos.map((r) => <label key={r.id}><input type="checkbox" checked={graph.repoIds.includes(r.id)} onChange={(e) => updateGraph({ repoIds: e.target.checked ? [...graph.repoIds, r.id] : graph.repoIds.filter((id) => id !== r.id) })} />{r.name}</label>) : <span className="muted">Connect a repository in Project settings › Repositories to use it here.</span>}</fieldset>
       </details>
       <div className="automation-builder">
-        <aside className="automation-palette"><h2>Steps</h2>{Object.entries(kinds).map(([kind, label]) => <button className="btn" key={kind} onClick={() => addNode(kind)}>+ {label}</button>)}<p className="muted">Drag steps to arrange them. Drag between handles to connect. Select a step or a connection and press Delete (or use Delete step in its settings) to remove it.</p></aside>
+        <aside className="automation-palette"><h2>Steps</h2>{Object.entries(kinds).map(([kind, label]) => {canEdit && <button className="btn" key={kind} onClick={() => addNode(kind)}>+ {label}</button>})}<p className="muted">Drag steps to arrange them. Drag between handles to connect. Select a step or a connection and press Delete (or use Delete step in its settings) to remove it.</p></aside>
         <div className="automation-canvas" aria-label="Workflow canvas">
           <ReactFlow nodes={markedNodes} edges={edges} nodeTypes={nodeTypes} fitView colorMode="dark" deleteKeyCode={['Backspace', 'Delete']}
             onNodesChange={(changes) => { setNodes((list) => applyNodeChanges(changes, list)); if (changes.some((c) => c.type !== 'select' && c.type !== 'dimensions')) setDirty(true); }}
@@ -430,7 +432,7 @@ export default function Automations({ projectId }) {
           </ReactFlow>
         </div>
         <aside className="automation-inspector"><h2>{check ? 'Step settings' : 'Select a step'}</h2>{check && <>
-          <button type="button" className="btn btn-danger" onClick={removeStep}>Delete step</button>
+          {canEdit && <button type="button" className="btn btn-danger" onClick={removeStep}>Delete step</button>}
           <label>Name<input value={check.label} maxLength={100} onChange={(e) => updateNode({ label: e.target.value })} /></label>
           <label>Visit limit<input type="number" min="1" max="10" value={check.maxVisits} onChange={(e) => updateNode({ maxVisits: Number(e.target.value) })} /></label>
           {check.kind === 'agent' && <>
@@ -441,8 +443,8 @@ export default function Automations({ projectId }) {
             <h3>Verification checks</h3>{check.checks.map((c, i) => <div className="automation-check" key={i}>
               <label>Command<input value={c.cmd} onChange={(e) => updateNode({ checks: check.checks.map((v, j) => j === i ? { ...v, cmd: e.target.value } : v) })} /></label>
               <label>Working directory<select value={c.workRepo || ''} onChange={(e) => updateNode({ checks: check.checks.map((v, j) => j === i ? { ...v, workRepo: e.target.value || undefined } : v) })}><option value="">Session root</option>{repos.filter((r) => graph.repoIds.includes(r.id)).map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}</select></label>
-              <button className="btn" onClick={() => updateNode({ checks: check.checks.filter((_, j) => j !== i) })}>Remove check</button>
-            </div>)}<button className="btn" onClick={() => updateNode({ checks: [...check.checks, { step: `Check ${check.checks.length + 1}`, cmd: 'npm test', timeout: 300 }] })}>Add check</button>
+              {canEdit && <button className="btn" onClick={() => updateNode({ checks: check.checks.filter((_, j) => j !== i) })}>Remove check</button>}
+            </div>)}{canEdit && <button className="btn" onClick={() => updateNode({ checks: [...check.checks, { step: `Check ${check.checks.length + 1}`, cmd: 'npm test', timeout: 300 }] })}>Add check</button>}
           </>}
           {check.kind === 'condition' && <p className="muted">Yes follows a successful agent turn with passing checks. Failed checks follow No. Connect No to a task to retry; visit and step limits bound the loop.</p>}
           {check.kind === 'approval' && <><label>Review instructions<textarea value={check.prompt} rows={5} onChange={(e) => updateNode({ prompt: e.target.value })} /></label><p className="muted">The run waits here until its owner or a portal admin approves. Tool calls still follow your portal permissions.</p></>}
@@ -451,6 +453,7 @@ export default function Automations({ projectId }) {
     </>}
 
     {!templateEditing && <section className="automation-execution" hidden={tab !== 'runs'} style={tab !== 'runs' ? { display: 'none' } : undefined}><div className="automation-actions"><h2>Run this workflow</h2><span className="muted">Published version: {definition.published_version ?? 'none'}</span></div>
+      {canEdit && <>
       {!available && <p role="status">Durable execution is not configured on this deployment.</p>}
       {definition.published_version === null && <p className="muted">Publish a version first (Publish version, above). Runs use the published version, so editing the draft does not change a run in progress.</p>}
       {dirty && <p className="muted">Save or publish your changes first: runs use the published version.</p>}
@@ -462,10 +465,11 @@ export default function Automations({ projectId }) {
         <p className="muted small">Attach requirements or technical designs (DOCX/PDF), reference files, or paste screenshots into the request. {limitsHint(runAttachmentLimits)}. Files stay with this run and are supplied to every agent step.</p>
       </div>
       <div><button className="btn btn-primary" disabled={busy || attachmentsBusy || !available || definition.published_version === null || dirty} onClick={start}>{attachmentsBusy ? 'Uploading context…' : 'Run published workflow'}</button></div>
+      </>}
       <p className="muted">Runs continue when this page closes. Each agent task has a 12 minute limit. Subscription usage is bounded by time and step limits; dollar budgets apply only to priced providers.</p>
       <label>Run history<select value={run?.id || ''} onChange={(e) => setRun(runs.find((r) => r.id === e.target.value))}><option value="" disabled>No runs</option>{runs.map((r) => <option key={r.id} value={r.id}>{new Date(r.started_at).toLocaleString()} · v{r.version} · {r.status}</option>)}</select></label>
       {run?.context && (run.context.attachments.length > 0 || run.context.jira) && <section className="automation-run-context-summary" aria-label="Saved run context"><h3>Saved context for this run</h3>{run.context.jira && <p>Jira issue: <strong>{run.context.jira.key}</strong> · snapshot saved at run start</p>}<ul>{run.context.attachments.map((file) => <li key={file.path}>{file.name} <span className="muted small">· {file.source === 'jira' ? 'Jira attachment' : 'Uploaded reference'}</span></li>)}</ul>{run.context.warnings.map((warning, index) => <p className="error-note" key={index}>{warning}</p>)}</section>}
-      {run && <>{run.options && (run.options.agent || run.options.model || run.options.trustTools || run.options.integrationIds) ? <p className="muted small">Run options: {[run.options.agent && `agent ${run.options.agent}`, run.options.model && `model ${run.options.model}`, run.options.trustTools && 'tools trusted', run.options.integrationIds && `${run.options.integrationIds.length} integrations`].filter(Boolean).join(' · ')}</p> : null}<div className="automation-actions"><strong>{run.status}{run.cancelRequested ? ' · cancellation requested' : ''}</strong><a href={href(projectId, 'sessions', run.session_id)}>Open session, logs & artifacts</a>{['running', 'waiting'].includes(run.status) && <button className="btn" disabled={busy || run.cancelRequested} onClick={() => control('cancel')}>Cancel run</button>}{run.status === 'waiting' && <button className="btn btn-primary" disabled={busy} onClick={() => control('approve')}>Approve {run.attempts.at(-1)?.label}</button>}</div>
+      {run && <>{run.options && (run.options.agent || run.options.model || run.options.trustTools || run.options.integrationIds) ? <p className="muted small">Run options: {[run.options.agent && `agent ${run.options.agent}`, run.options.model && `model ${run.options.model}`, run.options.trustTools && 'tools trusted', run.options.integrationIds && `${run.options.integrationIds.length} integrations`].filter(Boolean).join(' · ')}</p> : null}<div className="automation-actions"><strong>{run.status}{run.cancelRequested ? ' · cancellation requested' : ''}</strong><a href={href(projectId, 'sessions', run.session_id)}>Open session, logs & artifacts</a>{['running', 'waiting'].includes(run.status) && <>{canEdit && <button className="btn" disabled={busy || run.cancelRequested} onClick={() => control('cancel')}>Cancel run</button>}</>}{run.status === 'waiting' && <>{canEdit && <button className="btn btn-primary" disabled={busy} onClick={() => control('approve')}>Approve {run.attempts.at(-1)?.label}</button>}</>}</div>
         {run.status === 'waiting' && <p>{runGraph?.nodes.find((n) => n.id === run.cursor)?.prompt}</p>}
         {run.error && <p role="alert">{run.error}</p>}
         {executionFlow && <div style={{ height: 320 }} aria-label={`Execution graph version ${run.version}`}><ReactFlow key={run.id} nodes={executionFlow.nodes} edges={executionFlow.edges} nodeTypes={nodeTypes} nodesDraggable={false} nodesConnectable={false} fitView colorMode="dark"><Background /><Controls showInteractive={false} /></ReactFlow></div>}

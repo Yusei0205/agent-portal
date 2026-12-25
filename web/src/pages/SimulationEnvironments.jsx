@@ -11,12 +11,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { Icon } from '../components/Icon.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 const newKey = () => `n${Math.random().toString(36).slice(2, 8)}`;
 
 // ── Under the header ────────────────────────────────────────────────────────────────────────────────────────────────
 
 export function EnvironmentBar({ data, projectId, reload, toast, onManage }) {
+  const canEdit = useMayEdit();
   const a = data.api;
   const envs = a.environments || [];
   const active = envs.find((e) => e.id === a.activeEnvironment);
@@ -39,12 +41,12 @@ export function EnvironmentBar({ data, projectId, reload, toast, onManage }) {
       {envs.length > 0 && (
         <label className="sim-version small">
           Environment
-          <select value={a.activeEnvironment || ''} disabled={busy} onChange={(e) => choose(e.target.value)} aria-label="Environment">
+          <select value={a.activeEnvironment || ''} disabled={busy || !canEdit} onChange={(e) => choose(e.target.value)} aria-label="Environment">
             {envs.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select>
         </label>
       )}
-      <button type="button" className="btn btn-sm btn-ghost" onClick={onManage}>{envs.length > 0 ? 'Manage environments' : 'Add environments'}</button>
+      {canEdit && <button type="button" className="btn btn-sm btn-ghost" onClick={onManage}>{envs.length > 0 ? 'Manage environments' : 'Add environments'}</button>}
       {active?.problem && <span className="sim-envbar-problem small" role="alert"><Icon name="warning" size={13} /> {active.problem}</span>}
       <span className="sim-envbar-note muted small">
         {a.mode === 'mock'
@@ -64,6 +66,7 @@ const fromServer = (list) => (list || []).map((e) => ({
 }));
 
 export function EnvironmentsEditor({ data, projectId, reload, toast }) {
+  const canEdit = useMayEdit();
   const a = data.api;
   const serverKey = JSON.stringify(a.environments || []);
   const [envs, setEnvs] = useState(() => fromServer(a.environments));
@@ -149,7 +152,7 @@ export function EnvironmentsEditor({ data, projectId, reload, toast }) {
               ? <span className="badge badge-ok">In use</span>
               : <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setActive(e.id); setDirty(true); }}>Use this environment</button>}
             <span className="spacer" style={{ flex: 1 }} />
-            <button type="button" className="btn-icon" aria-label={`Remove ${e.name || 'environment'}`} disabled={busy} onClick={() => removeEnv(e.id)}><Icon name="trash" size={14} /></button>
+            {canEdit && <button type="button" className="btn-icon" aria-label={`Remove ${e.name || 'environment'}`} disabled={busy} onClick={() => removeEnv(e.id)}><Icon name="trash" size={14} /></button>}
           </div>
 
           <div className="field">
@@ -169,10 +172,10 @@ export function EnvironmentsEditor({ data, projectId, reload, toast }) {
                 <label className="sim-check small" title="Secret values are stored encrypted and never shown again">
                   <input type="checkbox" checked={v.secret} disabled={busy} onChange={(ev) => patchVar(e.id, v.rid, { secret: ev.target.checked })} /> <span>Secret</span>
                 </label>
-                <button type="button" className="btn-icon" aria-label={`Remove variable ${v.key || ''}`} disabled={busy} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, variables: x.variables.filter((y) => y.rid !== v.rid) } : x)))}><Icon name="trash" size={14} /></button>
+                {canEdit && <button type="button" className="btn-icon" aria-label={`Remove variable ${v.key || ''}`} disabled={busy} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, variables: x.variables.filter((y) => y.rid !== v.rid) } : x)))}><Icon name="trash" size={14} /></button>}
               </div>
             ))}
-            <div><button type="button" className="btn btn-sm" disabled={busy || e.variables.length >= 100} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, variables: [...x.variables, { key: '', value: '', secret: false, saved: false, rid: newKey() }] } : x)))}><Icon name="plus" size={12} /> Add variable</button></div>
+            <div>{canEdit && <button type="button" className="btn btn-sm" disabled={busy || e.variables.length >= 100} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, variables: [...x.variables, { key: '', value: '', secret: false, saved: false, rid: newKey() }] } : x)))}><Icon name="plus" size={12} /> Add variable</button>}</div>
           </div>
 
           <div className="field">
@@ -182,10 +185,10 @@ export function EnvironmentsEditor({ data, projectId, reload, toast }) {
                 <input type="text" aria-label="Header name" style={{ width: 180 }} value={h.name} placeholder="Authorization" disabled={busy || h.saved} onChange={(ev) => patchHeader(e.id, h.rid, { name: ev.target.value })} />
                 <input type="password" aria-label={`Value of ${h.name || 'the header'}`} autoComplete="off" style={{ flex: 1, minWidth: 160 }} value={h.value} disabled={busy}
                   placeholder={h.saved ? 'Saved. Type to replace' : 'Bearer {{token}}'} onChange={(ev) => patchHeader(e.id, h.rid, { value: ev.target.value })} />
-                <button type="button" className="btn-icon" aria-label={`Remove ${h.name || 'header'}`} disabled={busy} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, headers: x.headers.filter((y) => y.rid !== h.rid) } : x)))}><Icon name="trash" size={14} /></button>
+                {canEdit && <button type="button" className="btn-icon" aria-label={`Remove ${h.name || 'header'}`} disabled={busy} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, headers: x.headers.filter((y) => y.rid !== h.rid) } : x)))}><Icon name="trash" size={14} /></button>}
               </div>
             ))}
-            {e.headers.length < 5 && <div><button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, headers: [...x.headers, { name: '', value: '', saved: false, rid: newKey() }] } : x)))}><Icon name="plus" size={12} /> Add login header</button></div>}
+            {e.headers.length < 5 && <div>{canEdit && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit((list) => list.map((x) => (x.id === e.id ? { ...x, headers: [...x.headers, { name: '', value: '', saved: false, rid: newKey() }] } : x)))}><Icon name="plus" size={12} /> Add login header</button>}</div>}
             <span className="field-hint">When this environment is in use, these replace the login under “Login for the live API”. Stored encrypted and never shown again.</span>
           </div>
         </div>
@@ -193,14 +196,16 @@ export function EnvironmentsEditor({ data, projectId, reload, toast }) {
 
       {error && <p className="error-note" role="alert">{error}</p>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="btn" disabled={busy || envs.length >= 10} onClick={addEnv}><Icon name="plus" size={14} /> Add environment</button>
+        {canEdit && <button type="button" className="btn" disabled={busy || envs.length >= 10} onClick={addEnv}><Icon name="plus" size={14} /> Add environment</button>}
+        {canEdit && (
         <label className={`btn${busy ? ' disabled' : ''}`} style={{ position: 'relative' }}>
           <Icon name="upload" size={14} /> Import from files
           <input ref={fileRef} type="file" multiple accept=".json,.env,.txt,text/plain,application/json" className="sim-visually-hidden" disabled={busy}
             aria-label="Import environments from files" onChange={(ev) => importFiles(ev.target.files)} />
         </label>
+        )}
         <span className="spacer" style={{ flex: 1 }} />
-        <button type="button" className="btn btn-primary" disabled={busy || !dirty} onClick={save}>{busy ? 'Saving…' : 'Save environments'}</button>
+        {canEdit && <button type="button" className="btn btn-primary" disabled={busy || !dirty} onClick={save}>{busy ? 'Saving…' : 'Save environments'}</button>}
       </div>
       <span className="field-hint">Import reads Postman environments (.json), a Postman collection’s variables, an OpenAPI file’s servers, and .env files. One file can make one or several environments; one with the same name is updated.</span>
     </div>

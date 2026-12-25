@@ -10,6 +10,7 @@ import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useSort } from '../lib/useSort.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -353,6 +354,7 @@ function RefreshPresDialog({ projectId, presentation, onClose, onRefreshed }) {
  * @param {{ projectId: string }} props
  */
 export function Presentations({ projectId }) {
+  const canEdit = useMayEdit();
   const [presentations, setPresentations] = useState([]);
   const { sorted: sortedPresentations, sortProps } = useSort(presentations, { name: (p) => p.name, source: (p) => p.source_kind, slides: (p) => p.slide_count, status: (p) => p.status, updated: (p) => p.updated_at });
   const [loading, setLoading] = useState(true);
@@ -452,14 +454,16 @@ export function Presentations({ projectId }) {
   return (
     <div className="page">
       <SectionHead description="AI-generated PowerPoint decks from your project content.">
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowNew(true)}
-        >
-          <Icon name="plus" size={14} />
-          New presentation
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowNew(true)}
+          >
+            <Icon name="plus" size={14} />
+            New presentation
+          </button>
+        )}
       </SectionHead>
 
       {presentations.length === 0 ? (
@@ -548,32 +552,38 @@ export function Presentations({ projectId }) {
                         </button>
                       )}
                       {p.status === 'failed' && p.retryable && (
+                        <>{canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            onClick={() => handleRetryPres(p.id)}
+                            disabled={retryingIds.has(p.id)}
+                            aria-label={`Retry ${p.name}`}
+                          >
+                            {retryingIds.has(p.id) ? 'Retrying\u2026' : 'Retry'}
+                          </button>
+                        )}</>
+                      )}
+                      {canEdit && (
                         <button
                           type="button"
                           className="btn btn-sm btn-ghost"
-                          onClick={() => handleRetryPres(p.id)}
-                          disabled={retryingIds.has(p.id)}
-                          aria-label={`Retry ${p.name}`}
+                          onClick={() => handleRefresh(p)}
+                          title="Refresh presentation"
                         >
-                          {retryingIds.has(p.id) ? 'Retrying\u2026' : 'Retry'}
+                          Refresh
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => handleRefresh(p)}
-                        title="Refresh presentation"
-                      >
-                        Refresh
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => handleDelete(p.id)}
-                        title="Delete presentation"
-                      >
-                        Delete
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => handleDelete(p.id)}
+                          title="Delete presentation"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -582,12 +592,14 @@ export function Presentations({ projectId }) {
           </table>
 
           {selected.size > 0 && (
-            <BulkActionBar
-              selected={selected}
-              busy={bulkBusy}
-              onDelete={handleBulkDelete}
-              onClear={() => setSelected(new Set())}
-            />
+            <>{canEdit && (
+              <BulkActionBar
+                selected={selected}
+                busy={bulkBusy}
+                onDelete={handleBulkDelete}
+                onClear={() => setSelected(new Set())}
+              />
+            )}</>
           )}
         </>
       )}

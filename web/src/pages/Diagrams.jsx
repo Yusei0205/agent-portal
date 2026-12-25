@@ -13,6 +13,7 @@ import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useSort } from '../lib/useSort.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -355,6 +356,7 @@ function RefreshDiagramDialog({ projectId, diagram, onClose, onRefreshed }) {
 // ── Diagram row ───────────────────────────────────────────────────────────────
 
 function DiagramRow({ diagram, selected, onSelect, onRefreshWithAttachments, onDelete, onView, requestConfirm, toast, onRetried }) {
+  const canEdit = useMayEdit();
   const [deleting, setDeleting] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
@@ -452,36 +454,42 @@ function DiagramRow({ diagram, selected, onSelect, onRefreshWithAttachments, onD
             </a>
           )}
           {diagram.status === 'error' && diagram.retryable && (
+            <>{canEdit && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleRetry}
+                disabled={retrying || diagram.status === 'generating'}
+                aria-label={`Retry ${diagram.title}`}
+                title="Retry diagram"
+              >
+                {retrying ? 'Retrying\u2026' : 'Retry'}
+              </button>
+            )}</>
+          )}
+          {canEdit && (
             <button
               type="button"
               className="btn btn-sm"
-              onClick={handleRetry}
-              disabled={retrying || diagram.status === 'generating'}
-              aria-label={`Retry ${diagram.title}`}
-              title="Retry diagram"
+              onClick={() => onRefreshWithAttachments(diagram)}
+              disabled={diagram.status === 'generating'}
+              aria-label={`Refresh ${diagram.title}`}
+              title="Redraw diagram"
             >
-              {retrying ? 'Retrying\u2026' : 'Retry'}
+              <Icon name="refresh" size={13} />
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => onRefreshWithAttachments(diagram)}
-            disabled={diagram.status === 'generating'}
-            aria-label={`Refresh ${diagram.title}`}
-            title="Redraw diagram"
-          >
-            <Icon name="refresh" size={13} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-danger"
-            onClick={handleDelete}
-            disabled={deleting}
-            aria-label={`Delete ${diagram.title}`}
-          >
-            <Icon name="trash" size={13} />
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={handleDelete}
+              disabled={deleting}
+              aria-label={`Delete ${diagram.title}`}
+            >
+              <Icon name="trash" size={13} />
+            </button>
+          )}
         </div>
       </td>
     </tr>
@@ -491,6 +499,7 @@ function DiagramRow({ diagram, selected, onSelect, onRefreshWithAttachments, onD
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export function Diagrams({ projectId }) {
+  const canEdit = useMayEdit();
   const [diagrams, setDiagrams] = useState([]);
   const { sorted: sortedDiagrams, sortProps } = useSort(diagrams, { name: (d) => d.name, style: (d) => d.style_label ?? d.style, status: (d) => d.status, updated: (d) => d.updated_at });
   const [repos, setRepos] = useState([]);
@@ -576,10 +585,12 @@ export function Diagrams({ projectId }) {
   return (
     <div className="page">
       <SectionHead description="Architecture diagrams drawn by an agent from your repositories.">
-        <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
-          <Icon name="plus" size={14} />
-          New diagram
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
+            <Icon name="plus" size={14} />
+            New diagram
+          </button>
+        )}
       </SectionHead>
 
       {loading && <div className="spinner" aria-label="Loading…" />}
@@ -627,12 +638,14 @@ export function Diagrams({ projectId }) {
               ))}
             </tbody>
           </table>
-          <BulkActionBar
-            selected={selected}
-            onDelete={bulkDelete}
-            onClear={() => setSelected(new Set())}
-            busy={bulkDeleting}
-          />
+          {canEdit && (
+            <BulkActionBar
+              selected={selected}
+              onDelete={bulkDelete}
+              onClear={() => setSelected(new Set())}
+              busy={bulkDeleting}
+            />
+          )}
         </div>
       )}
 

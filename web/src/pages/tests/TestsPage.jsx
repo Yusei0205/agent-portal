@@ -27,6 +27,7 @@ import { AiChoicePicker } from '../../components/AiChoicePicker.jsx';
 import { InfoTip } from '../../components/InfoTip.jsx';
 import { PageHeader, SectionHead } from '../../components/PageHeader.jsx';
 import { Simulation } from '../Simulation.jsx';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -219,6 +220,7 @@ function LocatorEditor({ locator, onChange, vaultItems, files, disabled }) {
 // ── Step editor ───────────────────────────────────────────────────────────────
 
 function StepEditor({ step, index, onChange, onRemove, onMoveUp, onMoveDown, isFirst, isLast, vaultItems, files }) {
+  const canEdit = useMayEdit();
   const [open, setOpen] = useState(true);
   const updateField = (key, val) => onChange({ ...step, [key]: val });
 
@@ -263,35 +265,41 @@ function StepEditor({ step, index, onChange, onRemove, onMoveUp, onMoveDown, isF
           ))}
         </select>
         <span style={{ flex: 1 }} />
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={(e) => { e.stopPropagation(); onMoveUp(); }}
-          disabled={isFirst}
-          aria-label={`Move step ${index + 1} up`}
-          style={{ width: 22, height: 22 }}
-        >
-          <Icon name="chevron-up" size={12} />
-        </button>
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={(e) => { e.stopPropagation(); onMoveDown(); }}
-          disabled={isLast}
-          aria-label={`Move step ${index + 1} down`}
-          style={{ width: 22, height: 22 }}
-        >
-          <Icon name="chevronDown" size={12} />
-        </button>
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={(e) => { e.stopPropagation(); onRemove(); }}
-          aria-label={`Remove step ${index + 1}`}
-          style={{ width: 22, height: 22, color: 'var(--danger)' }}
-        >
-          <Icon name="x" size={12} />
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={(e) => { e.stopPropagation(); onMoveUp(); }}
+            disabled={isFirst}
+            aria-label={`Move step ${index + 1} up`}
+            style={{ width: 22, height: 22 }}
+          >
+            <Icon name="chevron-up" size={12} />
+          </button>
+        )}
+        {canEdit && (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={(e) => { e.stopPropagation(); onMoveDown(); }}
+            disabled={isLast}
+            aria-label={`Move step ${index + 1} down`}
+            style={{ width: 22, height: 22 }}
+          >
+            <Icon name="chevronDown" size={12} />
+          </button>
+        )}
+        {canEdit && (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={(e) => { e.stopPropagation(); onRemove(); }}
+            aria-label={`Remove step ${index + 1}`}
+            style={{ width: 22, height: 22, color: 'var(--danger)' }}
+          >
+            <Icon name="x" size={12} />
+          </button>
+        )}
       </div>
 
       {/* Step fields */}
@@ -878,6 +886,7 @@ function ImportTestsDialog({ testProjectId, projectId, onClose, onImported }) {
 // ── Script editor ─────────────────────────────────────────────────────────────
 
 function ScriptEditor({ scriptId, testProjectId, projectId, onBack }) {
+  const canEdit = useMayEdit();
   const [script, setScript]       = useState(null);
   const [steps, setSteps]         = useState([]);
   const [name, setName]           = useState('');
@@ -1025,15 +1034,21 @@ function ScriptEditor({ scriptId, testProjectId, projectId, onBack }) {
         <span className="muted" style={{ fontSize: '0.82rem' }}>
           {steps.length} step{steps.length !== 1 ? 's' : ''}
         </span>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={refine}>
-          Refine with AI
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowGenerate(true)}>
-          <Icon name="agents" size={13} /> Generate with AI
-        </button>
-        <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={saving}>
-          {saving ? <><span className="spinner" style={{ width: 12, height: 12 }} /> Saving…</> : 'Save'}
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={refine}>
+            Refine with AI
+          </button>
+        )}
+        {canEdit && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowGenerate(true)}>
+            <Icon name="agents" size={13} /> Generate with AI
+          </button>
+        )}
+        {canEdit && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={saving}>
+            {saving ? <><span className="spinner" style={{ width: 12, height: 12 }} /> Saving…</> : 'Save'}
+          </button>
+        )}
       </div>
 
       {saveError && <p className="error-note" role="alert" style={{ marginBottom: 10 }}>{saveError}</p>}
@@ -1098,9 +1113,11 @@ function ScriptEditor({ scriptId, testProjectId, projectId, onBack }) {
             files={files}
           />
         ))}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={addStep} style={{ marginTop: 8 }}>
-          <Icon name="plus" size={14} /> Add step
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={addStep} style={{ marginTop: 8 }}>
+            <Icon name="plus" size={14} /> Add step
+          </button>
+        )}
       </section>
 
       {showGenerate && (
@@ -1191,6 +1208,7 @@ function GenerationsIndicator({ jobs, onDismiss }) {
 // ── Scripts tab ───────────────────────────────────────────────────────────────
 
 function ScriptsTab({ testProject, projectId, onOpenScript, onOpenCasesDialog }) {
+  const canEdit = useMayEdit();
   const [groups, setGroups]       = useState([]);
   const [scripts, setScripts]     = useState([]);
   const [loading, setLoading]     = useState(true);
@@ -1453,9 +1471,11 @@ function ScriptsTab({ testProject, projectId, onOpenScript, onOpenCasesDialog })
       </p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         <span className="tests-toolbar-item">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setAddingGroup(true)}>
-            <Icon name="plus" size={13} /> New group
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setAddingGroup(true)}>
+              <Icon name="plus" size={13} /> New group
+            </button>
+          )}
           <InfoTip title="What is a group?">
             A group is a folder of scripts that belong together, for example “Login”, “Checkout” or “Smoke tests”.
             <span className="info-tip-line"><strong>Run group</strong> runs every script in it, one after another, as a single run; the result is in the Runs tab.</span>
@@ -1463,9 +1483,11 @@ function ScriptsTab({ testProject, projectId, onOpenScript, onOpenCasesDialog })
           </InfoTip>
         </span>
         <span className="tests-toolbar-item">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowGenerate(true)}>
-            <Icon name="agents" size={13} /> Generate with AI
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowGenerate(true)}>
+              <Icon name="agents" size={13} /> Generate with AI
+            </button>
+          )}
           <InfoTip title="What does it generate?">
             You describe a scenario in plain words (and can attach requirement documents or screenshots). The AI writes a new <strong>script</strong>:
             an ordered list of steps that a real browser runs against your app.
@@ -1475,9 +1497,11 @@ function ScriptsTab({ testProject, projectId, onOpenScript, onOpenCasesDialog })
           </InfoTip>
         </span>
         <span className="tests-toolbar-item">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowImport(true)}>
-            Import test cases
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowImport(true)}>
+              Import test cases
+            </button>
+          )}
           <InfoTip title="Import from a spreadsheet">
             Paste a CSV with a <code>name</code> column and a <code>description</code> column, one test case per row. The AI turns each row into a script of steps,
             in the same way as Generate with AI.
@@ -1538,31 +1562,37 @@ function ScriptsTab({ testProject, projectId, onOpenScript, onOpenCasesDialog })
               <span className="muted" style={{ fontSize: '0.78rem' }}>
                 {groupScripts.length} script{groupScripts.length !== 1 ? 's' : ''}
               </span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => runGroup(g.id)}
-                aria-label={`Run group ${g.name}`}
-              >
-                <Icon name="play" size={12} /> Run group
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setShowNewScript(g.id)}
-                aria-label={`Add script to ${g.name}`}
-              >
-                <Icon name="plus" size={12} /> Script
-              </button>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => deleteGroup(g.id)}
-                aria-label={`Delete group ${g.name}`}
-                title="Delete group"
-              >
-                <Icon name="x" size={13} />
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => runGroup(g.id)}
+                  aria-label={`Run group ${g.name}`}
+                >
+                  <Icon name="play" size={12} /> Run group
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setShowNewScript(g.id)}
+                  aria-label={`Add script to ${g.name}`}
+                >
+                  <Icon name="plus" size={12} /> Script
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={() => deleteGroup(g.id)}
+                  aria-label={`Delete group ${g.name}`}
+                  title="Delete group"
+                >
+                  <Icon name="x" size={13} />
+                </button>
+              )}
             </div>
 
             {showNewScript === g.id && (
@@ -1607,14 +1637,16 @@ function ScriptsTab({ testProject, projectId, onOpenScript, onOpenCasesDialog })
                     {safeJson(s.steps, []).length} step{safeJson(s.steps, []).length !== 1 ? 's' : ''}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => runScript(s.id)}
-                  aria-label={`Run script ${s.name}`}
-                >
-                  Run
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => runScript(s.id)}
+                    aria-label={`Run script ${s.name}`}
+                  >
+                    Run
+                  </button>
+                )}
               </div>
             ))}
           </section>
@@ -1735,6 +1767,7 @@ function RunsTab({ testProject, projectId, onOpenRun }) {
 // ── Run detail ────────────────────────────────────────────────────────────────
 
 function RunDetail({ runId, testProject, projectId, onBack }) {
+  const canEdit = useMayEdit();
   const [run, setRun]         = useState(null);
   const [runSteps, setRunSteps] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1809,9 +1842,11 @@ function RunDetail({ runId, testProject, projectId, onBack }) {
           </span>
         </h2>
         {isRunning && (
-          <button type="button" className="btn btn-danger btn-sm" onClick={cancel} disabled={cancelling}>
-            {cancelling ? 'Cancelling…' : 'Cancel run'}
-          </button>
+          <>{canEdit && (
+            <button type="button" className="btn btn-danger btn-sm" onClick={cancel} disabled={cancelling}>
+              {cancelling ? 'Cancelling…' : 'Cancel run'}
+            </button>
+          )}</>
         )}
       </div>
 
@@ -1896,6 +1931,7 @@ function RunDetail({ runId, testProject, projectId, onBack }) {
 // ── Vault tab ─────────────────────────────────────────────────────────────────
 
 function VaultTab({ testProject, projectId }) {
+  const canEdit = useMayEdit();
   const [items, setItems]     = useState([]);
   const [files, setFiles]     = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1995,12 +2031,16 @@ function VaultTab({ testProject, projectId }) {
       </p>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowNew((v) => !v)}>
-          <Icon name="plus" size={13} /> New credential
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowImportCsv((v) => !v)}>
-          Import CSV
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowNew((v) => !v)}>
+            <Icon name="plus" size={13} /> New credential
+          </button>
+        )}
+        {canEdit && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowImportCsv((v) => !v)}>
+            Import CSV
+          </button>
+        )}
       </div>
 
       {/* Add credential form */}
@@ -2135,14 +2175,16 @@ function VaultTab({ testProject, projectId }) {
                 {item.kind === 'login' && item.hasTotp && (
                   <span className="badge badge-info" style={{ fontSize: '0.69rem' }}>authenticator key set</span>
                 )}
-                <button
-                  type="button"
-                  className="btn-icon"
-                  onClick={() => deleteItem(item.id)}
-                  aria-label={`Delete credential ${item.name}`}
-                >
-                  <Icon name="x" size={13} />
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={() => deleteItem(item.id)}
+                    aria-label={`Delete credential ${item.name}`}
+                  >
+                    <Icon name="x" size={13} />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -2170,20 +2212,22 @@ function VaultTab({ testProject, projectId }) {
               >
                 Download
               </a>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={async () => {
-                  if (!await vaultConfirm(`Delete file ${f.name}?`, 'Delete', 'danger')) return;
-                  try {
-                    await api.delete(`/api/projects/${projectId}/tests/${testProject.id}/vault/files/${f.id}`);
-                    load();
-                  } catch (e) { vaultToast(e.message, 'error'); }
-                }}
-                aria-label={`Delete file ${f.name}`}
-              >
-                <Icon name="x" size={13} />
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={async () => {
+                    if (!await vaultConfirm(`Delete file ${f.name}?`, 'Delete', 'danger')) return;
+                    try {
+                      await api.delete(`/api/projects/${projectId}/tests/${testProject.id}/vault/files/${f.id}`);
+                      load();
+                    } catch (e) { vaultToast(e.message, 'error'); }
+                  }}
+                  aria-label={`Delete file ${f.name}`}
+                >
+                  <Icon name="x" size={13} />
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -2197,6 +2241,7 @@ function VaultTab({ testProject, projectId }) {
 // ── Test project settings tab ─────────────────────────────────────────────────
 
 function SettingsTab({ testProject, projectId, onUpdated }) {
+  const canEdit = useMayEdit();
   const [name, setName]         = useState(testProject.name);
   const [appUrl, setAppUrl]     = useState(testProject.appUrl);
   const [apiBase, setApiBase]   = useState(testProject.apiBaseUrl || '');
@@ -2272,9 +2317,11 @@ function SettingsTab({ testProject, projectId, onUpdated }) {
       </div>
       {error && <p className="error-note" role="alert">{error}</p>}
       {saved && <p role="status" style={{ color: 'var(--ok)', fontSize: '0.84rem' }}>✓ Settings saved.</p>}
-      <button type="submit" className="btn btn-primary" disabled={busy} style={{ width: 'fit-content' }}>
-        {busy ? 'Saving…' : 'Save settings'}
-      </button>
+      {canEdit && (
+        <button type="submit" className="btn btn-primary" disabled={busy} style={{ width: 'fit-content' }}>
+          {busy ? 'Saving…' : 'Save settings'}
+        </button>
+      )}
     </form>
   );
 }
@@ -2578,6 +2625,7 @@ function NewTestProjectDialog({ projectId, repos, onClose, onCreate }) {
 // ── Test projects list ────────────────────────────────────────────────────────
 
 function TestProjectList({ projectId, onSelect }) {
+  const canEdit = useMayEdit();
   const [projects, setProjects] = useState(null);
   const [repos, setRepos]       = useState([]);
   const [loading, setLoading]   = useState(true);
@@ -2612,9 +2660,11 @@ function TestProjectList({ projectId, onSelect }) {
   return (
     <div className="page">
       <PageHeader title="Tests" description="AI-assisted end-to-end and API tests, grouped into test projects.">
-        <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
-          <Icon name="plus" size={14} /> New test project
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
+            <Icon name="plus" size={14} /> New test project
+          </button>
+        )}
       </PageHeader>
 
       <BrowserBanner available={capability?.available} reason={capability?.reason} />
@@ -2623,10 +2673,12 @@ function TestProjectList({ projectId, onSelect }) {
         <div className="ws-placeholder">
           <Icon name="play" size={48} />
           <p>No test projects yet.</p>
-          <p className="muted">Create a test project to start writing AI-assisted end-to-end tests.</p>
-          <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
-            Create your first test project
-          </button>
+          <p className="muted">{canEdit ? 'Create a test project to start writing AI-assisted end-to-end tests.' : 'Editors and owners can create test projects.'}</p>
+          {canEdit && (
+            <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
+              Create your first test project
+            </button>
+          )}
         </div>
       )}
 

@@ -12,6 +12,7 @@ import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { buildFolderList } from '../lib/vaultFolders.js';
 import { useSort } from '../lib/useSort.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -47,6 +48,8 @@ function FlatScopeTab({ projectId, scope, label }) {
   const [error, setError] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const fileRef = useRef(null);
+  // A viewer may add and delete their own personal files.
+  const canEdit = useMayEdit() || scope === 'personal';
   const { confirmState, requestConfirm } = useConfirm();
   const { toast, toasts, removeToast } = useToast();
   const bulk = useBulkSelect(files);
@@ -159,7 +162,8 @@ function FlatScopeTab({ projectId, scope, label }) {
       {error && <p className="error-note" role="alert">{error}</p>}
 
       <div className="actions-row">
-        <label className={`btn btn-primary${uploading ? ' disabled' : ''}`}>
+        {canEdit && (
+          <label className={`btn btn-primary${uploading ? ' disabled' : ''}`}>
           <Icon name="upload" size={14} />
           {uploading ? 'Uploading…' : 'Upload file'}
           <input
@@ -171,6 +175,7 @@ function FlatScopeTab({ projectId, scope, label }) {
             aria-label={`Upload to ${label} vault`}
           />
         </label>
+        )}
 
         {files.length > 0 && (
           <button type="button" className="btn btn-secondary" onClick={downloadAll}>
@@ -182,7 +187,7 @@ function FlatScopeTab({ projectId, scope, label }) {
 
       {files.length === 0 ? (
         <div className="empty-state">
-          <p>No files in the {label.toLowerCase()} vault. Upload a file to get started.</p>
+          <p>No files in the {label.toLowerCase()} vault.{canEdit && ' Upload a file to get started.'}</p>
         </div>
       ) : (
         <div style={{ position: 'relative' }}>
@@ -196,6 +201,7 @@ function FlatScopeTab({ projectId, scope, label }) {
                     checked={bulk.allSelected}
                     ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }}
                     onChange={bulk.toggleAll}
+                    disabled={!canEdit}
                   />
                 </th>
                 <th {...sortProps('name')}>Name</th>
@@ -215,6 +221,7 @@ function FlatScopeTab({ projectId, scope, label }) {
                       aria-label={`Select ${f.name}`}
                       checked={bulk.selected.has(f.id)}
                       onChange={() => bulk.toggle(f.id)}
+                      disabled={!canEdit}
                     />
                   </td>
                   <td>{f.name}</td>
@@ -248,13 +255,15 @@ function FlatScopeTab({ projectId, scope, label }) {
               ))}
             </tbody>
           </table>
-          <BulkActionBar
-            selected={bulk.selected}
-            onDelete={handleBulkDelete}
-            onClear={bulk.clearAll}
-            busy={bulkBusy}
-            noun="file"
-          />
+          {canEdit && (
+            <BulkActionBar
+              selected={bulk.selected}
+              onDelete={handleBulkDelete}
+              onClear={bulk.clearAll}
+              busy={bulkBusy}
+              noun="file"
+            />
+          )}
         </div>
       )}
     </div>
@@ -419,6 +428,7 @@ function MoveFolderDialog({ allFiles, currentFolder, busy, onMove, onClose }) {
 }
 
 function ProjectScopeTab({ projectId }) {
+  const canEdit = useMayEdit();
   const [allFiles, setAllFiles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -767,39 +777,45 @@ function ProjectScopeTab({ projectId }) {
 
       {/* Actions row */}
       <div className="actions-row">
-        <label className={`btn btn-primary${uploading ? ' disabled' : ''}`}>
-          <Icon name="upload" size={14} />
-          {uploading ? 'Uploading…' : 'Upload file'}
-          <input
-            ref={fileRef}
-            type="file"
-            style={{ display: 'none' }}
-            onChange={upload}
-            disabled={uploading}
-            aria-label="Upload to project vault"
-          />
-        </label>
+        {canEdit && (
+          <label className={`btn btn-primary${uploading ? ' disabled' : ''}`}>
+            <Icon name="upload" size={14} />
+            {uploading ? 'Uploading…' : 'Upload file'}
+            <input
+              ref={fileRef}
+              type="file"
+              style={{ display: 'none' }}
+              onChange={upload}
+              disabled={uploading}
+              aria-label="Upload to project vault"
+            />
+          </label>
+        )}
 
-        <label className={`btn btn-secondary${uploading ? ' disabled' : ''}`}>
-          <Icon name="folder" size={14} />
-          {importProgress ? `Importing ${importProgress.done}/${importProgress.total}…` : 'Import folder'}
-          <input
-            type="file"
-            style={{ display: 'none' }}
-            onChange={importFolder}
-            disabled={uploading}
-            aria-label="Import a folder into project vault"
-            // eslint-disable-next-line react/no-unknown-property
-            webkitdirectory=""
-            directory=""
-            multiple
-          />
-        </label>
+        {canEdit && (
+          <label className={`btn btn-secondary${uploading ? ' disabled' : ''}`}>
+            <Icon name="folder" size={14} />
+            {importProgress ? `Importing ${importProgress.done}/${importProgress.total}…` : 'Import folder'}
+            <input
+              type="file"
+              style={{ display: 'none' }}
+              onChange={importFolder}
+              disabled={uploading}
+              aria-label="Import a folder into project vault"
+              // eslint-disable-next-line react/no-unknown-property
+              webkitdirectory=""
+              directory=""
+              multiple
+            />
+          </label>
+        )}
 
-        <button type="button" className="btn btn-secondary" onClick={() => setShowNewFolder((v) => !v)} disabled={uploading}>
-          <Icon name="folder" size={14} />
-          New folder
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-secondary" onClick={() => setShowNewFolder((v) => !v)} disabled={uploading}>
+            <Icon name="folder" size={14} />
+            New folder
+          </button>
+        )}
 
         {(childFolders.length > 0 || filesHere.length > 0) && (
           <button type="button" className="btn btn-secondary" onClick={downloadAll}>
@@ -832,7 +848,7 @@ function ProjectScopeTab({ projectId }) {
           <p>
             {currentFolder
               ? 'This folder is empty.'
-              : 'No files in the project vault. Upload a file or run a session to generate outputs.'}
+              : `No files in the project vault.${canEdit ? ' Upload a file or run a session to generate outputs.' : ''}`}
           </p>
         </div>
       )}
@@ -850,6 +866,7 @@ function ProjectScopeTab({ projectId }) {
                   checked={allFoldersSelected}
                   ref={(el) => { if (el) el.indeterminate = someFoldersSelected; }}
                   onChange={toggleAllFolders}
+                  disabled={!canEdit}
                 />
               </th>
               <th>Folder</th>
@@ -867,6 +884,7 @@ function ProjectScopeTab({ projectId }) {
                     aria-label={`Select folder ${folder.name}`}
                     checked={folderSel.has(folder.fullPath)}
                     onChange={() => toggleFolder(folder.fullPath)}
+                    disabled={!canEdit}
                   />
                 </td>
                 <td>
@@ -893,15 +911,17 @@ function ProjectScopeTab({ projectId }) {
                     >
                       <Icon name="zip-download" size={14} />
                     </button>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      onClick={() => deleteFolder(folder)}
-                      aria-label={`Delete folder ${folder.name} and its files`}
-                      title="Delete folder and its files"
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        onClick={() => deleteFolder(folder)}
+                        aria-label={`Delete folder ${folder.name} and its files`}
+                        title="Delete folder and its files"
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -923,6 +943,7 @@ function ProjectScopeTab({ projectId }) {
                     checked={bulk.allSelected}
                     ref={(el) => { if (el) el.indeterminate = bulk.someSelected; }}
                     onChange={bulk.toggleAll}
+                    disabled={!canEdit}
                   />
                 </th>
                 <th>Name</th>
@@ -942,6 +963,7 @@ function ProjectScopeTab({ projectId }) {
                       aria-label={`Select ${f.name}`}
                       checked={bulk.selected.has(f.id)}
                       onChange={() => bulk.toggle(f.id)}
+                      disabled={!canEdit}
                     />
                   </td>
                   <td>{f.name}</td>
@@ -960,15 +982,17 @@ function ProjectScopeTab({ projectId }) {
                       >
                         <Icon name="download" size={14} />
                       </button>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        onClick={() => deleteFile(f.id, f.name)}
-                        aria-label={`Delete ${f.name}`}
-                        title="Delete"
-                      >
-                        <Icon name="trash" size={14} />
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          onClick={() => deleteFile(f.id, f.name)}
+                          aria-label={`Delete ${f.name}`}
+                          title="Delete"
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -977,27 +1001,31 @@ function ProjectScopeTab({ projectId }) {
           </table>
         </div>
       )}
-      <BulkActionBar
-        selected={combinedSelected}
-        onDelete={handleBulkDelete}
-        onClear={clearSelection}
-        busy={bulkBusy}
-        noun="item"
-        extraActions={
-          bulk.selected.size > 0 && folderSel.size === 0 ? (
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              onClick={() => setShowMoveDialog(true)}
-              disabled={bulkBusy}
-              aria-label={`Move ${bulk.selected.size} selected file${bulk.selected.size === 1 ? '' : 's'} to a folder`}
-            >
-              <Icon name="folder" size={13} />
-              Move to…
-            </button>
-          ) : null
-        }
-      />
+      {canEdit && (
+        <BulkActionBar
+          selected={combinedSelected}
+          onDelete={handleBulkDelete}
+          onClear={clearSelection}
+          busy={bulkBusy}
+          noun="item"
+          extraActions={
+            bulk.selected.size > 0 && folderSel.size === 0 ? (
+              <>{canEdit && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setShowMoveDialog(true)}
+                  disabled={bulkBusy}
+                  aria-label={`Move ${bulk.selected.size} selected file${bulk.selected.size === 1 ? '' : 's'} to a folder`}
+                >
+                  <Icon name="folder" size={13} />
+                  Move to…
+                </button>
+              )}</>
+            ) : null
+          }
+        />
+      )}
       {showMoveDialog && (
         <MoveFolderDialog
           allFiles={allFiles}

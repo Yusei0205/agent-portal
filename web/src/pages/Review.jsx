@@ -9,6 +9,7 @@ import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import ReviewWaiting, { useWaitingApprovals } from '../components/ReviewWaiting.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── URL hash query helpers ────────────────────────────────────────────────────
 
@@ -386,6 +387,7 @@ function NewReviewModal({ projectId, repos, onClose, onCreated }) {
 // ── Findings panel ────────────────────────────────────────────────────────────
 
 export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
+  const canEdit = useMayEdit();
   const [findings, setFindings] = useState([]);
   const [search, setSearch] = useState('');
   const [severity, setSeverity] = useState('all');
@@ -453,14 +455,16 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
 
       {canPost && (
         <div className="row" style={{ marginBottom: 12 }}>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={postToGithub}
-            disabled={posting}
-          >
-            {posting ? 'Posting…' : '📤 Post to GitHub'}
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={postToGithub}
+              disabled={posting}
+            >
+              {posting ? 'Posting…' : '📤 Post to GitHub'}
+            </button>
+          )}
           <span className="muted" style={{ fontSize: '0.84rem' }}>
             {findings.filter((f) => !f.posted_at && f.accepted !== -1).length} findings eligible
           </span>
@@ -502,36 +506,42 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
               )}
               <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                 {f.accepted !== 1 && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ background: 'var(--ok-wash)', borderColor: 'color-mix(in srgb, var(--ok) 35%, transparent)' }}
-                    onClick={() => accept(f.id, 1)}
-                    aria-label="Accept finding"
-                  >
-                    ✓ Accept
-                  </button>
+                  <>{canEdit && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ background: 'var(--ok-wash)', borderColor: 'color-mix(in srgb, var(--ok) 35%, transparent)' }}
+                      onClick={() => accept(f.id, 1)}
+                      aria-label="Accept finding"
+                    >
+                      ✓ Accept
+                    </button>
+                  )}</>
                 )}
                 {f.accepted !== -1 && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ background: 'var(--danger-wash)', borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)' }}
-                    onClick={() => accept(f.id, -1)}
-                    aria-label="Dismiss finding"
-                  >
-                    ✕ Dismiss
-                  </button>
+                  <>{canEdit && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ background: 'var(--danger-wash)', borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)' }}
+                      onClick={() => accept(f.id, -1)}
+                      aria-label="Dismiss finding"
+                    >
+                      ✕ Dismiss
+                    </button>
+                  )}</>
                 )}
                 {f.accepted !== 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => accept(f.id, 0)}
-                    aria-label="Reset finding status"
-                  >
-                    Reset
-                  </button>
+                  <>{canEdit && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => accept(f.id, 0)}
+                      aria-label="Reset finding status"
+                    >
+                      Reset
+                    </button>
+                  )}</>
                 )}
               </div>
             </li>
@@ -547,6 +557,7 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
 // ── Review row ─────────────────────────────────────────────────────────────────
 
 function ReviewRow({ review, projectId, isAdmin, onDelete, waiting }) {
+  const canEdit = useMayEdit();
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -587,16 +598,18 @@ function ReviewRow({ review, projectId, isAdmin, onDelete, waiting }) {
         >
           Open
         </a>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          onClick={() => onDelete(review)}
-          disabled={review.status === 'running'}
-          title={review.status === 'running' ? 'Wait for the review to finish' : 'Delete this review'}
-          aria-label={`Delete review ${review.head_ref}`}
-        >
-          <Icon name="trash" size={14} />
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => onDelete(review)}
+            disabled={review.status === 'running'}
+            title={review.status === 'running' ? 'Wait for the review to finish' : 'Delete this review'}
+            aria-label={`Delete review ${review.head_ref}`}
+          >
+            <Icon name="trash" size={14} />
+          </button>
+        )}
       </div>
       {waiting && <ReviewWaiting projectId={projectId} workflowId={review.workflow_id} />}
       {review.summary && (
@@ -616,6 +629,7 @@ function ReviewRow({ review, projectId, isAdmin, onDelete, waiting }) {
 // ── Main Review page ──────────────────────────────────────────────────────────
 
 export default function Review({ projectId, user }) {
+  const canEdit = useMayEdit();
   const [reviews, setReviews] = useState([]);
   const waiting = useWaitingApprovals(projectId, reviews.some((r) => ['pending', 'running'].includes(r.status)));
   const [repos, setRepos] = useState([]);
@@ -710,13 +724,15 @@ export default function Review({ projectId, user }) {
       <ToastShelf toasts={toasts} onRemove={removeToast} />
       {/* Toolbar row — "+ New review" aligned right, matching Tests page pattern */}
       <div className="actions-row" style={{ justifyContent: 'flex-end' }}>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowModal(true)}
-        >
-          + New review
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowModal(true)}
+          >
+            + New review
+          </button>
+        )}
       </div>
 
       <ReviewFiltersBar filters={filters} repos={repos} onChange={setFilters} />
@@ -735,7 +751,7 @@ export default function Review({ projectId, user }) {
       ) : reviews.length === 0 ? (
         <div className="empty-state">
           <p>No reviews yet.</p>
-          <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>Click &quot;+ New review&quot; to start a code review.</p>
+          <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>{canEdit ? 'Click "+ New review" to start a code review.' : 'Editors and owners can start a code review.'}</p>
         </div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

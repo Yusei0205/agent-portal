@@ -10,6 +10,7 @@ import { api } from '../lib/api.js';
 import { PageHeader } from '../components/PageHeader.jsx';
 import { NewSessionDialog } from './sessions/NewSessionDialog.jsx';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 /** Local midnight of today. */
 export function startOfToday(now = new Date()) {
@@ -190,6 +191,7 @@ function MessageDetail({ provider, id }) {
 }
 
 export default function Mail({ projectId }) {
+  const canEdit = useMayEdit();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -253,9 +255,11 @@ export default function Mail({ projectId }) {
     <div className="page">
       <PageHeader title="Mail" description="Today's inbox from the mail accounts you connected. Click a message to read it. Nothing is sent without your review.">
         <button type="button" className="btn" onClick={() => { load(); if (allowSend) loadDrafts(); }} disabled={loading}>Refresh</button>
-        <button type="button" className="btn btn-primary" onClick={openSummary} disabled={loading || accounts.length === 0}>
-          Summarise mail
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-primary" onClick={openSummary} disabled={loading || accounts.length === 0}>
+            Summarise mail
+          </button>
+        )}
       </PageHeader>
 
       {loading ? (

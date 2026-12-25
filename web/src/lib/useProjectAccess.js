@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from './api.js';
 
 /** What `user` may do in a project with these members (the server decides again on every write). */
@@ -27,6 +27,10 @@ export function useCanEdit(projectId) {
   }, [projectId]);
   return answer.projectId !== projectId || answer.canEdit;
 }
+
+/** useCanEdit's answer for the open project, given to every page under it by App. */
+export const CanEditContext = createContext(true);
+export const useMayEdit = () => useContext(CanEditContext);
 
 /**
  * A project with its members and repositories, and what `user` may do in it (the server decides again on every write).

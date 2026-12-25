@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api.js';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 /** The entries of the text box: one per line, blanks and # notes dropped. */
 const entries = (text) => text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
@@ -13,6 +14,7 @@ const entries = (text) => text.split('\n').map((l) => l.trim()).filter((l) => l 
  * @param {{ projectId: string, repoId: string, repoName: string, branch?: string, refreshKey?: string, onRebuild?: () => void }} props
  */
 export function GraphExcludes({ projectId, repoId, repoName, branch = '', refreshKey = '', onRebuild }) {
+  const canEdit = useMayEdit();
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState(null); // { excludes, status, unavailable }
   const [text, setText] = useState('');
@@ -89,6 +91,7 @@ export function GraphExcludes({ projectId, repoId, repoName, branch = '', refres
           </p>
           <textarea
             value={text}
+            readOnly={!canEdit}
             onChange={(e) => { setText(e.target.value); setDirty(true); }}
             rows={Math.min(12, Math.max(4, text.split('\n').length + 1))}
             spellCheck={false}
@@ -96,7 +99,7 @@ export function GraphExcludes({ projectId, repoId, repoName, branch = '', refres
             placeholder={'node_modules/\ndist/\nvendor/\n*.min.js'}
             style={{ width: '100%', fontFamily: 'var(--mono)' }}
           />
-          {folders.length > 0 && (
+          {canEdit && folders.length > 0 && (
             <div style={{ marginTop: '0.4em' }}>
               <span className="muted">Biggest folders in the last graph{st?.branch ? ` (${st.branch})` : ''}: </span>
               {folders.map((f) => (
@@ -112,8 +115,8 @@ export function GraphExcludes({ projectId, repoId, repoName, branch = '', refres
           )}
           {outdated && !changed && <p style={{ margin: '0.4em 0 0' }}>The graph was built with a different list. Rebuild to apply the saved one.</p>}
           <div style={{ marginTop: '0.5em', display: 'flex', gap: '0.5em', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button type="button" className="btn btn-sm" onClick={() => save(false)} disabled={busy || !changed}>Save</button>
-            {canRebuild && <button type="button" className="btn btn-sm" onClick={() => save(true)} disabled={busy || (!changed && !outdated)}>Save and rebuild</button>}
+            {canEdit && <button type="button" className="btn btn-sm" onClick={() => save(false)} disabled={busy || !changed}>Save</button>}
+            {canRebuild && <>{canEdit && <button type="button" className="btn btn-sm" onClick={() => save(true)} disabled={busy || (!changed && !outdated)}>Save and rebuild</button>}</>}
             {changed && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setText(saved.join('\n')); setDirty(false); }} disabled={busy}>Undo changes</button>}
             {msg && <span role={msg.kind === 'error' ? 'alert' : 'status'} style={msg.kind === 'error' ? { color: 'var(--danger)' } : undefined}>{msg.text}</span>}
           </div>

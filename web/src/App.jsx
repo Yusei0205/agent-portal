@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './lib/api.js';
 import { useRoute, href, hashQuery, navigate, navigateReplace } from './lib/router.js';
-import { redirectFor } from './lib/places.js';
+import { placeOf, redirectFor } from './lib/places.js';
 import { SectionBar } from './components/SectionBar.jsx';
+import { CanEditContext, useCanEdit } from './lib/useProjectAccess.js';
 import { Icon } from './components/Icon.jsx';
 import { registerShortcuts, registerHandler, triggerShortcut, isEditingField } from './lib/shortcuts.js';
 import { AppHeader } from './components/AppHeader.jsx';
@@ -103,6 +104,7 @@ function NotFound() {
 
 function Shell({ user, onSignOut }) {
   const route = useRoute();
+  const canEdit = useCanEdit(route.projectId);
   const mainRef = useRef(null);
   usePageScroll(`${route.projectId || ''}:${route.tab}`, mainRef);
   usePointerGlow(mainRef, `${route.projectId || ''}:${route.tab}`);
@@ -518,6 +520,11 @@ function Shell({ user, onSignOut }) {
           tabIndex={-1}
         >
           {!redirect && <SectionBar route={route} user={user} projectId={route.projectId} />}
+          <CanEditContext.Provider value={canEdit}>
+          {/* One line for a viewer; the pages not listed here say their own. */}
+          {!redirect && !canEdit && !['overview', 'sessions', 'repositories', 'pull-requests'].includes(placeOf(route)?.section.id ?? 'overview') && (
+            <p className="viewer-note muted small">You can read this project. Editors and owners can make changes.</p>
+          )}
           {(isSessionsRoute || settingsSection === 'repositories' || settingsSection === 'aws' || isCodeMapRoute) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
           {redirect || route.tab === 'home' ? null : isSessionsRoute ? (
             <SessionsShell
@@ -609,6 +616,7 @@ function Shell({ user, onSignOut }) {
           ) : (
             <NotFound />
           )}
+          </CanEditContext.Provider>
         </main>
       </div>
 

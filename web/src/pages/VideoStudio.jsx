@@ -2,9 +2,11 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { renderMotion } from '../lib/video-render.js';
 import '../styles/video-studio.css';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 const VideoDirector = lazy(()=>import('./VideoDirector.jsx').then(m=>({default:m.VideoDirector})));
 
 export function VideoStudio({projectId}) {
+  const canEdit = useMayEdit();
   const [mode,setMode] = useState('director');
   const [portrait,setPortrait] = useState(false);
   const [theme,setTheme] = useState('night');
@@ -81,7 +83,9 @@ export function VideoStudio({projectId}) {
         </div>)}
         <button type="button" className="btn" disabled={scenes.length>=6} onClick={()=>{setScenes([...scenes,{title:''}]);setVideo(null);}}>+ Add scene</button>
         <small>Silent HD video. Images stay in your browser. Keep this tab visible while recording.</small>
-      <button type="button" className="btn btn-primary" disabled={!ready} onClick={generate}>Render video</button>
+      {canEdit && (
+        <button type="button" className="btn btn-primary" disabled={!ready} onClick={generate}>Render video</button>
+      )}
       </>}
     </fieldset>
     {!local ? <Suspense fallback={<p role="status">Loading video studio…</p>}>

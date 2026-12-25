@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../lib/api.js';
 import { formatRelative } from '../../lib/util.js';
 import { Icon } from '../../components/Icon.jsx';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 const STATUSES = [
   { id: 'new', label: 'New', tone: 'info' },
@@ -98,6 +99,7 @@ function WebhookPanel({ projectId, canManage, toast }) {
 }
 
 function PolicyForm({ projectId, policy, unattended, canManage, isAdmin, currentUserId, members, onSaved, toast }) {
+  const canEdit = useMayEdit();
   const [d, setD] = useState(() => structuredClone(policy));
   const [classInput, setClassInput] = useState('');
   const [pathInput, setPathInput] = useState('');
@@ -175,11 +177,13 @@ function PolicyForm({ projectId, policy, unattended, canManage, isAdmin, current
           ))}
           {d.classes.length === 0 && <li className="muted small">No kinds: nothing is fixed.</li>}
         </ul>
+        {canEdit && (
         <div className="af-copy">
           <input type="text" value={classInput} onChange={(e) => setClassInput(e.target.value)} placeholder="Add a kind, for example lint" aria-label="New kind"
             maxLength={40} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addClass(); } }} />
           <button type="button" className="btn btn-sm" onClick={addClass}>Add</button>
         </div>
+        )}
 
         <h4 className="af-legend">Branches</h4>
         <label className="af-check"><input type="checkbox" checked={d.branches.default_branch} onChange={(e) => set({ branches: { ...d.branches, default_branch: e.target.checked } })} /> Default branch</label>
@@ -197,11 +201,13 @@ function PolicyForm({ projectId, policy, unattended, canManage, isAdmin, current
             </li>
           ))}
         </ul>
+        {canEdit && (
         <div className="af-copy">
           <input type="text" value={pathInput} onChange={(e) => setPathInput(e.target.value)} placeholder="Add a pattern, for example secrets/**" aria-label="New protected path"
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addPath(); } }} />
           <button type="button" className="btn btn-sm" onClick={addPath}>Add</button>
         </div>
+        )}
         <p className="field-hint">Supported glob syntax: <code>*</code>, <code>**</code> and <code>?</code> only. Braces and brackets are rejected.</p>
 
         <h4 className="af-legend">Limits</h4>

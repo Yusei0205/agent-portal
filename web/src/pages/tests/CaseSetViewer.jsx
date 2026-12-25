@@ -34,6 +34,7 @@ import { useOverlayDismiss } from '../../lib/useOverlayDismiss.js';
 import './tests-cases.css';
 import { AgentRunDialog, AgentRunHistory } from './AgentRunPanel.jsx';
 import { InfoTip } from '../../components/InfoTip.jsx';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -776,7 +777,7 @@ function SummaryStrip({ cases, activeCategory, onCategoryClick, activeStatus, on
 // ── Main component ─────────────────────────────────────────────────────────────
 
 /** A remark that wraps and grows to show all of its text (a one-line input hid anything past the column width). */
-function RemarksField({ value, label, onChange, onCommit }) {
+function RemarksField({ value, label, readOnly, onChange, onCommit }) {
   const ref = useRef(null);
   const fit = useCallback(() => {
     const el = ref.current;
@@ -798,6 +799,7 @@ function RemarksField({ value, label, onChange, onCommit }) {
       ref={ref}
       rows={1}
       value={value}
+      readOnly={readOnly}
       onChange={(e) => onChange(e.target.value)}
       onBlur={(e) => onCommit(e.target.value)}
       aria-label={label}
@@ -808,6 +810,7 @@ function RemarksField({ value, label, onChange, onCommit }) {
 }
 
 export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
+  const canEdit = useMayEdit();
   const [caseSet, setCaseSet]   = useState(null);
   const [cases, setCases]       = useState([]);
   const [loading, setLoading]   = useState(true);
@@ -1174,7 +1177,7 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }}
           style={{ fontWeight: 600, fontSize: '1rem', flex: 1, minWidth: 120, maxWidth: 400 }}
           aria-label="Case set name"
-          disabled={savingName}
+          disabled={savingName || !canEdit}
         />
         {savingName && <span className="muted" style={{ fontSize: '0.78rem' }}>Saving…</span>}
         {caseSet && (
@@ -1215,26 +1218,32 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
         )}
 
         {isDone && caseSet?.resumable && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={handleResume}
-            disabled={resuming}
-            aria-label={`Retry skipped categories in ${caseSet.name}`}
-          >
-            {resuming ? 'Resuming\u2026' : 'Retry skipped categories'}
-          </button>
+          <>{canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleResume}
+              disabled={resuming}
+              aria-label={`Retry skipped categories in ${caseSet.name}`}
+            >
+              {resuming ? 'Resuming\u2026' : 'Retry skipped categories'}
+            </button>
+          )}</>
         )}
 
         {!isRunning && cases.length > 0 && (
           <>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setAgentRunOpen(true)} aria-label="Run the test cases with an agent">
-              <Icon name="agents" size={13} /> Run with agent
-            </button>
-            {cases.some((c) => c.request) && (
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => setApiRunOpen(true)} aria-label="Run the API cases against the simulation or the live API">
-                <Icon name="play" size={13} /> Run API cases
+            {canEdit && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setAgentRunOpen(true)} aria-label="Run the test cases with an agent">
+                <Icon name="agents" size={13} /> Run with agent
               </button>
+            )}
+            {cases.some((c) => c.request) && (
+              <>{canEdit && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setApiRunOpen(true)} aria-label="Run the API cases against the simulation or the live API">
+                  <Icon name="play" size={13} /> Run API cases
+                </button>
+              )}</>
             )}
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHistoryOpen(true)} aria-label="Open the run history">
               <Icon name="clock" size={13} /> Run history
@@ -1354,16 +1363,18 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
                   ? `Generates the ${caseSet.remainingCategories.length} remaining ${caseSet.remainingCategories.length === 1 ? 'category' : 'categories'}: ${caseSet.remainingCategories.join(', ')}`
                   : 'Re-plans categories and generates only ones not already present'}
               </span>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={handleResume}
-                disabled={resuming}
-                aria-label={`Resume generation of ${caseSet.name}`}
-                style={{ width: 'fit-content' }}
-              >
-                {resuming ? 'Resuming\u2026' : 'Resume generation'}
-              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleResume}
+                  disabled={resuming}
+                  aria-label={`Resume generation of ${caseSet.name}`}
+                  style={{ width: 'fit-content' }}
+                >
+                  {resuming ? 'Resuming\u2026' : 'Resume generation'}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1374,9 +1385,11 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
         <div className="ws-placeholder">
           <Icon name="flask" size={32} />
           <p>No test cases yet.</p>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAdd(true)}>
-            <Icon name="plus" size={13} /> Add first case
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAdd(true)}>
+              <Icon name="plus" size={13} /> Add first case
+            </button>
+          )}
         </div>
       )}
 
@@ -1422,9 +1435,11 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
             >
               <Icon name="refresh" size={13} /> Reset columns
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAdd(true)}>
-              <Icon name="plus" size={13} /> Add row
-            </button>
+            {canEdit && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowAdd(true)}>
+                <Icon name="plus" size={13} /> Add row
+              </button>
+            )}
           </div>
 
           {/* Compute total width for table-layout: fixed */}
@@ -1542,6 +1557,7 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
                             <select
                               value={display.status || ''}
                               onChange={(e) => updateCase(c.id, { status: e.target.value })}
+                              disabled={!canEdit}
                               aria-label={`Status for ${display.testId || c.id}`}
                               style={{
                                 border: 'none',
@@ -1570,6 +1586,7 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
                             <RemarksField
                               value={display.remarks || ''}
                               label={`Remarks for ${display.testId || c.id}`}
+                              readOnly={!canEdit}
                               onChange={(v) => setOptimistic((prev) => ({ ...prev, [c.id]: { ...(prev[c.id] || {}), remarks: v } }))}
                               onCommit={(v) => updateCase(c.id, { remarks: v })}
                             />
@@ -1577,26 +1594,30 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
 
                           {/* Actions — sticky right */}
                           <td className="col-actions">
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => setEditRow(c)}
-                              aria-label={`Edit test case ${display.testId || c.id}`}
-                              title="Edit"
-                              style={{ width: 24, height: 24 }}
-                            >
-                              <Icon name="edit" size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon"
-                              onClick={() => deleteCase(c.id)}
-                              aria-label={`Delete test case ${display.testId || c.id}`}
-                              title="Delete"
-                              style={{ width: 24, height: 24, color: 'var(--danger)' }}
-                            >
-                              <Icon name="trash" size={12} />
-                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                onClick={() => setEditRow(c)}
+                                aria-label={`Edit test case ${display.testId || c.id}`}
+                                title="Edit"
+                                style={{ width: 24, height: 24 }}
+                              >
+                                <Icon name="edit" size={12} />
+                              </button>
+                            )}
+                            {canEdit && (
+                              <button
+                                type="button"
+                                className="btn-icon"
+                                onClick={() => deleteCase(c.id)}
+                                aria-label={`Delete test case ${display.testId || c.id}`}
+                                title="Delete"
+                                style={{ width: 24, height: 24, color: 'var(--danger)' }}
+                              >
+                                <Icon name="trash" size={12} />
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );

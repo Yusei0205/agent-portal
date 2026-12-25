@@ -6,6 +6,7 @@ import { useConfirm, ConfirmDialog } from '../../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../../components/Toast.jsx';
 import { ModuleLayout } from '../../components/ModuleLayout.jsx';
 import { useProjectAccess } from '../../lib/useProjectAccess.js';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 // ── Add member modal ──────────────────────────────────────────────────────────
 
@@ -228,6 +229,7 @@ function RoleBadge({ role }) {
  * @param {{ projectId: string, user: object, selectedId?: string }} props
  */
 export function Team({ projectId, user, selectedId }) {
+  const canEdit = useMayEdit();
   const { members, setMembers, canManage, state, error, reload } = useProjectAccess(projectId, user);
   const [showModal, setShowModal] = useState(false);
   const { confirmState, requestConfirm } = useConfirm();
@@ -311,7 +313,7 @@ export function Team({ projectId, user, selectedId }) {
       <ModuleLayout
         title="Team and permissions"
         help="Who can work on this project, and what agents may do in it."
-        action={{ label: 'Add member', onClick: () => setShowModal(true) }}
+        action={canEdit ? { label: 'Add member', onClick: () => setShowModal(true) } : undefined}
         filters={missing && <p className="error-note" role="status">This person is no longer in the project</p>}
         items={members.map((m) => ({ ...m, id: m.user_id }))}
         selectedId={selectedId}

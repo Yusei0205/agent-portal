@@ -11,6 +11,7 @@ import { navigate } from '../lib/router.js';
 import { formatRelative } from '../lib/util.js';
 import { Icon } from '../components/Icon.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -289,6 +290,7 @@ function ProgressSection({ scan }) {
 // ── Findings viewer ───────────────────────────────────────────────────────────
 
 function FindingsViewer({ projectId, reviewId }) {
+  const canEdit = useMayEdit();
   const [findings, setFindings]     = useState([]);
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState(null);
@@ -413,26 +415,30 @@ function FindingsViewer({ projectId, reviewId }) {
                   <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-2)' }}>{f.body}</p>
                   <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                     {f.accepted !== 1 && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{ background: 'var(--ok-wash)', borderColor: 'color-mix(in srgb, var(--ok) 35%, transparent)' }}
-                        onClick={() => accept(f.id, 1)}
-                        aria-label="Accept finding"
-                      >
-                        ✓ Accept
-                      </button>
+                      <>{canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ background: 'var(--ok-wash)', borderColor: 'color-mix(in srgb, var(--ok) 35%, transparent)' }}
+                          onClick={() => accept(f.id, 1)}
+                          aria-label="Accept finding"
+                        >
+                          ✓ Accept
+                        </button>
+                      )}</>
                     )}
                     {f.accepted !== -1 && (
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{ background: 'var(--danger-wash)', borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)' }}
-                        onClick={() => accept(f.id, -1)}
-                        aria-label="Dismiss finding"
-                      >
-                        ✕ Dismiss
-                      </button>
+                      <>{canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ background: 'var(--danger-wash)', borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)' }}
+                          onClick={() => accept(f.id, -1)}
+                          aria-label="Dismiss finding"
+                        >
+                          ✕ Dismiss
+                        </button>
+                      )}</>
                     )}
                   </div>
                 </li>
@@ -449,6 +455,7 @@ function FindingsViewer({ projectId, reviewId }) {
 // ── Main detail page ───────────────────────────────────────────────────────────
 
 export default function BranchScanDetail({ projectId, scanId, user }) {
+  const canEdit = useMayEdit();
   const [scan, setScan]       = useState(null);
   const [repoName, setRepoName] = useState('');
   const [loading, setLoading] = useState(true);
@@ -561,15 +568,17 @@ export default function BranchScanDetail({ projectId, scanId, user }) {
 
         <div style={{ display: 'flex', gap: 8 }}>
           {canResume && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={resume}
-              disabled={resuming}
-              aria-label="Resume scan"
-            >
-              {resuming ? 'Resuming…' : 'Resume scan'}
-            </button>
+            <>{canEdit && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={resume}
+                disabled={resuming}
+                aria-label="Resume scan"
+              >
+                {resuming ? 'Resuming…' : 'Resume scan'}
+              </button>
+            )}</>
           )}
         </div>
       </div>
@@ -605,7 +614,7 @@ export default function BranchScanDetail({ projectId, scanId, user }) {
       <EstimateCard scan={scan} />
 
       {/* Budget confirm */}
-      {needsBudget && (
+      {canEdit && needsBudget && (
         <BudgetConfirm
           scan={scan}
           projectId={projectId}

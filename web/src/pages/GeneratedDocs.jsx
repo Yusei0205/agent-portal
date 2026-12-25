@@ -15,6 +15,7 @@ import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
 import { GuideAccountsModal } from '../components/GuideAccounts.jsx';
 import { GuideShotBoard } from '../components/GuideShotBoard.jsx';
 import { IdeBrowser } from './sessions/IdeBrowser.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -480,6 +481,7 @@ function WatchBrowserModal({ doc, projectId, onClose }) {
 }
 
 export function GeneratedDocs({ projectId }) {
+  const canEdit = useMayEdit();
   const [docs, setDocs] = useState([]);
   const { sorted: sortedDocs, sortProps } = useSort(docs, { name: (d) => d.name, type: (d) => d.doc_type, status: (d) => d.status, updated: (d) => d.updated_at ?? d.created_at });
   const [loading, setLoading] = useState(true);
@@ -592,14 +594,16 @@ export function GeneratedDocs({ projectId }) {
   return (
     <div className="page">
       <SectionHead description="AI-generated Word documents from your repositories and knowledge.">
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowNew(true)}
-        >
-          <Icon name="plus" size={14} />
-          New document
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowNew(true)}
+          >
+            <Icon name="plus" size={14} />
+            New document
+          </button>
+        )}
       </SectionHead>
 
       {docs.length === 0 ? (
@@ -718,47 +722,55 @@ export function GeneratedDocs({ projectId }) {
                           )}
                         </>
                       )}
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${d.sources?.knowledge?.on ? 'btn-ghost is-on' : 'btn-ghost'}`}
-                        onClick={() => toggleKnowledge(d)}
-                        aria-pressed={Boolean(d.sources?.knowledge?.on)}
-                        title={d.sources?.knowledge?.on ? 'In Knowledge: Search, Ask and Kyu use it. Click to take it out.' : 'Copy into Knowledge and keep it current on every refresh'}
-                      >
-                        {d.sources?.knowledge?.on ? 'In Knowledge ✓' : 'Add to Knowledge'}
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${d.sources?.knowledge?.on ? 'btn-ghost is-on' : 'btn-ghost'}`}
+                          onClick={() => toggleKnowledge(d)}
+                          aria-pressed={Boolean(d.sources?.knowledge?.on)}
+                          title={d.sources?.knowledge?.on ? 'In Knowledge: Search, Ask and Kyu use it. Click to take it out.' : 'Copy into Knowledge and keep it current on every refresh'}
+                        >
+                          {d.sources?.knowledge?.on ? 'In Knowledge ✓' : 'Add to Knowledge'}
+                        </button>
+                      )}
                       {d.status === 'generating' && d.sources?.guide?.screenshots && d.workflow_id && (
                         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setWatching(d)} title="See the cloud browser and sign in yourself if the agent asks">
                           Watch browser
                         </button>
                       )}
                       {d.status === 'failed' && d.retryable && (
+                        <>{canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            onClick={() => handleRetryDoc(d.id)}
+                            disabled={retryingIds.has(d.id)}
+                            aria-label={`Retry ${d.name}`}
+                          >
+                            {retryingIds.has(d.id) ? 'Retrying\u2026' : 'Retry'}
+                          </button>
+                        )}</>
+                      )}
+                      {canEdit && (
                         <button
                           type="button"
                           className="btn btn-sm btn-ghost"
-                          onClick={() => handleRetryDoc(d.id)}
-                          disabled={retryingIds.has(d.id)}
-                          aria-label={`Retry ${d.name}`}
+                          onClick={() => handleRefresh(d)}
+                          title="Refresh document"
                         >
-                          {retryingIds.has(d.id) ? 'Retrying\u2026' : 'Retry'}
+                          Refresh
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-ghost"
-                        onClick={() => handleRefresh(d)}
-                        title="Refresh document"
-                      >
-                        Refresh
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={() => handleDelete(d.id)}
-                        title="Delete document"
-                      >
-                        Delete
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => handleDelete(d.id)}
+                          title="Delete document"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -767,12 +779,14 @@ export function GeneratedDocs({ projectId }) {
           </table>
 
           {selected.size > 0 && (
-            <BulkActionBar
-              selected={selected}
-              busy={bulkBusy}
-              onDelete={handleBulkDelete}
-              onClear={() => setSelected(new Set())}
-            />
+            <>{canEdit && (
+              <BulkActionBar
+                selected={selected}
+                busy={bulkBusy}
+                onDelete={handleBulkDelete}
+                onClear={() => setSelected(new Set())}
+              />
+            )}</>
           )}
         </>
       )}

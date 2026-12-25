@@ -9,6 +9,7 @@ import { PageHeader } from '../components/PageHeader.jsx';
 import { FlagBadge } from '../components/FlagBadge.jsx';
 import { AiChoicePicker } from '../components/AiChoicePicker.jsx';
 import { SimulationDetail } from './SimulationDetail.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 /**
  * API simulation — a stand-in for a client's REST API while theirs is not ready.
@@ -271,6 +272,7 @@ function RenameGroupDialog({ projectId, name, onClose, onDone, toast }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function Simulation({ projectId }) {
+  const canEdit = useMayEdit();
   const [apis, setApis] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -350,9 +352,11 @@ export function Simulation({ projectId }) {
         description="A stand-in for a client’s REST API while theirs is not ready. Import their specification, check what the importer was unsure about, approve it, and the portal answers calls as that API."
       >
         {projectId && (
-          <button type="button" className="btn btn-primary" onClick={() => setImporting(true)}>
-            <Icon name="upload" size={14} /> Import specification
-          </button>
+          <>{canEdit && (
+            <button type="button" className="btn btn-primary" onClick={() => setImporting(true)}>
+              <Icon name="upload" size={14} /> Import specification
+            </button>
+          )}</>
         )}
       </PageHeader>
 
@@ -376,8 +380,8 @@ export function Simulation({ projectId }) {
             <h2>{g.name || 'No group'}</h2>
             <span className="muted small">{g.apis.length} API{g.apis.length === 1 ? '' : 's'}</span>
             <span className="spacer" />
-            {g.name && <button type="button" className="btn btn-sm" onClick={() => setRenaming(g.name)}><Icon name="rename" size={13} /> Rename</button>}
-            {g.name && <button type="button" className="btn btn-sm btn-danger" onClick={() => removeGroup(g)}><Icon name="trash" size={13} /> Delete group</button>}
+            {g.name && <>{canEdit && <button type="button" className="btn btn-sm" onClick={() => setRenaming(g.name)}><Icon name="rename" size={13} /> Rename</button>}</>}
+            {g.name && <>{canEdit && <button type="button" className="btn btn-sm btn-danger" onClick={() => removeGroup(g)}><Icon name="trash" size={13} /> Delete group</button>}</>}
           </header>
         <div className="sim-cards">
           {g.apis.map((a) => (
@@ -399,9 +403,11 @@ export function Simulation({ projectId }) {
                 <span className="muted small">Updated {formatRelative(a.updatedAt)}</span>
                 <span className="spacer" />
                 <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpenId(a.id)}>Review</button>
-                <button type="button" className="btn-icon" title="Delete" aria-label={`Delete ${a.name}`} onClick={() => remove(a)}>
-                  <Icon name="trash" size={14} />
-                </button>
+                {canEdit && (
+                  <button type="button" className="btn-icon" title="Delete" aria-label={`Delete ${a.name}`} onClick={() => remove(a)}>
+                    <Icon name="trash" size={14} />
+                  </button>
+                )}
               </footer>
             </article>
           ))}

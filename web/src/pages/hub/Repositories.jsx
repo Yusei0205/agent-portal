@@ -13,6 +13,7 @@ import { AddReposModal } from './AddRepositories.jsx';
 import { REPO_STATES } from '../../components/RepoState.jsx';
 import { WorkspacesList } from '../Workspaces.jsx';
 import { useCanEdit } from '../../lib/useProjectAccess.js';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
@@ -142,6 +143,7 @@ function InitializeRepository({ projectId, repo, onStarted }) {
  * @param {{ projectId: string, repo: { id: string, name: string }, toast: Function }} props
  */
 function RepoCodeGraph({ projectId, repo, toast }) {
+  const canEdit = useMayEdit();
   const [state, setState] = useState(undefined); // undefined: loading; { status, unavailable, defaultBranch, built }
   const [busy, setBusy] = useState(false);
   const [branch, setBranch] = useState(''); // '' = the repository's default branch
@@ -243,10 +245,12 @@ function RepoCodeGraph({ projectId, repo, toast }) {
       {!running && st?.state === 'failed' && <span className="small" style={{ color: "var(--danger)" }}>failed: {st.message}</span>}
       {!running && !st && <span className="muted">not built{shown ? ` for ${shown}` : ''}. Sessions read the code as usual.</span>}
       {canBuild && (
-        <button type="button" className="btn btn-sm" style={{ marginLeft: '0.5em' }} onClick={build} disabled={busy || running}
-          aria-label={`${st?.state === 'ready' ? 'Update' : 'Build'} the code graph of ${repo.name}${shown ? ` (${shown})` : ''}`}>
-          {running ? 'Building…' : st?.state === 'ready' ? 'Update graph' : st?.state === 'failed' ? 'Try again' : 'Build graph'}
-        </button>
+        <>{canEdit && (
+          <button type="button" className="btn btn-sm" style={{ marginLeft: '0.5em' }} onClick={build} disabled={busy || running}
+            aria-label={`${st?.state === 'ready' ? 'Update' : 'Build'} the code graph of ${repo.name}${shown ? ` (${shown})` : ''}`}>
+            {running ? 'Building…' : st?.state === 'ready' ? 'Update graph' : st?.state === 'failed' ? 'Try again' : 'Build graph'}
+          </button>
+        )}</>
       )}
       {!canBuild && !st && <span className="muted small"> {state.unavailable}</span>}
     </p>

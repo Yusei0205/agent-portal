@@ -16,6 +16,7 @@ import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 import { formatRelative, formatDate } from '../lib/util.js';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import ReviewWaiting, { useWaitingApprovals } from '../components/ReviewWaiting.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -318,6 +319,7 @@ function MergeDialog({ projectId, review, repoName, onClose, onMerged, onRerun }
 // ── Findings panel ─────────────────────────────────────────────────────────────
 
 function FindingsPanel({ projectId, reviewId, findings, onFindingChange, onError }) {
+  const canEdit = useMayEdit();
   const [filter, setFilter] = useState('all');
   const [copyFeedback, setCopyFeedback] = useState(null); // findingId that was just copied
 
@@ -459,38 +461,44 @@ function FindingsPanel({ projectId, reviewId, findings, onFindingChange, onError
 
                 <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {f.accepted !== 1 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ background: 'var(--ok-wash)', borderColor: 'color-mix(in srgb, var(--ok) 40%, transparent)' }}
-                      onClick={() => accept(f, 1)}
-                      aria-label={`Accept finding: ${f.title}`}
-                    >
-                      <Icon name="check" size={12} />
-                      Accept
-                    </button>
+                    <>{canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ background: 'var(--ok-wash)', borderColor: 'color-mix(in srgb, var(--ok) 40%, transparent)' }}
+                        onClick={() => accept(f, 1)}
+                        aria-label={`Accept finding: ${f.title}`}
+                      >
+                        <Icon name="check" size={12} />
+                        Accept
+                      </button>
+                    )}</>
                   )}
                   {f.accepted !== -1 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ background: 'var(--danger-wash)', borderColor: 'color-mix(in srgb, var(--danger) 40%, transparent)' }}
-                      onClick={() => accept(f, -1)}
-                      aria-label={`Dismiss finding: ${f.title}`}
-                    >
-                      <Icon name="x" size={12} />
-                      Dismiss
-                    </button>
+                    <>{canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ background: 'var(--danger-wash)', borderColor: 'color-mix(in srgb, var(--danger) 40%, transparent)' }}
+                        onClick={() => accept(f, -1)}
+                        aria-label={`Dismiss finding: ${f.title}`}
+                      >
+                        <Icon name="x" size={12} />
+                        Dismiss
+                      </button>
+                    )}</>
                   )}
                   {f.accepted !== 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      onClick={() => accept(f, 0)}
-                      aria-label={`Reset finding status: ${f.title}`}
-                    >
-                      Reset
-                    </button>
+                    <>{canEdit && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => accept(f, 0)}
+                        aria-label={`Reset finding status: ${f.title}`}
+                      >
+                        Reset
+                      </button>
+                    )}</>
                   )}
                 </div>
               </li>
@@ -817,6 +825,7 @@ function PostResult({ result }) {
 // ── Main ReviewDetail component ────────────────────────────────────────────────
 
 export default function ReviewDetail({ projectId, reviewId, user }) {
+  const canEdit = useMayEdit();
   const [review, setReview] = useState(null);
   const running = review?.status === 'pending' || review?.status === 'running';
   const waiting = useWaitingApprovals(projectId, running);
@@ -1070,29 +1079,33 @@ export default function ReviewDetail({ projectId, reviewId, user }) {
         {/* ── Actions ── */}
         <div className="page-actions">
           {/* Re-run */}
-          <button
-            type="button"
-            className="btn"
-            onClick={rerun}
-            disabled={rerunning || review.status === 'running' || review.status === 'pending'}
-            aria-busy={rerunning}
-          >
-            <Icon name="refresh" size={14} />
-            {rerunning ? 'Queuing…' : 'Re-run'}
-          </button>
-
-          {/* Post to PR */}
-          {canPost && (
+          {canEdit && (
             <button
               type="button"
               className="btn"
-              onClick={postToPr}
-              disabled={posting}
-              aria-busy={posting}
+              onClick={rerun}
+              disabled={rerunning || review.status === 'running' || review.status === 'pending'}
+              aria-busy={rerunning}
             >
-              <Icon name="send" size={14} />
-              {posting ? 'Posting…' : 'Post to PR'}
+              <Icon name="refresh" size={14} />
+              {rerunning ? 'Queuing…' : 'Re-run'}
             </button>
+          )}
+
+          {/* Post to PR */}
+          {canPost && (
+            <>{canEdit && (
+              <button
+                type="button"
+                className="btn"
+                onClick={postToPr}
+                disabled={posting}
+                aria-busy={posting}
+              >
+                <Icon name="send" size={14} />
+                {posting ? 'Posting…' : 'Post to PR'}
+              </button>
+            )}</>
           )}
 
           {/* Download */}
@@ -1116,17 +1129,19 @@ export default function ReviewDetail({ projectId, reviewId, user }) {
           </button>
 
           {/* Merge */}
-          <button
-            type="button"
-            className={`btn${canMerge ? ' btn-primary' : ''}`}
-            onClick={() => canMerge && setMergeModal(true)}
-            disabled={!canMerge}
-            title={mergeDisabledReason ?? undefined}
-            aria-describedby={mergeDisabledReason ? 'merge-reason' : undefined}
-          >
-            <Icon name="check" size={14} />
-            {isAlreadyMerged ? 'Merged' : 'Merge pull request…'}
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className={`btn${canMerge ? ' btn-primary' : ''}`}
+              onClick={() => canMerge && setMergeModal(true)}
+              disabled={!canMerge}
+              title={mergeDisabledReason ?? undefined}
+              aria-describedby={mergeDisabledReason ? 'merge-reason' : undefined}
+            >
+              <Icon name="check" size={14} />
+              {isAlreadyMerged ? 'Merged' : 'Merge pull request…'}
+            </button>
+          )}
         </div>
       </div>
 
