@@ -143,8 +143,6 @@ export async function noSideScroll(p: Page, where: string): Promise<void> {
  */
 export async function claudeStandIn() {
   const mock = await startMockAnthropic();
-  // the engine names its folder by its real path; macOS's temp folder is a link (see the scenario about a linked data folder)
-  process.env.TMPDIR = fs.realpathSync(os.tmpdir());
   for (const name of ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK']) delete process.env[name];
   Object.assign(process.env, { ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'fake-key', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
   return mock;

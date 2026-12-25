@@ -10,7 +10,7 @@ const mock = await claudeStandIn();
 after(() => mock.close());
 
 const REFUSAL = 'This account may not use that model (e2e)';
-const NO_DOCUMENT = /^The agent finished without writing (anything into )?document\.md, so there is no document\. Try again, or choose a different model\.$/;
+const NO_DOCUMENT = 'The agent finished without writing anything into document.md, so there is no document. Try again, or choose a different model.';
 
 const sh = (command: string) => ({ tool: 'Bash', input: { command, description: command } });
 
@@ -67,8 +67,7 @@ e2e('ai results: a document is what the run wrote in document.md, or it failed',
     mock.setScript([...steps]);
     const doc = await makeDocument(portal.api, pid, name);
     assert.ok(/fail|error/i.test(doc.status), `${name}: ${doc.status}`);
-    // the brief's exact sentence is checked in findings.e2e.ts
-    assert.match(String(doc.error), NO_DOCUMENT, name);
+    assert.equal(doc.error, NO_DOCUMENT, name);
   }
 
   mock.setScript([{ refuse: 400, message: REFUSAL }]);

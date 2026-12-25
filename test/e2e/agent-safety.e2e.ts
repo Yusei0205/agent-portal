@@ -2,9 +2,11 @@
 // test/e2e/briefs/agent-safety.md: the real Claude Code engine against a local stand-in for the model API.
 // Sessions run in the throw-away portal's data folder; every command that must ask is denied, so it never runs.
 import assert from 'node:assert/strict';
-import { after } from 'node:test';
+import { after, before, describe } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { e2e, type Portal } from './harness.ts';
 import { addRepo, bareRepo, claudeStandIn, ENDED, newProject, quietGet, setupAnthropic, startSession, until, writeInSession } from './support.ts';
@@ -146,4 +148,23 @@ e2e('agent safety: the rule test answers as a session would', async ({ api }) =>
   assert.equal(await decide('cat /etc/hosts', false), 'ask');
   assert.equal(await decide('ls -la', false), 'allow');
   assert.equal(await decide('npm test', true), 'allow');
+});
+
+describe('a data folder reached through a link', () => {
+  const temp = os.tmpdir();
+  const link = path.join(fs.realpathSync(temp), `portal-e2e-link-${process.pid}`);
+  const set = process.env.TMPDIR;
+  before(() => { fs.symlinkSync(fs.realpathSync(temp), link); process.env.TMPDIR = link; });
+  after(() => { if (set === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = set; fs.unlinkSync(link); });
+
+  e2e('agent safety: a session writes and reads its own folder when the data folder is reached through a link', async (portal) => {
+    const s = await session(portal, [writeInSession('one.txt', 'one'), bash('cat one.txt')], false);
+    await until('the file change to ask', async () => (await s.events('approval-request')).length === 1);
+    const { inputId, inputHash } = (await s.events('approval-request'))[0].payload;
+    assert.equal((await portal.api.post(`/api/projects/${s.pid}/workflows/${s.id}/runs/${s.runId}/input`, { inputId, inputHash, response: 'approve' })).status, 200);
+    assert.equal(await s.ended(), 'done');
+    assert.deepEqual((await s.events('tool-blocked')).map((e) => e.payload.reason), []);
+    assert.equal((await s.events('approval-request')).length, 1, 'reading its own file asked');
+    portal.artifacts.note('Written after one approval and read back without a card.');
+  }, { fresh: true });
 });

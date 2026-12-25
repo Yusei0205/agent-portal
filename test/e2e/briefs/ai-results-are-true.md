@@ -10,7 +10,7 @@ Branch scans, My sign-ins > AI engines. Use the stand-in model server (test/mock
 ## Flow and expected
 
 1. Documents. A document's text is the `document.md` its run wrote, never `CLAUDE.md` or `AGENTS.md`. A run that writes
-   no `document.md`, or an empty or blank one, shows the document as Failed: "The agent finished without writing document.md, so there is no
+   no `document.md`, or an empty or blank one, shows the document as Failed: "The agent finished without writing anything into document.md, so there is no
    document. Try again, or choose a different model." Rebuild (refresh) on a document whose stored version came from
    another file, with `document.md` still in that run's folder, repairs it without a new run.
 2. A refused model or API error: the session is Failed and shows the model's error text; a workflow step does not say

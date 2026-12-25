@@ -250,6 +250,7 @@
         "test/project-pr-settings.test.ts"
       ],
       "e2e": [
+        "test/e2e/viewer-buttons.e2e.ts",
         "test/e2e/sign-in-and-projects.e2e.ts",
         "test/e2e/new-project.e2e.ts",
         "test/e2e/project-overview.e2e.ts"
@@ -409,6 +410,7 @@
         "test/web-sparkline.test.ts"
       ],
       "e2e": [
+        "test/e2e/finish-the-merge.e2e.ts",
         "test/e2e/ai-results-are-true.e2e.ts",
         "test/e2e/agent-safety.e2e.ts"
       ],
@@ -879,6 +881,9 @@
         "test/vault.test.ts",
         "test/vault-folders.test.ts",
         "test/vault-files-repo.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/viewer-buttons.e2e.ts"
       ],
       "smokeIds": [
         "vault"
