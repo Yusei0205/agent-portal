@@ -56,6 +56,20 @@ test('free-form scripts run only after an admin allows them in the portal, and o
   } finally {await cleanup();}
 });
 
+// Security boundary. Ways it could fail: with the switch off, the ordinary AI director's model answers with a "script" shot and it is
+// checked (run) on the server, or handed back for preview and render.
+test('the ordinary AI director never takes a Python script from the model',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  try {
+    await fetchJson(baseUrl,'/api/settings/packs/video/freeform',{method:'PUT',cookie,body:{enabled:false}});
+    await fetchJson(baseUrl,url+'?refresh=1',{cookie});
+    setCallTextModelOverride(async()=>JSON.stringify({music:false,shots:[{...shot,script:'def frame(t, w, h):\n    pass'}]}));
+    const r=await fetchJson(baseUrl,url+'/plan',{method:'POST',cookie,body:{prompt:'A cat',notes:'',images:[],seconds:10,portrait:false}});
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    assert.equal((r.body as {shots:{script?:string}[]}).shots[0].script,undefined);
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});
+
 test('duration runs from 5 seconds to 5 minutes, revisions are not capped, and long renders get a longer time limit',async()=>{
   const { productionInput } = await import('../server/video-production.ts');
   const { renderInput } = await import('../server/video-director.ts');

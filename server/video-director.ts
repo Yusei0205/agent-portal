@@ -177,7 +177,9 @@ export async function directVideo(brief:z.infer<typeof directorInput>, userId:st
     let plan: z.infer<typeof directorPlan>;
     try {
       plan=directorPlan.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')));
-      if(plan.shots.some(s=>s.image>brief.images.length || (!s.caption && !s.image && !s.objects.length && !s.program && !s.canvas && !s.script))) {
+      // Only directFreeform returns Python. Callers reach this path with the admin switch off, so a script here is never run or kept.
+      for(const s of plan.shots) delete s.script;
+      if(plan.shots.some(s=>s.image>brief.images.length || (!s.caption && !s.image && !s.objects.length && !s.program && !s.canvas))) {
         throw new Error('Invalid scene');
       }
     } catch (error) {
