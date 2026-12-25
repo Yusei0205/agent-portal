@@ -836,6 +836,12 @@ describe('the file an approval card names', () => {
       `a, b.txt, old.txt, ${path.resolve('/elsewhere')}${path.sep}new\\u202e.txt (outside the session folder)`);
   });
 
+  it('marks a link that leads nowhere, by the path as given', () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'card-link-'));
+    fs.symlinkSync(path.join(work, 'missing'), path.join(work, 'gone'), 'junction');
+    assert.equal(approvalFile('Write', { file_path: 'gone/a.txt' }, work), 'gone/a.txt (a link that leads nowhere)');
+  });
+
   it('says that a cloud run\'s files are not checked', () => {
     assert.equal(approvalFile('Write', { file_path: '/work/a.txt' }, null), '/work/a.txt (on the cloud machine, not checked against the session folder)');
   });

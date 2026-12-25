@@ -344,8 +344,9 @@ export function approvalFile(toolName: string, input: Record<string, unknown>, w
     if (!workDir) return escaped(p);
     const root = realPath(workDir);
     const file = realPath(path.resolve(workDir, p));
-    if (root !== null && file !== null && isInsideDir(root, file)) return escaped(path.relative(root, file) || '.');
-    return `${escaped(file ?? path.resolve(workDir, p))} (outside the session folder)`;
+    if (file === null) return `${escaped(p)} (a link that leads nowhere)`;
+    if (root !== null && isInsideDir(root, file)) return escaped(path.relative(root, file) || '.');
+    return `${escaped(file)} (outside the session folder)`;
   });
   if (!shown.length) return undefined;
   const list = [...new Set(shown)].join(', ');

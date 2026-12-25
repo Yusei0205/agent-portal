@@ -19,43 +19,23 @@ export function isInsideDir(base: string, target: string): boolean {
 }
 
 /**
- * The real path `p` resolves to once symbolic links (and Windows short names)
- * are followed. A link counts by where it leads, whether or not that exists yet. For a path whose leaf does not yet exist, resolves through the
- * nearest existing ancestor — so a file about to be written inside a linked
- * directory is correctly placed where the link leads. Null when the links cannot
- * be followed to an end (a loop, too many): such a path is inside nothing and holds nothing.
+ * The real path `p` resolves to once the system has followed its symbolic links
+ * (and Windows short names). For a path whose leaf does not yet exist, resolves
+ * through the nearest existing ancestor — so a file about to be written inside a
+ * linked directory is correctly placed where the link leads. Null when a link on
+ * the way leads nowhere: such a path is inside nothing and holds nothing.
  */
 export function realPath(p: string): string | null {
-  return follow(path.resolve(p), { left: 40 });
-}
-
-/** `realPath`, with the number of links to missing places that may still be followed: more means a loop. */
-function follow(p: string, links: { left: number }): string | null {
-  let cur = p;
+  let cur = path.resolve(p);
   const rest: string[] = [];
   for (;;) {
     try {
       return path.join(fs.realpathSync.native(cur), ...rest.reverse());
     } catch {
-      let to: string | null = null;
-      try { to = fs.readlinkSync(cur); } catch { /* not a link */ }
-      if (to !== null) {
-        if (links.left-- <= 0) return null;
-        // Its target may not exist yet. `..` in it is taken from where the part before it really is, as the system does.
-        const root = path.isAbsolute(to) ? path.parse(to).root : '';
-        let at: string | null = root || follow(path.dirname(cur), links);
-        for (const part of to.slice(root.length).split(path.sep === '/' ? '/' : /[\\/]/)) {
-          if (at === null) break;
-          if (part !== '..') at = path.join(at, part);
-          else {
-            const real = follow(at, links);
-            at = real === null ? null : path.dirname(real);
-          }
-        }
-        if (at === null) return null;
-        cur = at;
-        continue;
-      }
+      try {
+        fs.readlinkSync(cur);
+        return null; // there is a link here, and the system cannot follow it
+      } catch { /* not a link */ }
       const parent = path.dirname(cur);
       if (parent === cur) return p; // reached filesystem root
       rest.push(path.basename(cur));

@@ -159,16 +159,18 @@ test('symbolic links are followed: a link that points outside is outside', () =>
     assert.ok(!isReallyInsideDir(alias, path.join(real, 'docs', 'link', 'secret.txt')), 'the link that leads out stays refused');
     assert.ok(!isReallyInsideDir(alias, `${real}/../elsewhere`), '.. stays refused');
     fs.unlinkSync(alias);
-    // A link to a place that does not exist yet counts by where it leads; a loop counts as outside.
+    // A link that leads nowhere cannot be followed, wherever it would end.
     const link = (name: string, to: string) => { fs.symlinkSync(to, path.join(base, name)); return path.join(base, name); };
-    assert.ok(!isReallyInsideDir(base, link('later', path.join(outside, 'not-yet.txt'))), 'leads outside');
-    assert.ok(!isReallyInsideDir(base, link('hop', 'later')), 'through another link');
-    assert.ok(isReallyInsideDir(base, link('soon', 'docs/not-yet.txt')), 'leads inside');
+    assert.ok(!isReallyInsideDir(base, link('later', path.join(outside, 'not-yet.txt'))), 'would end outside');
+    assert.ok(!isReallyInsideDir(base, link('soon', 'docs/not-yet.txt')), 'would end inside');
+    assert.ok(!isReallyInsideDir(base, path.join(base, 'soon', 'below')), 'in any part of the path');
     assert.ok(!isReallyInsideDir(base, link('loop', 'loop')), 'a loop');
     assert.ok(!isReallyInsideDir(path.join(base, 'loop'), path.join(base, 'docs', 'a.md')), 'a loop holds nothing');
-    // A link that leads back into itself many times over ends quickly.
+    // Links that name the next one many times over, as a cloned repository could carry them, end quickly.
+    for (let i = 0; i < 39; i++) link(`l${i}`, Array(50).fill(`l${i + 1}`).join('/../'));
+    link('l39', 'missing');
     const before = Date.now();
-    assert.equal(realPath(link('twice', 'twice/../twice/../twice')), null);
+    assert.equal(realPath(path.join(base, 'l0')), null);
     assert.ok(Date.now() - before < 1000, 'ends quickly');
     assert.equal(
       realPath(path.join(base, 'docs', 'link', 'x')),
