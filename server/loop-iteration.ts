@@ -90,6 +90,8 @@ export interface LoopState {
   /** The result of the checks run after the iteration (null when there are none). */
   checkPassed: boolean | null;
   budgetLeftUsd?: number | null;
+  /** The tool whose approval expired in this iteration, if one did. */
+  unanswered?: string;
   /** Minutes since the loop started. */
   minutesElapsed?: number;
 }
@@ -104,6 +106,10 @@ export type LoopDecision =
  * without passing checks); the loop has stopped making progress; the iteration, budget or time limit is reached.
  */
 export function nextStep(state: LoopState, rules: StopRules = {}): LoopDecision {
+  // Another iteration would wait for the same answer, and each one costs money.
+  if (state.unanswered) {
+    return { action: 'stop', outcome: 'paused', reason: `Nobody answered the approval for "${state.unanswered}", so the loop stopped. A portal rule can allow that tool (Project settings › Team and permissions). Send an instruction to go on.` };
+  }
   const maxFailures = Math.max(1, Number(rules.maxConsecutiveFailures ?? 2) || 2);
   if (state.runFailed) {
     if (state.failures >= maxFailures) {

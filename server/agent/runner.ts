@@ -849,7 +849,7 @@ ${portalToolsBriefing({
       // A cloud check can still be queued behind earlier stream events.
       if (agentRun.runnerChecks?.length) await _runEventChain.get(runId);
       let decision: Awaited<ReturnType<typeof loopAfterRun>> = null;
-      try { decision = await loopAfterRun(workflowId, { result, failed: false, runId }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
+      try { decision = await loopAfterRun(workflowId, { result, failed: false, runId, unanswered: unanswered.get(pendingApprovals.get(runId)!) }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
       // Without a decision (afterRun failed) no next iteration was started, so the session has ended.
       if (wfFinished) fireHook(workflowId, runId, 'done', { loopEnded: decision ? decision.action === 'stop' : true });
     } else if (runFinished) {
@@ -952,7 +952,7 @@ ${portalToolsBriefing({
       console.error(`[runner] Run ${runId} failed:`, e);
       if (loopState) {
         let decision: Awaited<ReturnType<typeof loopAfterRun>> = null;
-        try { decision = await loopAfterRun(workflowId, { result: msg, failed: true }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
+        try { decision = await loopAfterRun(workflowId, { result: msg, failed: true, unanswered: unanswered.get(pendingApprovals.get(runId)!) }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
         if (failedHookDetail) fireHook(workflowId, runId, 'failed', { ...failedHookDetail, loopEnded: decision ? decision.action === 'stop' : true });
       }
     }
@@ -989,8 +989,8 @@ ${portalToolsBriefing({
 
 // ── Approval wait ─────────────────────────────────────────────────────────────
 
-/** Runs in which an approval expired (keyed on the run's own approval map). */
-const unanswered = new WeakSet<Map<string, PendingApproval>>();
+/** Runs in which an approval expired, with the tool that was waiting (keyed on the run's own approval map). */
+const unanswered = new WeakMap<Map<string, PendingApproval>, string>();
 
 async function awaitApproval(
   runId: string,
@@ -1119,7 +1119,7 @@ async function awaitApproval(
           status: 'expired', answered_at: now(), run_id: runId,
         }).then((changed) => {
           if (!changed) return;
-          unanswered.add(runApprovals);
+          unanswered.set(runApprovals, toolName);
           runApprovals.delete(inputId);
           if (run.projectId) emit(run.projectId, { type: 'input.resolved', inputId, status: 'expired' });
           emitRunEvent(runId, run.projectId, workflowId, 'approval-expired', { inputId, minutes });

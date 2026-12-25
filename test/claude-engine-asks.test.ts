@@ -52,3 +52,31 @@ it('a command Claude Code holds to be read-only reaches the portal, in ask mode 
     await cleanup();
   }
 });
+
+it('a loop whose approval nobody answered stops instead of starting another iteration', async () => {
+  const mock = await startMockAnthropic({ script: [{ tool: 'Bash', input: { command: 'cat a*', description: 'x' } }, { text: 'could not look\nWORKFLOW_STATUS {"state":"continue","summary":"declined"}' }] });
+  const before = { url: process.env.ANTHROPIC_BASE_URL, key: process.env.ANTHROPIC_API_KEY };
+  process.env.ANTHROPIC_BASE_URL = mock.url;
+  process.env.ANTHROPIC_API_KEY = 'fake';
+  try {
+    createTestDb();
+    const { baseUrl } = await createTestServer();
+    const { cookie } = await fetchJson(baseUrl, '/api/auth/setup', { method: 'POST', body: { email: 'loop-asks@test.com', name: 'A', password: 'password1234', provider: 'anthropic', apiKey: 'fake' } });
+    await fetchJson(baseUrl, '/api/settings', { method: 'PUT', body: { agents: { approvalExpiryMinutes: 0.02 } }, cookie });
+    const project = ((await fetchJson(baseUrl, '/api/projects', { method: 'POST', body: { name: 'loop-asks' }, cookie })).body as { project: { id: string } }).project.id;
+    const workflow = ((await fetchJson(baseUrl, `/api/projects/${project}/workflows`, { method: 'POST', body: { goal: 'go', engine: 'claude-code', trustTools: false, maxIterations: 3, loop: { stopRules: {} } }, cookie })).body as { workflow: { id: string } }).workflow.id;
+    await fetchJson(baseUrl, `/api/projects/${project}/workflows/${workflow}/start`, { method: 'POST', body: {}, cookie });
+    const row = () => one<{ status: string; stop_reason: string }>('SELECT status, stop_reason FROM p6_workflows WHERE id = ?', workflow)!;
+    for (let i = 0; i < 300 && !['paused', 'done', 'failed', 'blocked'].includes(row().status); i++) await new Promise((r) => setTimeout(r, 200));
+    assert.equal(row().status, 'paused');
+    assert.match(row().stop_reason, /approval for "Bash".*portal rule/);
+    assert.equal(all('SELECT id FROM p6_runs WHERE workflow_id = ?', workflow).length, 1);
+  } finally {
+    for (const [name, value] of [['ANTHROPIC_BASE_URL', before.url], ['ANTHROPIC_API_KEY', before.key]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await mock.close();
+    await cleanup();
+  }
+});

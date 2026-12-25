@@ -51,6 +51,12 @@ describe('stagnation', () => {
 });
 
 describe('nextStep', () => {
+  it('stops when an approval expired, naming the tool and how to allow it', () => {
+    const d = nextStep(base({ unanswered: 'Bash' }));
+    assert.equal(d.action, 'stop');
+    assert.match(d.reason, /"Bash".*portal rule/);
+  });
+
   it('stops after maxConsecutiveFailures failed runs in a row (default 2)', () => {
     assert.equal(nextStep(base({ runFailed: true, failures: 1 })).action, 'continue');
     const d = nextStep(base({ runFailed: true, failures: 2 }));

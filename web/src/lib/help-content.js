@@ -491,6 +491,7 @@ export const HELP_TOPICS = [
         items: [
           'A loop spec is a reusable loop session: the goal, the checks that decide when it is done, and what starts it — by hand, on a schedule, or from a webhook.',
           'Open it at `#/p/<project>/loop-specs`. A webhook spec shows its URL and secret once; copy them when shown.',
+          'A loop started by a schedule or webhook has nobody to answer an approval. Add a portal rule (**Project settings › Team and permissions**) that allows what it needs, or the loop stops when the approval expires.',
         ],
       },
     ],
