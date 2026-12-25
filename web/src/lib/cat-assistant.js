@@ -19,7 +19,7 @@ export function trimHistory(messages) {
 /** A friendly sentence for a failed chat call (an ApiError: `.status`, `.data.code`). */
 export function describeAssistantError(err) {
   switch (err?.data?.code) {
-    case 'no_sign_in': return 'Connect a sign-in in Agent sign-ins to chat with me.';
+    case 'no_sign_in': return 'Connect a sign-in under My sign-ins › AI engines to chat with me.';
     case 'rate_limited': return "That's a lot of questions at once. Try again in a minute.";
     case 'too_long': return "That's too long for me. Try a shorter question.";
     default: return "I couldn't answer that just now. Please try again.";

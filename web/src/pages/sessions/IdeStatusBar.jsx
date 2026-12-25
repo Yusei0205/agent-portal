@@ -156,6 +156,14 @@ function UsageButton({ bar, limits }) {
   );
 }
 
+/** What "ask before tool use" means for each engine. */
+const ASKS = {
+  'claude-code': 'Asks before shell commands, file changes and reads outside the session folder. Look-only commands inside it do not ask.',
+  codex: 'Asks before shell commands and file changes. Web searches do not ask.',
+  kiro: 'Asks when Kiro asks for permission. Kiro runs some reads and read-only commands without asking.',
+  cursor: 'Cursor cannot ask. Without "Trust all tools" its file edits run without asking and other commands are refused.',
+};
+
 /**
  * The model chip. In a Kiro, Claude Code or Codex session it opens a list of the models the session can use;
  * choosing one is the same as typing "/model <name>" (the portal checks access and records the change in the chat).
@@ -396,8 +404,8 @@ export function IdeStatusBar({ projectId, workflowId, engine, credentialId, onMo
       )}
       <span className="ide-status-spacer" />
       {approvalMode && (
-        <span className={`ide-status-pill${approvalMode === 'trust-all' ? ' ide-status-pill--warn' : ''}`}>
-          {approvalMode === 'trust-all' ? 'trust all tools' : 'ask before tool use'}
+        <span className={`ide-status-pill${approvalMode === 'trust-all' ? ' ide-status-pill--warn' : ''}`} title={approvalMode === 'trust-all' ? undefined : ASKS[bar.engine]}>
+          {approvalMode === 'trust-all' ? 'trust all tools' : bar.engine === 'cursor' ? 'no per-call approval' : 'ask before tool use'}
         </span>
       )}
       </div>

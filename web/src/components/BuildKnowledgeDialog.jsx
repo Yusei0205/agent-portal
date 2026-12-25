@@ -86,7 +86,7 @@ export function BuildKnowledgeDialog({ projectId, onClose, onStarted }) {
           </p>
           {repos === null ? <p className="muted">Loading repositories…</p> : repos.length === 0 ? (
             <p className="muted">
-              This project has no repositories yet. Add one under <a href={`#/p/${projectId}/workspaces/repositories`}>Workspaces › Repositories</a> first.
+              This project has no repositories yet. Add one under <a href={`#/p/${projectId}/settings/repositories`}>Project settings › Repositories</a> first.
             </p>
           ) : (
             <fieldset className="context-picker" disabled={busy}>
@@ -122,7 +122,7 @@ export function BuildKnowledgeDialog({ projectId, onClose, onStarted }) {
               </label>
             ))}
             <p className="muted small" style={{ margin: 0 }}>
-              Need another kind? Add it in Create › Documents › New document › <strong>+ New type…</strong>
+              Need another kind? Add it in Library › Documents › New document › <strong>+ New type…</strong>
             </p>
           </fieldset>
           <div className="field">

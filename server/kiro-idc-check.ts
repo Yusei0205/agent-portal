@@ -22,6 +22,7 @@ import os from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { KIRO_TEST_DB_ENV } from './kiro-idc.ts';
 import { resolveKiroCmd } from './kiro-cmd.ts';
+import { engineEnv } from './agent/env-scrub.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -148,7 +149,7 @@ function sanitiseDiagnosticOutput(text: string): string {
 function runWhoamiCheck(emptyDbPath: string, version: string): Promise<KiroIdcHookCheck> {
   return new Promise((resolve) => {
     const { cmd, fullArgs } = resolveKiroCmd(['whoami']);
-    const checkEnv: NodeJS.ProcessEnv = { ...process.env, [KIRO_TEST_DB_ENV]: emptyDbPath };
+    const checkEnv: NodeJS.ProcessEnv = { ...engineEnv('kiro'), [KIRO_TEST_DB_ENV]: emptyDbPath };
 
     let stdout = '';
     let stderr = '';

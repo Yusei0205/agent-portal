@@ -4,6 +4,7 @@ const LS_LIST_COLLAPSED = 'sessions_list_collapsed';
 function loadCollapsed() { try { return localStorage.getItem(LS_LIST_COLLAPSED) === '1'; } catch { return false; } }
 import { navigate, href } from '../../lib/router.js';
 import { SessionList } from './SessionList.jsx';
+import { useCanEdit } from '../../lib/useProjectAccess.js';
 import { SessionWorkspace } from './SessionWorkspace.jsx';
 import { Icon } from '../../components/Icon.jsx';
 
@@ -26,6 +27,7 @@ export function SessionsShell({ projectId, project, route, initialDialogTicket, 
 
   // project may be passed from App or we can construct a minimal one
   const proj = project || { id: projectId, name: projectId };
+  const canEdit = useCanEdit(projectId);
 
   // The sessions list can fold away to give the conversation the whole width. It stays mounted (search and filters are kept).
   const [listCollapsed, setListCollapsed] = useState(loadCollapsed);
@@ -53,6 +55,7 @@ export function SessionsShell({ projectId, project, route, initialDialogTicket, 
       {/* Left panel — Session list */}
       <SessionList
         project={proj}
+        canEdit={canEdit}
         selectedId={selectedId}
         onSelect={handleSelect}
         initialDialogTicket={initialDialogTicket ?? null}
@@ -94,13 +97,15 @@ export function SessionsShell({ projectId, project, route, initialDialogTicket, 
               <Icon name="play" size={48} />
             </div>
             <p>Select a session to view it</p>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => document.dispatchEvent(new CustomEvent('portal:new-session'))}
-            >
-              New session
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => document.dispatchEvent(new CustomEvent('portal:new-session'))}
+              >
+                New session
+              </button>
+            )}
           </div>
         )}
       </div>

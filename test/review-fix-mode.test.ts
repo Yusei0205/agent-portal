@@ -53,6 +53,10 @@ async function finishReview(report: object): Promise<string> {
   run(`INSERT INTO p10_reviews (id,project_id,repo_id,pr_number,base_ref,head_ref,status,post_mode,min_severity,workflow_id,source_sha,created_at,jira_context,run_log,
        input_tokens,cache_write_tokens,cache_read_tokens,output_tokens,llm_requests,retry_count,tool_calls,files_reviewed)
        VALUES (?,?,?,42,'main','feature/task','running','draft','medium',?,?,?,'{}','[]',0,0,0,0,0,0,0,0)`, reviewId, project, repo, wid, headSha, now());
+  // The shell call the reviewer's report names, as an engine records it.
+  for (const [type, payload] of [['tool-start', { toolCallId: 'c1', toolName: 'Bash', toolInput: '{"command":"npm test"}' }], ['tool-end', { toolCallId: 'c1', toolName: 'Bash', status: 'completed' }]] as const) {
+    run('INSERT INTO p6_events (run_id,type,payload,created_at) VALUES (?,?,?,?)', runId, type, JSON.stringify(payload), now());
+  }
   run('INSERT INTO p6_events (run_id,type,payload,created_at) VALUES (?,?,?,?)', runId, 'assistant-text',
     JSON.stringify({ text: `Reviewed.\n\n\`\`\`json\n${JSON.stringify(report)}\n\`\`\`\n` }), now());
   await handleReviewLifecycle(wid, runId, 'done');
@@ -70,7 +74,7 @@ describe('fix-mode review', () => {
     const result = getReviewFixResult(id);
     assert.equal(result?.pushedSha, fixed);
     assert.deepEqual(result?.fixed, [{ file: 'app.ts', title: 'Clarified x' }]);
-    assert.deepEqual(result?.verification, [{ command: 'npm test', result: 'pass', detail: '3 passed' }]);
+    assert.deepEqual(result?.verification, [{ command: 'npm test', result: 'pass', detail: '3 passed', confirmed: true }]);
     assert.equal((await getReviewsRepository().getById(id))?.status, 'done');
   });
 

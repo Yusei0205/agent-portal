@@ -265,7 +265,12 @@ export function ReviewsPage({ projectId, route, user }) {
 
   return (
     <div className="page">
-      <PageHeader title="Reviews" description="Code reviews, branch scans and review metrics for this project." />
+      <PageHeader
+        title={activeTab === 'branch-scans' ? 'Branch scans' : 'Code reviews'}
+        description={activeTab === 'branch-scans'
+          ? 'Scans of a whole branch of this project.'
+          : 'Pull request reviews and review metrics for this project.'}
+      />
 
       {/* Tab bar — hidden when a detail is open */}
       {!detailId && activeTab !== 'branch-scans' && (

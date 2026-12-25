@@ -78,6 +78,8 @@ export interface ReviewsRepository {
   getById(id: string): Promise<ReviewRecord | null>;
   getByWorkflowId(workflowId: string): Promise<ReviewRecord | null>;
   listByProject(projectId: string, opts: { limit: number; offset: number }): Promise<{ items: ReviewRecord[]; total: number }>;
+  /** Every review of one pull request, newest first: merge decisions read all of them. */
+  listByPullRequest(projectId: string, repoId: string, prNumber: number | null): Promise<ReviewRecord[]>;
   /** List reviews for dashboard — all projects, newer than `since`. */
   listByProjectIds(projectIds: string[], since: string): Promise<ReviewRecord[]>;
   update(id: string, patch: Partial<ReviewRecord>): Promise<void>;

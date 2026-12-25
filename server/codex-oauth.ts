@@ -148,7 +148,7 @@ export async function completeCodexOAuth(userId: string, query: URLSearchParams)
 /** Distributed refresh lease + compare-and-swap prevents rotating-token races and logout resurrection. */
 export async function codexAccessToken(userId: string): Promise<string> {
   let current = await readCodexAccount(userId);
-  if (!current) throw new HttpError(400, 'Connect your ChatGPT account under Agent sign-ins before running cloud Codex.');
+  if (!current) throw new HttpError(400, 'Connect your ChatGPT account under My sign-ins › AI engines before running cloud Codex.');
   if (current.account.expiresAt > Date.now() + 60_000) return current.account.accessToken;
   const store = await getCodexStore(), owner = randomUUID();
   if (!await store.lock(userId, owner, Date.now(), Date.now() + 120_000)) throw new HttpError(409, 'Your Codex sign-in is being refreshed. Try again shortly.');

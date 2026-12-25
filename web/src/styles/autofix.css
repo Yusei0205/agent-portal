@@ -35,7 +35,7 @@
 
 /* Policy form, pause, webhook, finding details. Tinted borders only, never a coloured edge. */
 .af-card { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); min-width: 0; }
-.af-card h3 { margin: 0; font-size: 1rem; }
+.af-card h2, .af-card h3 { margin: 0; font-size: 1rem; }
 .af-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
 .af-legend { margin: 6px 0 0; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); font-weight: 600; }
 .af-field { min-width: 0; }

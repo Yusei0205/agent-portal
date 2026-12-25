@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { protectedCommandReason, protectedConfigReason, guardToolCall } from '../server/agent/guard.ts';
 import { isReallyInsideDir, realPath } from '../server/real-path.ts';
+import { asksWithoutRule } from '../server/agent/tool-policy.ts';
 import { GIT_BASE } from '../server/git.ts';
 
 // ── Protected file paths ───────────────────────────────────────────────────────
@@ -150,6 +151,27 @@ test('symbolic links are followed: a link that points outside is outside', () =>
       'new file through the link is outside',
     );
     assert.ok(!isReallyInsideDir(base, path.join(base, '..', 'elsewhere')), 'parent dir is outside');
+    // The folder reached through a link (macOS /var): a file spelled by its real path is the same file.
+    const alias = `${base}-alias`;
+    fs.symlinkSync(base, alias, 'junction');
+    const real = fs.realpathSync.native(base);
+    assert.ok(isReallyInsideDir(alias, path.join(real, 'docs', 'a.md')), 'real spelling under a linked folder is inside');
+    assert.ok(!isReallyInsideDir(alias, path.join(real, 'docs', 'link', 'secret.txt')), 'the link that leads out stays refused');
+    assert.ok(!isReallyInsideDir(alias, `${real}/../elsewhere`), '.. stays refused');
+    fs.unlinkSync(alias);
+    // A link that leads nowhere cannot be followed, wherever it would end.
+    const link = (name: string, to: string) => { fs.symlinkSync(to, path.join(base, name)); return path.join(base, name); };
+    assert.ok(!isReallyInsideDir(base, link('later', path.join(outside, 'not-yet.txt'))), 'would end outside');
+    assert.ok(!isReallyInsideDir(base, link('soon', 'docs/not-yet.txt')), 'would end inside');
+    assert.ok(!isReallyInsideDir(base, path.join(base, 'soon', 'below')), 'in any part of the path');
+    assert.ok(!isReallyInsideDir(base, link('loop', 'loop')), 'a loop');
+    assert.ok(!isReallyInsideDir(path.join(base, 'loop'), path.join(base, 'docs', 'a.md')), 'a loop holds nothing');
+    // Links that name the next one many times over, as a cloned repository could carry them, end quickly.
+    for (let i = 0; i < 39; i++) link(`l${i}`, Array(50).fill(`l${i + 1}`).join('/../'));
+    link('l39', 'missing');
+    const before = Date.now();
+    assert.equal(realPath(path.join(base, 'l0')), null);
+    assert.ok(Date.now() - before < 1000, 'ends quickly');
     assert.equal(
       realPath(path.join(base, 'docs', 'link', 'x')),
       path.join(fs.realpathSync.native(outside), 'x'),
@@ -200,6 +222,15 @@ describe('guardToolCall — blocks protected file writes', () => {
   });
 });
 
+test('guardToolCall refuses a write through a link that leads nowhere, not a listing of its folder', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-link-'));
+  fs.symlinkSync(path.join(work, 'missing'), path.join(work, 'gone'), 'junction');
+  assert.equal(guardToolCall('fs_write', { path: 'gone/a.txt' }, work), 'Blocked by Agent Portal: a link on the way leads nowhere.');
+  assert.equal(guardToolCall('ls', { path: '.' }, work), null);
+  assert.equal(guardToolCall('Bash', { command: 'ls' }, work), null);
+  fs.rmSync(work, { recursive: true, force: true });
+});
+
 describe('guardToolCall — blocks dangerous bash commands', () => {
   test('blocks git config core.hooksPath', () => {
     const result = guardToolCall('Bash', { command: 'git config core.hooksPath evil' }, '/workdir');
@@ -224,4 +255,23 @@ describe('guardToolCall — blocks dangerous bash commands', () => {
     const result = guardToolCall('Bash', { command: 'git status' }, '/workdir');
     assert.equal(result, null, 'should allow git status');
   });
+});
+
+test('a `repos` link counts as the run\'s own only where a cloud runner says it linked it', () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'repos-run-'));
+  const foreign = fs.mkdtempSync(path.join(os.tmpdir(), 'repos-other-'));
+  const linked = fs.mkdtempSync(path.join(os.tmpdir(), 'repos-linked-'));
+  const repos = path.join(work, 'repos');
+  const asks = (file: string, roots: string[] = []) => asksWithoutRule('Read', { file_path: file }, work, roots);
+  const root = path.parse(work).root;
+  for (const [to, file] of [[repos, 'repos/x'], [root, `repos/${path.relative(root, foreign)}/x`], [foreign, 'repos/x']] as const) {
+    fs.symlinkSync(to, repos, 'junction');
+    assert.ok(asks(file), `repos -> ${to}`);
+    assert.ok(asks(file, [fs.realpathSync.native(linked)]), `repos -> ${to}, another place linked`);
+    fs.unlinkSync(repos);
+  }
+  fs.mkdirSync(repos);
+  fs.symlinkSync(foreign, path.join(repos, 'name'), 'junction');
+  assert.ok(asks('repos/name/x'), 'repos/<name> -> a foreign folder');
+  assert.ok(!asks('repos/name/x', [fs.realpathSync.native(foreign)]), 'the place the runner linked');
 });

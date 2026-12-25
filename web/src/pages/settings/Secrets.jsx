@@ -17,7 +17,7 @@ const PACK_NOTES = {
   },
   kiro: {
     what: 'Kiro CLI for agent runs (separate from the Kiro desktop editor)',
-    installNote: 'After installing, configure your sign-in under Agent setup › Sign-ins.',
+    installNote: 'After installing, configure your sign-in under My sign-ins › AI engines.',
     docsNote: null,
   },
   browser: {
@@ -36,7 +36,7 @@ const PACK_NOTES = {
     docsNote: 'npm install pdfjs-dist docx exceljs pptxgenjs',
   },
   video: {
-    what: 'AI director videos (Create › Video): Python packages for scene, cartoon and free-form shots, and the voice-over',
+    what: 'AI director videos (Library › Decks and video): Python packages for scene, cartoon and free-form shots, and the voice-over',
     installNote: 'Installs for the Python the portal renders with. Restart is not needed.',
     docsNote: null,
   },

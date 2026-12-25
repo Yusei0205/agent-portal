@@ -2,7 +2,7 @@
 
 import { sendJson } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
-import { getMemberRow, getProjectRow } from './project-access.ts';
+import { canChangeProject, getMemberRow, getProjectRow } from './project-access.ts';
 
 /** Any project member (or an admin) may read; non-members see 404. */
 export async function requireProjectMember(req: PortalRequest, res: PortalResponse, projectId: string): Promise<boolean> {
@@ -10,6 +10,16 @@ export async function requireProjectMember(req: PortalRequest, res: PortalRespon
   if (!await getProjectRow(projectId)) { sendJson(res, 404, { error: 'Project not found' }); return false; }
   if (req.user.is_admin) return true;
   if (!await getMemberRow(projectId, req.user.id)) { sendJson(res, 404, { error: 'Project not found' }); return false; }
+  return true;
+}
+
+/**
+ * For a route helper that serves reads and changes: after its membership check, this answers a viewer's change
+ * with 403. Returns true when it has answered. Reads pass.
+ */
+export async function refuseViewer(req: PortalRequest, res: PortalResponse, projectId: string): Promise<boolean> {
+  if (req.method === 'GET' || req.method === 'HEAD' || await canChangeProject(req.user!, projectId)) return false;
+  sendJson(res, 403, { error: 'Editor access required' });
   return true;
 }
 

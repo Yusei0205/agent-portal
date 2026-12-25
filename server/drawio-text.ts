@@ -68,7 +68,7 @@ export function composeIconDiagramPrompt(kind: DiagramKind, title: string, repos
 export function iconDiagramRules(title: string): string {
   return [
     'Write only inside your run folder. Do not create, edit or delete anything inside repos/.',
-    `The portal checks and stores the diagram from the file ${DRAWIO_FILE} in your run folder by itself: it appears as "${title}" on the Create page (Diagrams tab) and as files in the project Vault (generated/diagrams/). Never say that no file was written or that the diagram was not saved.`,
+    `The portal checks and stores the diagram from the file ${DRAWIO_FILE} in your run folder by itself: it appears as "${title}" under Library › Diagrams and as files in the project Vault (generated/diagrams/). Never say that no file was written or that the diagram was not saved.`,
     `If you are asked to fix, shrink, split or redraw it, write the complete new ${DRAWIO_FILE} again and reply in the same format ("Diagram file:", then "Description:"); a reply without a new file changes nothing. If you are asked where the diagram is, say where it is stored, and do not draw it again.`,
     `Keep every diagram readable: at most about ${READABLE_ICONS} icons. The portal refuses more than ${DRAWIO_LIMITS.icons} icons, ${DRAWIO_LIMITS.cells} cells or ${Math.round(DRAWIO_LIMITS.bytes / 1000)} KB. Only the draw.io tools search_shapes and get_drawio_reference may be used; the portal blocks the rest.`,
   ].join(' ');

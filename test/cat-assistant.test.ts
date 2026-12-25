@@ -52,7 +52,7 @@ describe('trimHistory', () => {
 
 describe('describeAssistantError', () => {
   it('words each code', () => {
-    assert.equal(describeAssistantError({ status: 402, data: { code: 'no_sign_in' } }), 'Connect a sign-in in Agent sign-ins to chat with me.');
+    assert.equal(describeAssistantError({ status: 402, data: { code: 'no_sign_in' } }), 'Connect a sign-in under My sign-ins › AI engines to chat with me.');
     assert.equal(describeAssistantError({ status: 429, data: { code: 'rate_limited' } }), "That's a lot of questions at once. Try again in a minute.");
     assert.equal(describeAssistantError({ status: 400, data: { code: 'too_long' } }), "That's too long for me. Try a shorter question.");
     assert.equal(describeAssistantError({ status: 502, data: { code: 'failed' } }), 'I couldn\'t answer that just now. Please try again.');

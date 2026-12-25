@@ -26,7 +26,7 @@ describe('cursor stream-json parser', () => {
     assert.equal(state.isError, false);
     assert.deepEqual(state.usage, { inputTokens: 19030, outputTokens: 263, cacheReadTokens: 7936, cacheWriteTokens: 0, reasoningTokens: 60 });
     const shell = events.find((e) => e.type === 'tool-start' && e.payload.toolName === 'Bash')!;
-    assert.deepEqual(JSON.parse(String(shell.payload.toolInput)), { command: 'echo hi' });
+    assert.deepEqual(JSON.parse(String(shell.payload.toolInput)), { command: 'echo hi', workingDirectory: '' });
     assert.ok(events.some((e) => e.type === 'agent-thought'));
   });
 

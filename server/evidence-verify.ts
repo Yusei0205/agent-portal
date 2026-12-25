@@ -114,9 +114,8 @@ function parseReply(text: string): Record<string, { status: VerificationStatus; 
 }
 
 async function headOf(ctx: ResolveContext, repo: string): Promise<string> {
-  const cwd = repoRefDir(ctx.projectSlug, repo);
   for (const ref of ['origin/HEAD', 'HEAD']) {
-    try { return (await git(['rev-parse', '--verify', `${ref}^{commit}`], { cwd })).stdout.trim(); } catch { /* try the next */ }
+    try { const cwd = repoRefDir(ctx.projectSlug, repo); return (await git(['rev-parse', '--verify', `${ref}^{commit}`], { cwd })).stdout.trim(); } catch { /* try the next */ }
   }
   return '';
 }

@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {api} from '../lib/api.js';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 const examples=[
   ['Orca echo','An orca swimming underwater with its calls echoing.'],
@@ -67,6 +68,7 @@ function requestedVoice(prompt){
 }
 
 export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
+  const canEdit = useMayEdit();
   const [prompt,setPrompt]=useState('');
   const [files,setFiles]=useState([]);
   const [reading,setReading]=useState(false);
@@ -246,7 +248,9 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         onChange={e=>{setPrompt(e.target.value);}}/></label>
       <div className="video-controls">{examples.map(([label,text])=>
         <button type="button" key={label} className="btn btn-sm" onClick={()=>{setPrompt(text);}}>{label}</button>)}</div>
-      <label className="btn video-file">Add supporting materials<input type="file" multiple accept="image/jpeg,image/png,image/webp,.txt,.md,.csv" onChange={e=>addFiles(e.target)}/></label>
+      {canEdit && (
+        <label className="btn video-file">Add supporting materials<input type="file" multiple accept="image/jpeg,image/png,image/webp,.txt,.md,.csv" onChange={e=>addFiles(e.target)}/></label>
+      )}
       <small>Up to 6 files · JPG, PNG, WebP (3 MB total) · TXT, Markdown, CSV (12,000 characters)</small>
       {reading && <small role="status">Reading files…</small>}
       {files.map((f,i)=><div key={i} className="video-controls video-reference">
@@ -291,7 +295,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
       {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. <a href="#/settings?tab=tools">Install it in Settings › Tools › Video renderer</a>, or run <code>{renderer.install}</code></p>}
       {renderer?.ok&&renderer.freeformAllowed&&renderer.freeform===false&&freeform&&<p role="alert" className="error-note">Free-form scripts cannot load their Python packages on this server ({renderer.freeformError}). <a href="#/settings?tab=tools">Fix it in Settings › Tools › Video renderer</a>.</p>}
-      <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(freeform&&renderer.freeformAllowed&&renderer.freeform===false)} onClick={()=>generate()}>Generate video</button>
+      {canEdit && <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(freeform&&renderer.freeformAllowed&&renderer.freeform===false)} onClick={()=>generate()}>Generate video</button>}
     </fieldset>
     <div className="video-monitor">
       <div className="tab-bar" role="tablist" aria-label="Video views">
@@ -310,7 +314,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
           <div className="video-card-actions">
             <button type="button" className="btn btn-sm" onClick={()=>setPlaying(playing===v.id?'':v.id)}>{playing===v.id?'Stop':'Play'}</button>
             <a className="btn btn-sm" download="kyuubit.mp4" href={endpoint+'/library/'+v.id}>Download</a>
-            <button type="button" className="btn btn-sm" aria-label={(deleting===v.id?'Confirm delete ':'Delete ')+v.title} onClick={()=>removeVideo(v.id)}>{deleting===v.id?'Confirm delete':'Delete'}</button>
+            {canEdit && <button type="button" className="btn btn-sm" aria-label={(deleting===v.id?'Confirm delete ':'Delete ')+v.title} onClick={()=>removeVideo(v.id)}>{deleting===v.id?'Confirm delete':'Delete'}</button>}
           </div>
         </li>)}</ul>
         {library.videos.length===0&&<p>No saved videos yet. Rendered videos appear here.</p>}</section>

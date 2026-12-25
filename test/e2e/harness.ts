@@ -156,7 +156,7 @@ async function openPortal(title: string, fresh = false): Promise<{ portal: Porta
   let serverLog = '';
   const proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', dist], {
     cwd: ROOT,
-    env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), PORTAL_SECRET_KEY: '0'.repeat(63) + '1', NODE_ENV: 'test' },
+    env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), PORTAL_SECRET_KEY: '0'.repeat(63) + '1', NODE_ENV: 'test', PORTAL_ALLOW_LOCAL_REPOS: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
   });

@@ -41,23 +41,25 @@ export async function approveCodexRequest(
     ])
     : [{ command, cwd: params.cwd ?? item.cwd, reason: params.reason,
         networkApprovalContext: params.networkApprovalContext, additionalPermissions: params.additionalPermissions }];
-  let policyAllows = true;
-  for (const input of inputs) {
-    if (fileChange && !input.file_path) return { decision: 'decline' };
-    const decision = decideToolCall({ toolName, input, workDir: ctx.run.workDir,
-      rules: ctx.run.permissions.rules, trusted: ctx.run.trusted, allowed: ctx.allowed, planMode: (ctx.run as { planMode?: boolean }).planMode });
-    if (decision.action === 'deny') {
-      ctx.emit('status', { text: decision.reason });
-      return { decision: 'decline' };
-    }
-    if (decision.action !== 'allow') policyAllows = false;
-  }
   // Keep native interception so portal block/ask rules are checked. Trust covers
   // ordinary requests only, never sandbox/network expansion or an explained retry.
   const expands = params.networkApprovalContext != null || params.additionalPermissions != null || params.grantRoot != null;
   const ordinary = params.reason == null && !expands;
   // An approved sandbox escape is remembered under its own key: remembering the plain command never covers an escape.
   const key = (input: Record<string, unknown>) => rememberKey(toolName, input).key + (ordinary ? '' : '\u0000sandbox-escape');
+  // What was approved for this kind of request also answers the policy's "ask" for it.
+  const allowed = new Set([...ctx.allowed, ...inputs.filter(input => ctx.allowed.has(key(input))).map(input => rememberKey(toolName, input).key)]);
+  let policyAllows = true;
+  for (const input of inputs) {
+    if (fileChange && !input.file_path) return { decision: 'decline' };
+    const decision = decideToolCall({ toolName, input, workDir: ctx.run.workDir,
+      rules: ctx.run.permissions.rules, trusted: ctx.run.trusted, allowed, planMode: (ctx.run as { planMode?: boolean }).planMode });
+    if (decision.action === 'deny') {
+      ctx.emit('status', { text: decision.reason });
+      return { decision: 'decline' };
+    }
+    if (decision.action !== 'allow') policyAllows = false;
+  }
   if (!expands && policyAllows && ((ordinary && ctx.run.trusted)
     || inputs.every(input => ctx.allowed.has(key(input))))) return { decision: 'accept' };
   // Bind the exact JSON input that is stored/transported. Native optional fields can be
@@ -178,7 +180,7 @@ export async function driveCodexTurn(ctx: CodexSessionContext, options: CodexTur
           const toolInput = item.type === 'commandExecution' ? { command: item.command, cwd: item.cwd }
             : item.type === 'fileChange' ? { changes: item.changes } : item.arguments;
           if (method === 'item/started') emit('tool-start', { toolCallId: item.id, toolName, toolInput: JSON.stringify(toolInput ?? {}) });
-          else emit('tool-end', { toolCallId: item.id, toolName, status: item.status,
+          else emit('tool-end', { toolCallId: item.id, toolName, status: item.exitCode ? 'failed' : item.status,
             output: item.aggregatedOutput ?? item.error?.message ?? JSON.stringify(item.changes ?? item.result ?? '') });
         }
       } else if (method === 'thread/tokenUsage/updated') {
@@ -196,13 +198,14 @@ export async function driveCodexTurn(ctx: CodexSessionContext, options: CodexTur
 
     if (options.managedAuth) {
       const account = await client.request('account/read', { refreshToken: true });
-      if (account.account?.type !== 'chatgpt') throw new Error('Sign in to Codex with ChatGPT in Connect > Agent sign-ins before running Codex.');
+      if (account.account?.type !== 'chatgpt') throw new Error('Sign in to Codex with ChatGPT in My sign-ins › AI engines before running Codex.');
     }
     // Native read-only mode asks for file writes. The portal never uses danger-full-access or bypass flags.
     const threadOptions = { cwd: path.resolve(run.workDir), approvalPolicy: 'untrusted', approvalsReviewer: 'user',
       sandbox: run.trusted ? 'workspace-write' : 'read-only', ...(run.model ? { model: run.model } : {}),
       // Trusted runs may install packages and download inside the sandbox; writes stay confined to the run folder.
-      config: { ...options.config, 'sandbox_workspace_write.network_access': Boolean(run.trusted) },
+      // Codex's image viewer reads any file of this machine without asking, so a run that asks goes without it.
+      config: { ...options.config, 'sandbox_workspace_write.network_access': Boolean(run.trusted), ...(run.trusted ? {} : { 'features.view_image': false }) },
       developerInstructions: 'You are running inside Agent Portal. Work only in the current run folder and its repositories. Read AGENTS.md and CLAUDE.md if present for project context. Do not read credentials, change tool configuration, or access other users\' work folders.' + (options.instructions ? '\n\n' + options.instructions : '') };
     const result = await client.request(run.engineSessionId ? 'thread/resume' : 'thread/start',
       { ...threadOptions, ...(run.engineSessionId ? { threadId: run.engineSessionId } : {}) });

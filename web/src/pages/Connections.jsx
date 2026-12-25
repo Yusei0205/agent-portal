@@ -59,7 +59,7 @@ const PROVIDER_LABEL = {
 const CC_CRED_SOURCES = [
   { value: 'keys',        label: 'Access key ID + secret' },
   { value: 'portal-sso',  label: 'Portal AWS SSO identity' },
-  { value: 'aws-account', label: 'Project AWS account (the AWS tab of Workspaces)' },
+  { value: 'aws-account', label: 'Project AWS account (Project settings › AWS)' },
 ];
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -475,9 +475,9 @@ function CodeCommitForm({
             {(awsAccounts || []).map((a) => <option key={a.id} value={a.id}>{a.name} ({a.region})</option>)}
           </select>
           <p className="field-hint">
-            Cloning uses the keys saved in that project's AWS tab (Workspaces), including the session token, so refreshing them there is enough.
+            Cloning uses the keys saved in that project's Project settings › AWS, including the session token, so refreshing them there is enough.
             Browsing a provider's repository list needs a specific account chosen here.
-            {awsAccounts && awsAccounts.length === 0 ? ' This project has no AWS account yet: add one in the AWS tab first.' : ''}
+            {awsAccounts && awsAccounts.length === 0 ? ' This project has no AWS account yet: add one under Project settings › AWS first.' : ''}
           </p>
         </div>
       )}
@@ -565,9 +565,22 @@ function BitbucketForm({ email, onEmailChange, apiToken, onApiTokenChange, works
 
 // ── Generic Git form ──────────────────────────────────────────────────────────
 
-function GenericGitForm({ token, onTokenChange, username, onUsernameChange, password, onPasswordChange, isEditing }) {
+function GenericGitForm({ host, onHostChange, token, onTokenChange, username, onUsernameChange, password, onPasswordChange, isEditing }) {
   return (
     <div className="stack">
+      <div className="field">
+        <label htmlFor="git-host">Host <span aria-hidden="true">*</span></label>
+        <input
+          id="git-host"
+          type="text"
+          value={host}
+          onChange={(e) => onHostChange(e.target.value)}
+          placeholder="git.example.com"
+          aria-required="true"
+          autoComplete="off"
+        />
+        <p className="field-hint">The sign-in is sent only to this host. Add the port if the address has one (git.example.com:8443).</p>
+      </div>
       <div className="field">
         <label htmlFor="git-token">
           Access token {isEditing
@@ -653,6 +666,7 @@ function ConnectionModal({ connection, onClose, onSave, githubDeviceFlowEnabled,
   const [bbWorkspace, setBbWorkspace] = useState('');
 
   // ── Generic Git fields ────────────────────────────────────────────────────
+  const [gitHost,     setGitHost]     = useState(connection?.host ?? '');
   const [gitToken,    setGitToken]    = useState('');
   const [gitUsername, setGitUsername] = useState('');
   const [gitPassword, setGitPassword] = useState('');
@@ -792,8 +806,14 @@ function ConnectionModal({ connection, onClose, onSave, githubDeviceFlowEnabled,
         ...(bbWorkspace.trim() ? { workspace: bbWorkspace.trim() } : {}),
       };
     } else if (provider === 'git') {
-      if (gitToken.trim()) credentials = { token: gitToken.trim() };
-      else if (gitUsername.trim()) credentials = { username: gitUsername.trim(), password: gitPassword };
+      if (!gitHost.trim()) {
+        setError('Add the host this connection is for.');
+        setSaving(false);
+        return;
+      }
+      credentials = { host: gitHost.trim() };
+      if (gitToken.trim()) credentials.token = gitToken.trim();
+      else if (gitUsername.trim()) Object.assign(credentials, { username: gitUsername.trim(), password: gitPassword });
     }
 
     try {
@@ -944,6 +964,8 @@ function ConnectionModal({ connection, onClose, onSave, githubDeviceFlowEnabled,
               )}
               {provider === 'git' && (
                 <GenericGitForm
+                  host={gitHost}
+                  onHostChange={setGitHost}
                   token={gitToken}
                   onTokenChange={setGitToken}
                   username={gitUsername}

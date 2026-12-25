@@ -310,7 +310,7 @@ async function startDocRun(
 // ── processDocOutput ──────────────────────────────────────────────────────────
 
 /**
- * Called by the agent runner on completion. Scans workDir for markdown output.
+ * Called by the agent runner on completion. Reads document.md from workDir.
  * Creates a generated_doc_versions row.
  */
 export async function processDocOutput(workflowId: string, runId: string, workDir: string): Promise<void> {
@@ -321,43 +321,31 @@ export async function processDocOutput(workflowId: string, runId: string, workDi
     .find((x) => x.workflow_id === workflowId);
   if (!d) return;
 
-  // Look for a markdown file in the workDir
-  let mdPath: string | null = null;
-  let docxPath: string | null = null;
-
-  try {
-    if (fs.existsSync(workDir)) {
-      const files = fs.readdirSync(workDir);
-      const mdFile = files.find((f) => f.endsWith('.md'));
-      const docxFile = files.find((f) => f.endsWith('.docx'));
-      if (mdFile) mdPath = path.join(workDir, mdFile);
-      if (docxFile) docxPath = path.join(workDir, docxFile);
-    }
-  } catch { /* best effort */ }
-
-  // The agent writes Markdown; the Word file is built from it here.
-  let warnings: string | null = null;
-  if (mdPath && !docxPath) {
-    try {
-      // Pictures (a user guide's screenshots) are read from the folder of the Markdown file.
-      const built = await buildDocxReport(fs.readFileSync(mdPath, 'utf8'), undefined, { baseDir: path.dirname(mdPath) });
-      docxPath = path.join(path.dirname(mdPath), 'document.docx');
-      fs.writeFileSync(docxPath, built.buffer);
-      if (built.warnings.length) warnings = built.warnings.slice(0, 5).join(' ') + (built.warnings.length > 5 ? ` (${built.warnings.length - 5} more)` : '');
-    } catch (e) {
-      warnings = `The Word file could not be built (${String((e as { message?: string })?.message ?? e).slice(0, 200)}). The Markdown is available.`;
-    }
-  }
-  if (!mdPath) {
+  // Only the file the agent was asked to write: a run folder also holds instruction files (CLAUDE.md, AGENTS.md).
+  const mdPath = path.join(workDir, 'document.md');
+  if (!fs.existsSync(mdPath) || !fs.readFileSync(mdPath, 'utf8').trim()) {
     // Nothing to download: say so instead of showing a document that cannot be opened.
     await getGeneratedDocRepository().update(String(d.id), {
       status: 'failed',
-      error: 'The agent finished without leaving a Markdown file. Try again, or choose a different model.',
+      error: 'The agent finished without writing anything into document.md, so there is no document. Try again, or choose a different model.',
     });
     return;
   }
 
-  if (mdPath) await persistFile(mdPath, 'text/markdown');
+  // The agent writes Markdown; the Word file is built from it here.
+  let docxPath: string | null = path.join(workDir, 'document.docx');
+  let warnings: string | null = null;
+  try {
+    // Pictures (a user guide's screenshots) are read from the folder of the Markdown file.
+    const built = await buildDocxReport(fs.readFileSync(mdPath, 'utf8'), undefined, { baseDir: workDir });
+    fs.writeFileSync(docxPath, built.buffer);
+    if (built.warnings.length) warnings = built.warnings.slice(0, 5).join(' ') + (built.warnings.length > 5 ? ` (${built.warnings.length - 5} more)` : '');
+  } catch (e) {
+    docxPath = null;
+    warnings = `The Word file could not be built (${String((e as { message?: string })?.message ?? e).slice(0, 200)}). The Markdown is available.`;
+  }
+
+  await persistFile(mdPath, 'text/markdown');
   // The screenshots of a user guide stay with the document, for the Word file's pictures and for the zip download.
   for (const shot of listScreenshots(path.dirname(mdPath))) await persistFile(shot, 'image/png');
   // Where each picture came from (role, page, boxes), when the run wrote it: the shot board and the HTML guide use it.
@@ -579,6 +567,21 @@ export function registerGeneratedDocRoutes(): void {
     if (effectiveAttachmentIds.length > 0) {
       const { rows } = await validateAttachmentIds(String(project.id), effectiveAttachmentIds);
       attachmentRows = rows ?? [];
+    }
+
+    // A version stored from another file (an instruction file) with document.md beside it is read again from that
+    // folder: no new agent run is needed.
+    // Not while a run is active: that run's document must stay the one the page waits for.
+    const latest = rawAttachmentIds === null && d.latest_version_id && d.status !== 'generating'
+      ? (await getGeneratedDocRepository().listVersions(String(d.id))).find((v) => v.id === d.latest_version_id) : null;
+    if (latest?.md_path && latest.workflow_id && path.basename(String(latest.md_path)) !== 'document.md'
+      && await restoreFile(path.join(path.dirname(String(latest.md_path)), 'document.md'))) {
+      await getGeneratedDocRepository().update(String(d.id), { workflow_id: String(latest.workflow_id) });
+      await processDocOutput(String(latest.workflow_id), '', path.dirname(String(latest.md_path)));
+      // Reading the old run again brings nothing newer, so a stale document stays stale.
+      await getGeneratedDocRepository().update(String(d.id), { stale: d.stale ? 1 : 0 });
+      sendJson(res, 200, { workflowId: String(latest.workflow_id) });
+      return;
     }
 
     const sources = parseJson<DocSources>(String(d.sources_json ?? '{}'), {});

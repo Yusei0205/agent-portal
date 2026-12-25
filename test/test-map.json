@@ -133,7 +133,10 @@
         "web/src/pages/setup/AdminAccount.jsx",
         "web/src/pages/setup/ConfirmStep.jsx",
         "web/src/pages/setup/DeployTarget.jsx",
-        "web/src/pages/hub/ProjectHub.jsx",
+        "web/src/pages/hub/ProjectSettings.jsx",
+        "web/src/pages/hub/Team.jsx",
+        "web/src/components/ProjectPage.jsx",
+        "web/src/lib/useProjectAccess.js",
         "web/src/components/WizardProgress.jsx",
         "web/src/styles/setup-wizard.css",
         "web/src/pages/settings/Appearance.jsx",
@@ -145,6 +148,7 @@
         "test/web-setup-wizard.test.ts"
       ],
       "e2e": [
+        "test/e2e/project-settings.e2e.ts",
         "test/e2e/setup-without-provider-step.e2e.ts"
       ],
       "smokeIds": [
@@ -182,6 +186,9 @@
       "tests": [
         "test/permissions.test.ts",
         "test/permissions-repo.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/agent-safety.e2e.ts"
       ],
       "smokeIds": [
         "permissions"
@@ -234,7 +241,8 @@
         "server/repositories/projects.ts",
         "server/repositories/projects-sqlite.ts",
         "server/repositories/projects-dynamodb.ts",
-        "web/src/pages/Projects.jsx"
+        "web/src/pages/Projects.jsx",
+        "web/src/pages/NewProject.jsx"
       ],
       "tests": [
         "test/projects.test.ts",
@@ -242,7 +250,11 @@
         "test/project-pr-settings.test.ts"
       ],
       "e2e": [
-        "test/e2e/sign-in-and-projects.e2e.ts"
+        "test/e2e/workflow-steps.e2e.ts",
+        "test/e2e/viewer-buttons.e2e.ts",
+        "test/e2e/sign-in-and-projects.e2e.ts",
+        "test/e2e/new-project.e2e.ts",
+        "test/e2e/project-overview.e2e.ts"
       ],
       "smokeIds": [
         "projects"
@@ -398,6 +410,11 @@
         "test/web-execution-stages.test.ts",
         "test/web-sparkline.test.ts"
       ],
+      "e2e": [
+        "test/e2e/finish-the-merge.e2e.ts",
+        "test/e2e/ai-results-are-true.e2e.ts",
+        "test/e2e/agent-safety.e2e.ts"
+      ],
       "smokeIds": [
         "sessions"
       ]
@@ -430,6 +447,9 @@
         "test/resume-retry.test.ts",
         "test/transcript-coalesce.test.ts",
         "test/conditional-transitions.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/workflow-steps.e2e.ts"
       ],
       "smokeIds": [
         "sessions"
@@ -506,6 +526,14 @@
         "web/src/components/ProjectJourney.jsx",
         "web/src/lib/projectSetup.js",
         "web/src/lib/useProjectSetup.js",
+        "web/src/pages/Overview.jsx",
+        "web/src/components/RepoState.jsx",
+        "web/src/styles/overview.css",
+        "web/src/lib/useRepoProgress.js",
+        "web/src/pages/hub/ProjectSettings.jsx",
+        "web/src/pages/hub/Team.jsx",
+        "web/src/components/ProjectPage.jsx",
+        "web/src/lib/useProjectAccess.js",
         "web/src/components/DashboardInsights.jsx",
         "web/src/components/DashboardDetails.jsx",
         "web/src/components/MissionControl.jsx",
@@ -788,6 +816,9 @@
         "test/create-clone-first.test.ts",
         "test/resume-retry.test.ts"
       ],
+      "e2e": [
+        "test/e2e/ai-results-are-true.e2e.ts"
+      ],
       "smokeIds": [
         "create"
       ],
@@ -854,6 +885,9 @@
         "test/vault.test.ts",
         "test/vault-folders.test.ts",
         "test/vault-files-repo.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/viewer-buttons.e2e.ts"
       ],
       "smokeIds": [
         "vault"
@@ -923,6 +957,9 @@
         "test/git-connections.test.ts",
         "test/git-connections-repo.test.ts"
       ],
+      "e2e": [
+        "test/e2e/repository-rules-and-roles.e2e.ts"
+      ],
       "smokeIds": [
         "connections"
       ]
@@ -936,6 +973,7 @@
         "server/repositories/git-repos-sqlite.ts",
         "server/repositories/git-repos-dynamodb.ts",
         "web/src/pages/hub/Repositories.jsx",
+        "web/src/lib/useRepoProgress.js",
         "web/src/components/ModuleLayout.jsx",
         "web/src/styles/module-layout.css",
         "web/src/pages/hub/AddRepositories.jsx"
@@ -946,6 +984,10 @@
         "test/repos-branches.test.ts",
         "test/repos-progress.test.ts",
         "test/git-repos-repo.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/repository-rules-and-roles.e2e.ts",
+        "test/e2e/project-settings.e2e.ts"
       ],
       "smokeIds": [
         "repos"
@@ -997,6 +1039,9 @@
       ],
       "tests": [
         "test/aws-accounts-repo.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/project-settings.e2e.ts"
       ],
       "smokeIds": [
         "aws-accounts"
@@ -1346,7 +1391,6 @@
         "web/src/styles/places.css",
         "web/src/components/ModuleLayout.jsx",
         "web/src/styles/module-layout.css",
-        "web/src/lib/pages-extra.js",
         "web/src/lib/useBulkSelect.js",
         "web/src/lib/useFocusTrap.js",
         "web/src/lib/useOverlayDismiss.js",
@@ -1356,6 +1400,9 @@
       "tests": [
         "test/overlay-dismiss.test.ts",
         "test/web-portal-interactions.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/portal-places.e2e.ts"
       ],
       "smokeIds": [
         "shell"
@@ -1505,6 +1552,7 @@
         "test/security-fixes.test.ts",
         "test/ssrf.test.ts",
         "test/approval-binding.test.ts",
+        "test/claude-engine-asks.test.ts",
         "test/run-limits.test.ts",
         "test/config-protection.test.ts",
         "test/agent-env-scrub.test.ts",
@@ -2249,6 +2297,9 @@
         "test/runner-finalize.test.ts",
         "test/kiro-runner-finalize.test.ts"
       ],
+      "e2e": [
+        "test/e2e/project-settings.e2e.ts"
+      ],
       "smokeIds": [
         "setup"
       ],
@@ -2271,6 +2322,9 @@
         "test/pipelines-record.test.ts",
         "test/pipelines-routes.test.ts",
         "test/pipelines-settings.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/project-settings.e2e.ts"
       ],
       "smokeIds": [
         "setup",

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { engineEnv } from './agent/env-scrub.ts';
 
 export interface PlanTokenCheck {
   /** true: the token answered. false: it was refused or the call failed. null: the check could not be run here. */
@@ -57,9 +58,8 @@ export async function checkClaudePlanToken(token: string, models: string[]): Pro
   }
 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'portal-plan-check-'));
-  const env: Record<string, string> = { ...(process.env as Record<string, string>) };
-  for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) delete env[k];
-  env.CLAUDE_CODE_OAUTH_TOKEN = token.trim();
+  const env = engineEnv('claude-code', { CLAUDE_CODE_OAUTH_TOKEN: token.trim() });
+  for (const k of ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) delete env[k];
   env.HOME = home;
   env.USERPROFILE = home;
   env.CLAUDE_CONFIG_DIR = path.join(home, '.claude');

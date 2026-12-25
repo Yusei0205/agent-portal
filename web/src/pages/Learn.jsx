@@ -8,6 +8,7 @@ import { api } from '../lib/api.js';
 import { formatRelative } from '../lib/util.js';
 import { Icon } from '../components/Icon.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -37,6 +38,7 @@ function StatusBadge({ status }) {
 // ── Overview tab — list learn docs ────────────────────────────────────────────
 
 function OverviewTab({ projectId }) {
+  const canEdit = useMayEdit();
   const [docs, setDocs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -93,9 +95,11 @@ function OverviewTab({ projectId }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
-        <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
-          <Icon name="plus" size={14} /> New document
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
+            <Icon name="plus" size={14} /> New document
+          </button>
+        )}
       </div>
 
       {showCreate && (
@@ -162,14 +166,16 @@ function OverviewTab({ projectId }) {
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '.5rem', flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => togglePublish(doc)}
-                  title={doc.published ? 'Unpublish' : 'Publish'}
-                >
-                  {doc.published || doc.status === 'published' ? 'Unpublish' : 'Publish'}
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => togglePublish(doc)}
+                    title={doc.published ? 'Unpublish' : 'Publish'}
+                  >
+                    {doc.published || doc.status === 'published' ? 'Unpublish' : 'Publish'}
+                  </button>
+                )}
               </div>
             </div>
           ))}

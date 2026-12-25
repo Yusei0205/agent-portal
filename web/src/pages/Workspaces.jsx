@@ -5,9 +5,6 @@ import { Icon } from '../components/Icon.jsx';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useSort } from '../lib/useSort.jsx';
-import { HubContext, PageHeader } from '../components/PageHeader.jsx';
-import { ProjectAws } from './ProjectAws.jsx';
-import { CodeMap } from './CodeMap.jsx';
 
 // ── Modal ─────────────────────────────────────────────────────────────────────
 
@@ -110,10 +107,10 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={workspace ? 'Edit workspace' : 'New workspace'}>
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={workspace ? 'Edit group' : 'New group'}>
       <div className="modal">
         <div className="modal-header">
-          <h2>{workspace ? 'Edit workspace' : 'New workspace'}</h2>
+          <h2>{workspace ? 'Edit group' : 'New group'}</h2>
           <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
             <Icon name="x" size={16} />
           </button>
@@ -155,7 +152,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
                   <a href={`#/p/${projectId}/settings/repositories`} onClick={onClose}>
                     Add repositories
                   </a>{' '}
-                  to include them in workspaces.
+                  to include them in groups.
                 </p>
               </div>
             )}
@@ -165,7 +162,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
                 Session defaults
               </label>
               <p className="field-hint" style={{ marginBottom: 8 }}>
-                Pre-fill engine, agent, and model when this workspace is selected in new sessions.
+                Pre-fill engine, agent, and model when this group is selected in new sessions.
               </p>
               <div className="stack" style={{ gap: 8 }}>
                 <div className="field">
@@ -272,7 +269,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
           <div className="modal-footer">
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? 'Saving…' : workspace ? 'Save changes' : 'Create workspace'}
+              {saving ? 'Saving…' : workspace ? 'Save changes' : 'Create group'}
             </button>
           </div>
         </form>
@@ -284,7 +281,7 @@ function WorkspaceModal({ projectId, workspace, repos, onClose, onSave }) {
 // ── Named groups ─────────────────────────────────────────────────────────────────
 
 /** The named groups under the repositories. `repos` is the page's own list. */
-export function WorkspacesList({ projectId, repos }) {
+export function WorkspacesList({ projectId, repos, canEdit = true }) {
   const [workspaces, setWorkspaces] = useState([]);
   const { sorted: sortedWorkspaces, sortProps } = useSort(workspaces, { name: (ws) => ws.name, repos: (ws) => (ws.repo_ids ?? []).length, created: (ws) => ws.created_at });
   const [loading, setLoading] = useState(true);
@@ -319,7 +316,7 @@ export function WorkspacesList({ projectId, repos }) {
   }, [load]);
 
   const deleteWorkspace = async (ws) => {
-    if (!await requestConfirm(`Delete workspace "${ws.name}"?`, 'Delete', 'danger')) return;
+    if (!await requestConfirm(`Delete group "${ws.name}"?`, 'Delete', 'danger')) return;
     try {
       await api.delete(`/api/projects/${projectId}/workspaces/${ws.id}`);
       setWorkspaces((prev) => prev.filter((w) => w.id !== ws.id));
@@ -350,14 +347,16 @@ export function WorkspacesList({ projectId, repos }) {
           <h2 id="named-groups-title">Named groups</h2>
           <p className="muted">A group is a set of repositories a session can open together.</p>
         </div>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => setModal('new')}
-        >
-          <Icon name="plus" size={14} />
-          New group
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setModal('new')}
+          >
+            <Icon name="plus" size={14} />
+            New group
+          </button>
+        )}
       </div>
 
       {loading && <p className="muted">Loading…</p>}
@@ -403,26 +402,28 @@ export function WorkspacesList({ projectId, repos }) {
                   </td>
                   <td className="muted">{formatRelative(ws.created_at)}</td>
                   <td>
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        title="Edit"
-                        aria-label={`Edit ${ws.name}`}
-                        onClick={() => setModal({ workspace: ws })}
-                      >
-                        <Icon name="edit" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        title="Delete"
-                        aria-label={`Delete ${ws.name}`}
-                        onClick={() => deleteWorkspace(ws)}
-                      >
-                        <Icon name="trash" size={14} />
-                      </button>
-                    </div>
+                    {canEdit && (
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          title="Edit"
+                          aria-label={`Edit ${ws.name}`}
+                          onClick={() => setModal({ workspace: ws })}
+                        >
+                          <Icon name="edit" size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          title="Delete"
+                          aria-label={`Delete ${ws.name}`}
+                          onClick={() => deleteWorkspace(ws)}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -443,19 +444,3 @@ export function WorkspacesList({ projectId, repos }) {
     </section>
   );
 }
-
-/** The Code map and AWS pages, under their old shared header. */
-export function Workspaces({ projectId, tab }) {
-  return (
-    <div className="page connect-hub">
-      <PageHeader title={tab === 'aws' ? 'AWS' : 'Code map'} />
-      <div className="connect-panel">
-        <HubContext.Provider value>
-          {tab === 'aws' ? <ProjectAws projectId={projectId} /> : <CodeMap projectId={projectId} />}
-        </HubContext.Provider>
-      </div>
-    </div>
-  );
-}
-
-export default Workspaces;

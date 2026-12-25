@@ -16,6 +16,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { loadStoredGraph, type GraphEvent } from './runner-graph.ts';
 
+/** A full commit id: SHA-1 (40 hexadecimal characters) or SHA-256 (64). */
+export const COMMIT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+
 export interface RunnerRepo {
   /** Folder name under repos/. */
   name: string;
@@ -107,6 +110,26 @@ export function parseRunnerRepos(
   return { ok: true, repos };
 }
 
+// Here, and not in ../repo-address.ts, because the runner images copy only the runner-*.ts files.
+/** The same HTTP(S) address with `.git` added (the one form GitLab does not redirect), or null when it already ends so. */
+export function dotGitForm(url: string): string | null {
+  return /^https?:\/\/[^?#]+$/i.test(url) && !/\.git\/*$/i.test(url) ? url.replace(/\/+$/, '') + '.git' : null;
+}
+
+/** git's report of a redirect it was told not to follow. */
+export const isRedirect = (error: unknown): boolean => /returned error: 30[12378]/.test(String((error as Error)?.message ?? error));
+
+/** Push to origin. A copy made before `.git` was added to its repository's address is redirected, so that form is tried once. */
+export async function pushToOrigin(push: (remote: string) => Promise<unknown>, originUrl: () => Promise<string>): Promise<void> {
+  try {
+    await push('origin');
+  } catch (e) {
+    const url = isRedirect(e) ? dotGitForm((await originUrl()).trim()) : null;
+    if (!url) throw e;
+    await push(url);
+  }
+}
+
 function runGit(args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, onStderr?: (chunk: string) => void): Promise<{ code: number; err: string; signal?: string }> {
   return new Promise((resolve) => {
     const proc = spawn('git', args, { cwd, env, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -130,6 +153,9 @@ function runGit(args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: 
  */
 export const PERSIST_ROOT = process.env.RUNNER_WORKSPACE_DIR || path.join(os.tmpdir(), 'agent-workspace');
 const MIN_FREE_BYTES = 150 * 1024 * 1024;
+
+/** The real folders outside a work folder that this process linked repositories into; the tool policy takes them as the run's own. */
+export const linkedRepoFolders = new Set<string>();
 
 /** The workspace folder, when it is writable and has room; otherwise null (repositories stay in the temporary work folder). */
 export function usablePersistRoot(root = PERSIST_ROOT): string | null {
@@ -184,6 +210,9 @@ async function refreshExisting(
 ): Promise<void> {
   const env = gitEnv(repo);
   const branch = repo.branch ?? '';
+  // A copy made before `.git` was added to the repository's address: point it at the saved one.
+  const origin = (await gitOut([...trust, 'config', '--get', 'remote.origin.url'], dest, env)).trim();
+  if (dotGitForm(origin) === repo.url) await runGit([...trust, 'config', 'remote.origin.url', repo.url], dest, env, 30_000);
   const out = await gitOut([...trust, 'status', '--porcelain'], dest, env);
   const ahead = branch ? await gitOut([...trust, 'rev-list', '--count', `origin/${branch}..HEAD`], dest, env) : '0';
   if (out.trim() !== '' || (ahead.trim() !== '' && ahead.trim() !== '0')) {
@@ -290,6 +319,8 @@ export async function cloneRunnerRepos(
     }
     // If the link could not be made, the repositories stay in the temporary work folder instead.
     try { if (fs.realpathSync(reposDir) !== fs.realpathSync(realReposDir)) realReposDir = reposDir; } catch { realReposDir = reposDir; }
+    // Spelled from the workspace folder, not by following `repos`: that is the place this function linked to.
+    if (realReposDir !== reposDir) linkedRepoFolders.add(path.join(fs.realpathSync(persist), 'repos'));
   }
   const trusted: string[] = [];
   const ready = new Set<string>();
@@ -329,7 +360,11 @@ export async function cloneRunnerRepos(
         localRoot, gitEnv(repo), RUNNER_REPO_LIMITS.cloneMs,
       );
       if (retry.code === 0) {
-        try { fs.symlinkSync(localDest, dest, 'dir'); res = retry; } catch { /* keep the original failure */ }
+        try {
+          fs.symlinkSync(localDest, dest, 'dir');
+          linkedRepoFolders.add(path.join(fs.realpathSync(localRoot), repo.name));
+          res = retry;
+        } catch { /* keep the original failure */ }
       } else {
         try { fs.rmSync(localRoot, { recursive: true, force: true }); } catch { /* ok */ }
         res = { ...retry, err: `${res.err}\n${retry.err}` };

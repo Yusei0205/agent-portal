@@ -13,6 +13,7 @@ import { Icon } from '../components/Icon.jsx';
 import { AiChoicePicker } from '../components/AiChoicePicker.jsx';
 import { useFocusTrap } from '../lib/useFocusTrap.js';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── URL hash query helpers ────────────────────────────────────────────────────
 
@@ -391,6 +392,7 @@ function ScanRow({ scan, projectId, repos }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function BranchScans({ projectId, user }) {
+  const canEdit = useMayEdit();
   const [scans, setScans]       = useState([]);
   const [repos, setRepos]       = useState([]);
   const [users, setUsers]       = useState([]);
@@ -496,32 +498,36 @@ export default function BranchScans({ projectId, user }) {
           Full-branch code review — reviews every file on a branch, not just a diff.
         </p>
         {canScan === false ? (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled
-            title="Full scans are limited to a list of people. Ask an administrator to add you. Pull request reviews are not affected."
-            aria-disabled="true"
-            aria-label="New scan (not permitted)"
-          >
-            <Icon name="plus" size={14} />
-            New scan
-          </button>
+          canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled
+              title="Full scans are limited to a list of people. Ask an administrator to add you. Pull request reviews are not affected."
+              aria-disabled="true"
+              aria-label="New scan (not permitted)"
+            >
+              <Icon name="plus" size={14} />
+              New scan
+            </button>
+          )
         ) : (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setShowNew(true)}
-            disabled={canScan === null}
-            aria-label="Start a new branch scan"
-          >
-            <Icon name="plus" size={14} />
-            New scan
-          </button>
+          canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowNew(true)}
+              disabled={canScan === null}
+              aria-label="Start a new branch scan"
+            >
+              <Icon name="plus" size={14} />
+              New scan
+            </button>
+          )
         )}
       </div>
 
-      {canScan === false && (
+      {canEdit && canScan === false && (
         <div
           role="note"
           style={{
@@ -560,7 +566,7 @@ export default function BranchScans({ projectId, user }) {
       ) : scans.length === 0 ? (
         <div className="empty-state">
           <p>No branch scans found.</p>
-          <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>Click "New scan" to start a full-branch code review.</p>
+          {canEdit && <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>Click "New scan" to start a full-branch code review.</p>}
         </div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

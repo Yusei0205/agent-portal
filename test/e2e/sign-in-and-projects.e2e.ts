@@ -27,19 +27,27 @@ e2e('sign in, create a project, open it and sign out', async ({ api, page, artif
 
   await p.goto('/#/projects');
   await p.getByRole('button', { name: /New project/ }).first().click();
-  const dialog = p.getByRole('dialog');
-  const nameBox = dialog.getByLabel(/^Name/);
-  await dialog.getByRole('button', { name: 'Create project' }).click();
-  assert.notEqual(await nameBox.evaluate((el) => (el as HTMLInputElement).validationMessage), '');
+  await p.waitForURL(/#\/projects\/new$/);
+  const nameBox = p.getByLabel('Name', { exact: true });
+  const create = p.getByRole('button', { name: 'Create project' });
+  await create.click();
+  assert.equal(await p.getByRole('alert').textContent(), 'Name is required');
+  await p.reload(); // drops the message left by the empty press
+  await nameBox.waitFor();
+  assert.equal(await p.getByRole('alert').count(), 0);
   await nameBox.fill('   ');
-  await dialog.getByRole('button', { name: 'Create project' }).click();
-  assert.equal(await dialog.getByRole('alert').textContent(), 'Name is required');
+  await create.click();
+  assert.equal(await p.getByRole('alert').textContent(), 'Name is required');
   await artifacts.screenshot(p, 'empty name refused');
   assert.deepEqual((await api.get('/api/projects')).body.projects, []);
   await nameBox.fill(NAME);
-  await dialog.getByLabel('Description').fill(DESCRIPTION);
-  await dialog.getByRole('button', { name: 'Create project' }).click();
-  await dialog.waitFor({ state: 'detached' });
+  await p.getByText('More options: Description').click();
+  await p.getByLabel('Description').fill(DESCRIPTION);
+  await create.click();
+  await p.getByRole('heading', { level: 1, name: 'Choose repositories' }).waitFor();
+  await p.getByRole('button', { name: 'Skip for now' }).click();
+  await p.waitForURL(/#\/p\/[^/]+\/overview$/);
+  await p.getByRole('heading', { level: 1, name: NAME }).waitFor();
 
   const listed = await api.get('/api/projects');
   assert.equal(listed.status, 200);
@@ -54,7 +62,7 @@ e2e('sign in, create a project, open it and sign out', async ({ api, page, artif
   assert.match((await card.textContent()) ?? '', new RegExp(DESCRIPTION));
   await artifacts.screenshot(p, 'project list');
   await card.click();
-  await p.waitForURL(new RegExp(`#/p/${project.id}/`));
+  await p.waitForURL(new RegExp(`#/p/${project.id}/overview$`));
   await p.getByText(NAME).first().waitFor();
   await p.waitForTimeout(1000);
   const opened = await api.get(`/api/projects/${project.id}`);

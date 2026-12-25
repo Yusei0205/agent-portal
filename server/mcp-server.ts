@@ -43,11 +43,11 @@ import { getSetting } from './settings.ts';
 import { _runningCount, _cancelledRuns } from './testing/runner.ts';
 import type { TestProject, TestScript } from './testing/helpers.ts';
 
-import { getMemberRow, getProjectRow, getRepoInfo } from './project-access.ts';
+import { canChangeProject, getMemberRow, getProjectRow, getRepoInfo } from './project-access.ts';
 // ── Access helpers ─────────────────────────────────────────────────────────────
 
-/** Returns the project row if the user is admin or a member, else throws. */
-async function assertProjectAccess(userId: string, isAdmin: boolean, projectId: string): Promise<Row> {
+/** Returns the project row if the user is admin or a member, else throws. Viewers are refused when `change` is set. */
+async function assertProjectAccess(userId: string, isAdmin: boolean, projectId: string, change = false): Promise<Row> {
   // S1-TODO(projects): assertProjectAccess is a sync helper used by many MCP tool handlers.
   // The MCP server dispatches tools synchronously inside its request handler.
   // Converting this to async would require restructuring the entire MCP dispatch loop.
@@ -57,6 +57,7 @@ async function assertProjectAccess(userId: string, isAdmin: boolean, projectId: 
   if (isAdmin) return project;
   const m = await getMemberRow(projectId, userId);
   if (!m) throw new Error('Project not found');
+  if (change && !await canChangeProject({ id: userId }, projectId)) throw new Error('Editor access required');
   return project;
 }
 
@@ -330,7 +331,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, goal, engine = 'demo', trustTools = false }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           audit(uid, 'start_session', `project:${projectId}`, { goal: goal.slice(0, 200) });
 
           const id = generateId();
@@ -378,7 +379,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, workflowId, message }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const w = await assertWorkflow(projectId, workflowId);
           audit(uid, 'prompt_session', `workflow:${workflowId}`, { message: message.slice(0, 200) });
 
@@ -427,7 +428,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, workflowId }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           await assertWorkflow(projectId, workflowId);
           audit(uid, 'stop_session', `workflow:${workflowId}`, { projectId });
 
@@ -476,7 +477,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
             ? tokenWorkflowId
             : workflowId;
 
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           await assertWorkflow(projectId, effectiveWorkflowId);
           audit(uid, 'delegate_session', `workflow:${effectiveWorkflowId}`, { task: task.slice(0, 200) });
 
@@ -519,7 +520,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, repoId, baseRef, headRef, prNumber }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           audit(uid, 'start_review', `project:${projectId}`, { repoId, baseRef, headRef, prNumber });
 
           const id = generateId();
@@ -636,7 +637,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, reviewId }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const r = await assertReview(projectId, reviewId) as unknown as Review;
           audit(uid, 'post_review_comments', `review:${reviewId}`, { projectId });
 
@@ -702,7 +703,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, repoId, branch, includePaths, excludePaths }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
 
           // Scan allowlist check
           const allowlist = (() => {
@@ -773,7 +774,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, scanId, budgetTokens }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const scan = await assertScan(projectId, scanId);
           audit(uid, 'confirm_scan', `scan:${scanId}`, { budgetTokens });
 
@@ -803,7 +804,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, scanId }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const scan = await assertScan(projectId, scanId);
           audit(uid, 'resume_scan', `scan:${scanId}`, { projectId });
 
@@ -838,7 +839,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, reviewId, strategy = 'squash' }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const r = await assertReview(projectId, reviewId) as unknown as Review;
           audit(uid, 'merge_pull_request', `review:${reviewId}`, { projectId, strategy });
 
@@ -1001,7 +1002,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, testProjectId, scriptId, groupId }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const tp = (await testingRepo().getTestProjectByProjectAndId(projectId, testProjectId)) as unknown as TestProject | null;
           if (!tp) return errorResult('Test project not found');
           audit(uid, 'start_test_run', `test_project:${testProjectId}`, { scriptId, groupId });
@@ -1063,7 +1064,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, testProjectId, runId }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const tp = await testingRepo().getTestProjectByProjectAndId(projectId, testProjectId);
           if (!tp) return errorResult('Test project not found');
           const testRun = (await testingRepo().getTestRunByTestProjectAndId(testProjectId, runId)) as unknown as Row | null;
@@ -1100,7 +1101,7 @@ export function createMcpServer(user: PortalUser, scopes: Set<string>, tokenWork
       },
       async ({ projectId, testProjectId, description, groupId }) => {
         try {
-          await assertProjectAccess(uid, isAdmin, projectId);
+          await assertProjectAccess(uid, isAdmin, projectId, true);
           const tp = (await testingRepo().getTestProjectByProjectAndId(projectId, testProjectId)) as unknown as TestProject | null;
           if (!tp) return errorResult('Test project not found');
           audit(uid, 'generate_test_script', `test_project:${testProjectId}`, { description: description.slice(0, 200) });

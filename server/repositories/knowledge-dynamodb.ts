@@ -350,6 +350,11 @@ export class DynamoDbKnowledgeRepository implements KnowledgeRepository {
       }
     }
 
+    if (patch.size_bytes !== undefined) {
+      sets.push('size_bytes = :size');
+      vals[':size'] = { N: String(patch.size_bytes) };
+    }
+
     let expr = '';
     if (sets.length > 0) expr += `SET ${sets.join(', ')}`;
     if (removes.length > 0) expr += ` REMOVE ${removes.join(', ')}`;

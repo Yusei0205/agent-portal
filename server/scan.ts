@@ -29,13 +29,15 @@ import { getVaultFilesRepository } from './repositories/vault-files.ts';
 import { getScansRepository } from './repositories/scans.ts';
 import { getGitReposRepository } from './repositories/git-repos.ts';
 import { config } from './config.ts';
-import { computeCost, processReviewOutput } from './review.ts';
+import { computeCost, processReviewReport } from './review.ts';
 import type { RateCard } from './review.ts';
 import { convertToMarkdown } from './convert.ts';
+import { scrubSecrets } from './pull-requests.ts';
 import path from 'node:path';
 import fs from 'node:fs';
 
 import { getMemberRow, getProjectRow } from './project-access.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type ScanStatus =
@@ -208,7 +210,7 @@ async function _doFetchFileTree(
   projectId: string,
 ): Promise<{ files: FileEntry[]; pinnedSha: string | null }> {
   const repo = await getGitReposRepository().getById(repoId);
-  if (!repo) return { files: [], pinnedSha: null };
+  if (!repo) throw new Error('The repository of this scan no longer exists.');
 
   const ref = branch || repo.default_branch || 'main';
 
@@ -224,7 +226,7 @@ async function _doFetchFileTree(
     return _fetchBitbucketTree(repo.url, ref, actorId);
   }
 
-  return { files: [], pinnedSha: null };
+  throw new Error(`Branch scans cannot read a ${repo.provider} repository.`);
 }
 
 async function findGitHubToken(actorId: string): Promise<string | null> {
@@ -253,9 +255,8 @@ async function _fetchGitHubTree(
   actorId: string,
 ): Promise<{ files: FileEntry[]; pinnedSha: string | null }> {
   const ownerRepo = parseGitHubOwnerRepo(repoUrl);
-  if (!ownerRepo) return { files: [], pinnedSha: null };
-  const token = await findGitHubToken(actorId);
-  if (!token) return { files: [], pinnedSha: null };
+  const token = ownerRepo && await findGitHubToken(actorId);
+  if (!ownerRepo || !token) throw new Error('No GitHub connection can read this repository.');
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -268,20 +269,23 @@ async function _fetchGitHubTree(
     `https://api.github.com/repos/${ownerRepo.owner}/${ownerRepo.repo}/commits/${encodeURIComponent(ref)}`,
     { headers, signal: AbortSignal.timeout(15_000) },
   );
-  if (!branchResp.ok) return { files: [], pinnedSha: null };
+  if (!branchResp.ok) throw new Error(`GitHub could not read the branch (HTTP ${branchResp.status}).`);
   const branchData = await branchResp.json() as { sha?: string; commit?: { tree?: { sha?: string } } };
   const commitSha = branchData.sha ?? null;
   const treeSha = branchData.commit?.tree?.sha ?? commitSha;
-  if (!treeSha) return { files: [], pinnedSha: null };
+  if (!treeSha) throw new Error('GitHub did not name the commit of this branch.');
 
   const treeResp = await fetch(
     `https://api.github.com/repos/${ownerRepo.owner}/${ownerRepo.repo}/git/trees/${treeSha}?recursive=1`,
     { headers, signal: AbortSignal.timeout(60_000) },
   );
-  if (!treeResp.ok) return { files: [], pinnedSha: null };
+  if (!treeResp.ok) throw new Error(`GitHub could not list the files (HTTP ${treeResp.status}).`);
   const treeData = await treeResp.json() as {
     tree?: Array<{ path?: string; type?: string; size?: number; sha?: string }>;
+    truncated?: boolean;
   };
+  // shortcut: no folder-by-folder listing, add it if repositories this large must be scanned.
+  if (treeData.truncated) throw new Error('GitHub cut the file list short because the repository is too large, so a scan would miss files.');
 
   const files = (treeData.tree ?? [])
     .filter((item) => item.type === 'blob')
@@ -389,34 +393,28 @@ async function _fetchCodeCommitTree(
   actorId: string,
 ): Promise<{ files: FileEntry[]; pinnedSha: string | null }> {
   const repoName = parseCodeCommitRepoName(repoUrl);
-  if (!repoName) return { files: [], pinnedSha: null };
-  const creds = await findCodeCommitCreds(projectId, actorId);
-  if (!creds) return { files: [], pinnedSha: null };
+  const creds = repoName && await findCodeCommitCreds(projectId, actorId);
+  if (!repoName || !creds) throw new Error('No AWS sign-in can read this CodeCommit repository.');
 
   const { GetBranchCommand, GetFolderCommand } = await import('@aws-sdk/client-codecommit');
   const client = await makeCodeCommitClient(creds);
 
-  let commitId: string | null = null;
-  try {
-    const branchResult = await client.send(new GetBranchCommand({ repositoryName: repoName, branchName: ref }));
-    commitId = branchResult.branch?.commitId ?? null;
-  } catch { return { files: [], pinnedSha: null }; }
-  if (!commitId) return { files: [], pinnedSha: null };
+  const branchResult = await client.send(new GetBranchCommand({ repositoryName: repoName, branchName: ref }));
+  const commitId = branchResult.branch?.commitId;
+  if (!commitId) throw new Error('CodeCommit did not name the commit of this branch.');
 
   // Recursively list files via GetFolder
   const files: FileEntry[] = [];
   const queue = [''];
   while (queue.length > 0) {
     const folder = queue.shift() ?? '';
-    try {
-      const result = await client.send(new GetFolderCommand({ repositoryName: repoName, commitSpecifier: commitId, folderPath: folder || '/' }));
-      for (const f of result.files ?? []) {
-        if (f.absolutePath) files.push({ path: f.absolutePath.replace(/^\//, ''), size: 0, sha: f.blobId ?? '' });
-      }
-      for (const sf of result.subFolders ?? []) {
-        if (sf.absolutePath) queue.push(sf.absolutePath);
-      }
-    } catch { break; }
+    const result = await client.send(new GetFolderCommand({ repositoryName: repoName, commitSpecifier: commitId, folderPath: folder || '/' }));
+    for (const f of result.files ?? []) {
+      if (f.absolutePath) files.push({ path: f.absolutePath.replace(/^\//, ''), size: 0, sha: f.blobId ?? '' });
+    }
+    for (const sf of result.subFolders ?? []) {
+      if (sf.absolutePath) queue.push(sf.absolutePath);
+    }
   }
 
   return { files, pinnedSha: commitId };
@@ -452,9 +450,8 @@ async function _fetchBitbucketTree(
   actorId: string,
 ): Promise<{ files: FileEntry[]; pinnedSha: string | null }> {
   const ownerRepo = parseBitbucketOwnerRepo(repoUrl);
-  if (!ownerRepo) return { files: [], pinnedSha: null };
-  const creds = await findBitbucketCreds(actorId);
-  if (!creds) return { files: [], pinnedSha: null };
+  const creds = ownerRepo && await findBitbucketCreds(actorId);
+  if (!ownerRepo || !creds) throw new Error('No Bitbucket connection can read this repository.');
 
   const auth = 'Basic ' + Buffer.from(`${creds.email}:${creds.apiToken}`).toString('base64');
   const base = `https://api.bitbucket.org/2.0/repositories/${ownerRepo.workspace}/${ownerRepo.repoSlug}`;
@@ -464,10 +461,10 @@ async function _fetchBitbucketTree(
     `${base}/refs/branches/${encodeURIComponent(ref)}`,
     { headers: { Authorization: auth, Accept: 'application/json' }, signal: AbortSignal.timeout(15_000) },
   );
-  if (!branchResp.ok) return { files: [], pinnedSha: null };
+  if (!branchResp.ok) throw new Error(`Bitbucket could not read the branch (HTTP ${branchResp.status}).`);
   const branchData = await branchResp.json() as { target?: { hash?: string } };
   const commitSha = branchData.target?.hash ?? null;
-  if (!commitSha) return { files: [], pinnedSha: null };
+  if (!commitSha) throw new Error('Bitbucket did not name the commit of this branch.');
 
   // Recursively list all files
   const files: FileEntry[] = [];
@@ -482,7 +479,7 @@ async function _fetchBitbucketTree(
         headers: { Authorization: auth, Accept: 'application/json' },
         signal: AbortSignal.timeout(30_000),
       });
-      if (!resp.ok) { nextUrl = null; break; }
+      if (!resp.ok) throw new Error(`Bitbucket could not list the files (HTTP ${resp.status}).`);
       const data = await resp.json() as {
         values?: Array<{ type?: string; path?: string; size?: number }>;
         next?: string;
@@ -504,36 +501,41 @@ async function _fetchBitbucketTree(
 async function _doFetchFileContent(
   repoId: string,
   filePath: string,
-  _sha: string,
+  sha: string,
   actorId: string,
   projectId: string,
+  commit = '',
 ): Promise<string> {
   const repo = await getGitReposRepository().getById(repoId);
-  if (!repo) return '';
+  // '' means an empty file, skipped on purpose. A file that cannot be read throws the reason: it was not reviewed.
+  if (!repo) throw new Error('The repository of this scan no longer exists.');
 
   if (repo.provider === 'github') {
     const ownerRepo = parseGitHubOwnerRepo(repo.url);
     const token = await findGitHubToken(actorId);
-    if (!ownerRepo || !token) return '';
+    if (!ownerRepo || !token) throw new Error('No GitHub connection can read this repository.');
+    // The blob of the pinned listing: any size the API serves, never the default branch's newer text.
     const resp = await fetch(
-      `https://api.github.com/repos/${ownerRepo.owner}/${ownerRepo.repo}/contents/${encodeURIComponent(filePath)}`,
+      `https://api.github.com/repos/${ownerRepo.owner}/${ownerRepo.repo}/git/blobs/${sha}`,
       { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(15_000) },
     );
-    if (!resp.ok) return '';
-    const data = await resp.json() as { content?: string; encoding?: string };
-    if (data.encoding === 'base64' && data.content) {
-      return Buffer.from(data.content.replace(/\n/g, ''), 'base64').toString('utf8');
+    if (!resp.ok) {
+      // GitHub also answers 403 for rate limits and lost access, which a Resume gets past; a file over its limit it never will.
+      const tooLarge = resp.status === 403 && (await resp.text()).includes('too_large');
+      throw new Error(`GitHub could not return the file (HTTP ${resp.status}${tooLarge ? ', too_large' : ''}).`);
     }
-    return '';
+    const data = await resp.json() as { content?: string; encoding?: string };
+    if (data.encoding !== 'base64') throw new Error('GitHub returned the file without its content.');
+    return Buffer.from((data.content ?? '').replace(/\n/g, ''), 'base64').toString('utf8');
   }
 
   if (repo.provider === 'codecommit') {
     const repoName = parseCodeCommitRepoName(repo.url);
     const creds = await findCodeCommitCreds(projectId, actorId);
-    if (!repoName || !creds) return '';
+    if (!repoName || !creds) throw new Error('No AWS sign-in can read this CodeCommit repository.');
     const { GetFileCommand } = await import('@aws-sdk/client-codecommit');
     const client = await makeCodeCommitClient(creds);
-    const result = await client.send(new GetFileCommand({ repositoryName: repoName, filePath: '/' + filePath }));
+    const result = await client.send(new GetFileCommand({ repositoryName: repoName, commitSpecifier: commit, filePath: '/' + filePath }));
     if (result.fileContent) return Buffer.from(result.fileContent).toString('utf8');
     return '';
   }
@@ -541,9 +543,9 @@ async function _doFetchFileContent(
   if (repo.provider === 'bitbucket') {
     const ownerRepo = parseBitbucketOwnerRepo(repo.url);
     const bbCreds = await findBitbucketCreds(actorId);
-    if (!ownerRepo || !bbCreds) return '';
+    if (!ownerRepo || !bbCreds) throw new Error('No Bitbucket connection can read this repository.');
     const resp = await fetch(
-      `https://api.bitbucket.org/2.0/repositories/${ownerRepo.workspace}/${ownerRepo.repoSlug}/src/HEAD/${encodeURIComponent(filePath)}`,
+      `https://api.bitbucket.org/2.0/repositories/${ownerRepo.workspace}/${ownerRepo.repoSlug}/src/${commit}/${filePath.split('/').map(encodeURIComponent).join('/')}`,
       {
         headers: {
           Authorization: 'Basic ' + Buffer.from(`${bbCreds.email}:${bbCreds.apiToken}`).toString('base64'),
@@ -552,22 +554,27 @@ async function _doFetchFileContent(
         signal: AbortSignal.timeout(15_000),
       },
     );
-    if (!resp.ok) return '';
+    if (!resp.ok) throw new Error(`Bitbucket could not return the file (HTTP ${resp.status}).`);
     return resp.text();
   }
 
   return '';
 }
 
+/** How much of one file the AI is given. */
+const SCAN_FILE_CHARS = 60_000;
+
 /** The reviewer's instructions and the file, as every provider is asked (the same for LiteLLM, Anthropic and a person's own engine). */
 export function buildScanPrompts(filePath: string, fileContent: string, backgroundText: string): { system: string; user: string } {
   const system = [
     'You are a senior code reviewer. Review the provided code file and identify security vulnerabilities, bugs, and code quality issues.',
-    'Return findings ONLY as a JSON array with objects: { file, line, severity, title, body }.',
+    'Return ONLY this JSON object: {"reviewed": true, "note": "", "findings": [{ file, line, severity, title, body }]}.',
+    ' An empty findings array means you reviewed the file and found nothing. If you could not review the file, set "reviewed" to false.',
+    ' Put any remark, or why you could not review the file, in note; write nothing outside the object.',
     'severity must be one of: critical, high, medium, low, info.',
     backgroundText ? `\n\nBackground context:\n${backgroundText.slice(0, 12000)}` : '',
   ].join('');
-  const user = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, 60000)}\n\`\`\`\n\nReturn findings as JSON array only.`;
+  const user = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, SCAN_FILE_CHARS)}\n\`\`\`\n\nReturn the JSON object only.`;
   return { system, user };
 }
 
@@ -633,14 +640,7 @@ async function _doAnthropicReview(
   backgroundText: string,
   opts: { apiKey: string; model: string; baseUrl?: string },
 ): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
-  const systemPrompt = [
-    'You are a senior code reviewer. Review the provided code file and identify security vulnerabilities, bugs, and code quality issues.',
-    'Return findings ONLY as a JSON array with objects: { file, line, severity, title, body }.',
-    'severity must be one of: critical, high, medium, low, info.',
-    backgroundText ? `\n\nBackground context:\n${backgroundText.slice(0, 12000)}` : '',
-  ].join('');
-
-  const userPrompt = `Review this file: ${filePath}\n\n\`\`\`\n${fileContent.slice(0, 60000)}\n\`\`\`\n\nReturn findings as JSON array only.`;
+  const { system: systemPrompt, user: userPrompt } = buildScanPrompts(filePath, fileContent, backgroundText);
 
   const base = (opts.baseUrl ?? 'https://api.anthropic.com').replace(/\/$/, '');
   const resp = await fetch(`${base}/v1/messages`, {
@@ -696,6 +696,7 @@ export const _scanProviders = {
     sha: string,
     actorId: string,
     projectId: string,
+    commit?: string,
   ) => Promise<string>,
 
   liteLLMReview: _doLiteLLMReview as (
@@ -816,6 +817,7 @@ async function runEstimation(scanId: string): Promise<void> {
     const { files, pinnedSha } = await _scanProviders.fetchFileTree(repoId, scan.branch, actorId, projectId);
 
     const filtered = files.filter((f) => matchesFilters(f.path, includePats, excludePats));
+    const excluded = files.length - filtered.length;
     const totalBytes = filtered.reduce((sum, f) => sum + f.size, 0);
     const estimatedTokens = filtered.reduce(
       (sum, f) => sum + Math.ceil(f.size / CHARS_PER_TOKEN) + TOKEN_OVERHEAD_PER_FILE,
@@ -827,22 +829,7 @@ async function runEstimation(scanId: string): Promise<void> {
     const estimatedCostUsd = (estimatedTokens / M) * (rateCard.inputUsd + rateCard.outputUsd * 0.3);
     const estimatedMinutes = (filtered.length * SECONDS_PER_FILE) / 60;
 
-    {
-      const current = await getScansRepository().getById(scanId);
-      if (current?.status === 'estimating') {
-        await getScansRepository().update(scanId, {
-          status: 'estimate_ready',
-          pinned_sha: pinnedSha,
-          estimated_files: filtered.length,
-          estimated_bytes: totalBytes,
-          estimated_tokens: estimatedTokens,
-          estimated_cost_usd: estimatedCostUsd,
-          estimated_minutes: estimatedMinutes,
-        });
-      }
-    }
-
-    // Pre-populate the file list for the estimate
+    // Pre-populate the file list before the estimate is shown as ready, so a confirmed scan finds it.
     if (filtered.length > 0) {
       const ts = now();
       const existing = new Set(
@@ -863,8 +850,24 @@ async function runEstimation(scanId: string): Promise<void> {
       }
       await getScansRepository().update(scanId, { files_total: filtered.length });
     }
+
+    {
+      const current = await getScansRepository().getById(scanId);
+      if (current?.status === 'estimating') {
+        await getScansRepository().update(scanId, {
+          status: 'estimate_ready',
+          pinned_sha: pinnedSha,
+          estimated_files: filtered.length,
+          estimated_bytes: totalBytes,
+          estimated_tokens: estimatedTokens,
+          estimated_cost_usd: estimatedCostUsd,
+          estimated_minutes: estimatedMinutes,
+          summary: excluded ? `${excluded} ${excluded === 1 ? 'file was' : 'files were'} left out by the include and exclude paths.` : null,
+        });
+      }
+    }
   } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = scrubSecrets(e instanceof Error ? e.message : String(e));
     await getScansRepository().update(scanId, { status: 'failed', fail_reason: `Estimation failed: ${msg.slice(0, 500)}` });
   }
 }
@@ -955,6 +958,15 @@ async function runScan(scanId: string): Promise<void> {
   let filesDone = scan.files_done ?? 0;
   let budgetExhausted = false;
   let rawOutputAccumulator = '';
+  // Files an error kept from review. They stay pending, so Resume tries them again.
+  let notReviewed = 0;
+  // Files the provider will not hand over at all: Resume cannot read them.
+  const refused: string[] = [];
+  let firstError = '';
+  const failedFile = (e: unknown) => {
+    notReviewed++;
+    firstError ||= scrubSecrets(e instanceof Error ? e.message : String(e)).slice(0, 300);
+  };
 
   for (const file of pendingFiles) {
     // Re-read current token usage
@@ -971,13 +983,17 @@ async function runScan(scanId: string): Promise<void> {
 
     let fileContent: string;
     try {
-      fileContent = await _scanProviders.fetchFileContent(repoId, file.file_path, file.file_sha ?? '', actorId, projectId);
-    } catch {
-      await getScansRepository().updateFile(file.id, { status: 'skipped', done_at: now() });
+      if (!scan.pinned_sha) throw new Error('This scan has no pinned commit. Start a new scan.');
+      fileContent = await _scanProviders.fetchFileContent(repoId, file.file_path, file.file_sha ?? '', actorId, projectId, scan.pinned_sha);
+    } catch (e) {
+      const err = e as { message?: string; name?: string };
+      if (/too_large|HTTP 413\b/.test(err.message ?? '') || err.name === 'FileTooLargeException') refused.push(file.file_path);
+      failedFile(e);
       continue;
     }
 
-    if (!fileContent.trim()) {
+    // Empty and binary files are skipped on purpose.
+    if (!fileContent.trim() || fileContent.includes('\0')) {
       await getScansRepository().updateFile(file.id, { status: 'skipped', done_at: now() });
       continue;
     }
@@ -1011,51 +1027,66 @@ async function runScan(scanId: string): Promise<void> {
         reviewText = result.text;
         fileTokens = (result.inputTokens + result.outputTokens) || estimatedFileTokens;
       } else if (providerName === 'bedrock') {
-        // Bedrock: route through LiteLLM if a gateway is configured, otherwise skip
+        // Bedrock: route through LiteLLM if a gateway is configured
         if (liteLLMCfg.baseUrl) {
           const result = await _scanProviders.liteLLMReview(fileContent, file.file_path, backgroundText, liteLLMCfg);
           reviewText = result.text;
           fileTokens = (result.inputTokens + result.outputTokens) || estimatedFileTokens;
         } else {
-          fileTokens = 0;
+          throw new Error('Branch scans on Amazon Bedrock need a LiteLLM gateway. Scan with your own sign-in, or ask an admin to set up the gateway.');
         }
       } else {
-        // No provider configured — skip this file (should have been caught at confirm)
-        fileTokens = 0;
+        throw new Error('No AI provider is set up for this scan. Add a sign-in in My sign-ins › AI engines, or ask an admin to set up the portal provider.');
       }
-    } catch {
-      await getScansRepository().updateFile(file.id, { status: 'skipped', done_at: now() });
+      // The reply was paid for, whatever it turns out to hold.
+      tokensUsed += fileTokens;
+      await getScansRepository().update(scanId, { tokens_used: tokensUsed });
+
+      // Findings are read per file: read all at once, only the first file's list is found.
+      const { reported } = await processReviewReport(reviewId, undefined, reviewText);
+      if (!reported) throw new Error('The AI reply held no list of findings.');
+    } catch (e) {
+      // The reply is kept with the review, so a person can read what the AI said.
+      if (reviewText) rawOutputAccumulator += `\n\n<!-- file: ${file.file_path} (not reviewed) -->\n${scrubSecrets(reviewText).slice(0, 20_000)}`;
+      failedFile(e);
       continue;
     }
 
-    if (reviewText) {
-      rawOutputAccumulator += `\n\n<!-- file: ${file.file_path} -->\n${reviewText}`;
-    }
-
-    tokensUsed += fileTokens;
+    rawOutputAccumulator += `\n\n<!-- file: ${file.file_path} -->\n${reviewText}`;
     filesDone++;
 
+    if (fileContent.length > SCAN_FILE_CHARS) {
+      const note = (await getReviewsRepository().getById(reviewId))?.summary;
+      await getReviewsRepository().update(reviewId, {
+        summary: note ? `${note}, ${file.file_path}` : `Read only in part (the first ${SCAN_FILE_CHARS.toLocaleString('en-US')} characters): ${file.file_path}`,
+      });
+    }
+
     await getScansRepository().updateFile(file.id, { status: 'done', tokens_used: fileTokens, done_at: now() });
-    await getScansRepository().update(scanId, { tokens_used: tokensUsed, files_done: filesDone });
+    await getScansRepository().update(scanId, { files_done: filesDone });
   }
 
-  // Flush accumulated review text to the linked review record and extract findings
+  // Keep the replies with the linked review record
   if (rawOutputAccumulator && reviewId) {
     const target = await getReviewsRepository().getById(reviewId);
     await getReviewsRepository().update(reviewId, {
       raw_output: `${target?.raw_output ?? ''}${rawOutputAccumulator}`,
       files_reviewed: filesDone,
     });
-    await processReviewOutput(reviewId);
   }
 
-  const finalStatus = budgetExhausted ? 'failed' : 'completed';
-  const failReason = budgetExhausted ? 'budget_exhausted' : null;
+  // A scan with a file left unreviewed by an error is Failed, so its review gives no merge verdict.
+  const exclude = refused.length ? ` Start a new scan that excludes ${refused.slice(0, 5).join(', ')}; Resume alone will not read ${refused.length === 1 ? 'it' : 'them'}.` : '';
+  const failReason = notReviewed
+    ? `${notReviewed} ${notReviewed === 1 ? 'file was' : 'files were'} not reviewed: ${firstError}${exclude}`
+    : budgetExhausted ? 'budget_exhausted'
+      : filesDone ? null : 'No file had text to review.';
+  const finalStatus = failReason ? 'failed' : 'completed';
 
   await getScansRepository().update(scanId, { status: finalStatus, fail_reason: failReason, completed_at: now() });
 
   if (reviewId) {
-    await getReviewsRepository().update(reviewId, { status: budgetExhausted ? 'failed' : 'done' });
+    await getReviewsRepository().update(reviewId, { status: finalStatus === 'failed' ? 'failed' : 'done' });
   }
 }
 
@@ -1073,6 +1104,7 @@ async function requireProjectAccess(req: PortalRequest, res: PortalResponse, pro
   if (req.user.is_admin) return true;
   const member = await getMemberRow(projectId, req.user.id);
   if (!member) { sendJson(res, 404, { error: 'Project not found' }); return false; }
+  if (await refuseViewer(req, res, projectId)) return false;
   return true;
 }
 
@@ -1333,8 +1365,10 @@ export function registerScanRoutes(): void {
     const fakeCostInput = { input_tokens: scan.tokens_used ?? 0, cache_write_tokens: 0, cache_read_tokens: 0, output_tokens: 0 };
     const { estimatedUsd } = computeCost(fakeCostInput, rateCard);
 
+    const skippedFiles = (await getScansRepository().listFiles(scan.id)).filter((f) => f.status === 'skipped').length;
+    const partialNote = scan.review_id ? (await getReviewsRepository().getById(scan.review_id))?.summary ?? null : null;
     sendJson(res, 200, {
-      scan: { ...scan, estimatedRunUsd: estimatedUsd },
+      scan: { ...scan, estimatedRunUsd: estimatedUsd, skippedFiles, partialNote },
     });
   });
 
@@ -1386,6 +1420,11 @@ export function registerScanRoutes(): void {
       return;
     }
 
+    if (!scan.estimated_files) {
+      sendJson(res, 400, { error: 'There is nothing to scan: the branch has no files that match the include and exclude paths.' });
+      return;
+    }
+
     // F9: Fail early if no review provider is configured — don't queue a scan
     // that will silently produce no findings.
     let effectiveProvider = resolveScanProvider(scan.provider_id);
@@ -1400,7 +1439,7 @@ export function registerScanRoutes(): void {
     if (!effectiveProvider) {
       const mode = getSettings().provider.mode;
       sendJson(res, 400, {
-        error: `No review provider is configured for scans. The current portal provider ("${mode}") does not support code review. Add your own Claude, Kiro or Codex sign-in (Agent setup › Sign-ins), or configure Anthropic, Bedrock or LiteLLM in Settings › Provider.`,
+        error: `No review provider is configured for scans. The current portal provider ("${mode}") does not support code review. Add your own Claude, Kiro or Codex sign-in (My sign-ins › AI engines), or configure Anthropic, Bedrock or LiteLLM in Settings › Provider.`,
         reason: 'no_provider',
       });
       return;

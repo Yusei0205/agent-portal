@@ -46,6 +46,7 @@ import {
   ensureDrawioPackRestored,
   persistDrawioPack,
 } from './drawio-pack.ts';
+import { scrubEnvForShell } from './agent/env-scrub.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -334,7 +335,7 @@ export async function getToolPacks(): Promise<ToolPack[]> {
       status: jobStatus('kiro') ?? kiroStatus,
       installable: currentPlatform() !== 'win32',
       detail: kiroStatus === 'available'
-        ? `Kiro CLI detected: ${resolveKiroCmd([]).cmd}. Manage sign-ins under Agent setup.`
+        ? `Kiro CLI detected: ${resolveKiroCmd([]).cmd}. Manage sign-ins under My sign-ins › AI engines.`
         : 'Kiro CLI was not found on PATH or in standard Windows installation folders. The Kiro desktop editor (kiro) is a separate app. For a custom installation, set PORTAL_KIRO_CLI_PATH and restart the portal.',
     },
     {
@@ -540,7 +541,7 @@ async function spawnWithLog(
       child = _spawnImpl(spawnCmd, spawnArgs, {
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: false,
-        env: opts.env ?? process.env,
+        env: opts.env ?? scrubEnvForShell(process.env),
         cwd: opts.cwd,
       });
     } catch (e) {

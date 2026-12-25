@@ -13,6 +13,7 @@ import { resolveCredentialEnv } from '../credentials.ts';
 import { cursorAvailable } from '../cursor-cmd.ts';
 import { cursorAuthEnv } from '../cursor-login-token.ts';
 import { cursorArgs, driveCursorTurn, turnFailure, CursorArgError } from './cursor-turn.ts';
+import { engineEnv } from './env-scrub.ts';
 
 const TIMEOUT_MS = 180_000;
 const WRAPPER = '\n\nReply with the requested output only: no explanation, no markdown fences, no questions. Do not use any tools or read any files. If something is unclear, make a reasonable assumption and still produce the output.';
@@ -25,7 +26,7 @@ export async function callCursorText(prompt: string, userId: string | null, mode
 
   const arn = process.env.PORTAL_CURSOR_AGENTCORE_RUNTIME_ARN;
   if (arn) {
-    if (!auth.apiKey && !auth.authToken) throw new HttpError(400, 'Cloud Cursor needs a Cursor API key or login token. Add one under Credentials, or set the portal Cursor key in Settings.');
+    if (!auth.apiKey && !auth.authToken) throw new HttpError(400, 'Cloud Cursor needs a Cursor API key or login token. Add one under My sign-ins › AI engines, or set the portal Cursor key in Settings.');
     const { invokeAgentCoreOneShot } = await import('./kiro-agentcore.ts');
     const secrets = [auth.apiKey, auth.authToken].filter((s): s is string => Boolean(s));
     const signal = AbortSignal.timeout(TIMEOUT_MS);
@@ -45,7 +46,7 @@ export async function callCursorText(prompt: string, userId: string | null, mode
     try { args = cursorArgs({ trusted: false, model: cleanModel, resumeId: null }); }
     catch (e) { throw e instanceof CursorArgError ? new HttpError(400, e.message) : e; }
     const result = await driveCursorTurn({
-      args, prompt: full, cwd: workDir, env: { ...process.env, ...cursorAuthEnv(auth) }, emit: () => {}, signal: AbortSignal.timeout(TIMEOUT_MS),
+      args, prompt: full, cwd: workDir, env: engineEnv('cursor', cursorAuthEnv(auth) as Record<string, string>), emit: () => {}, signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const failure = turnFailure(result);
     if (failure) throw new HttpError(502, failure);

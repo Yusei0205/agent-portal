@@ -1,5 +1,5 @@
 /**
- * Lifecycle checklist written by an agent (Setup › Checklists, "Generate lifecycle checklist").
+ * Lifecycle checklist written by an agent (Readiness, "Generate lifecycle checklist").
  *
  * One single-run session (the cost review pattern) of at most 3 turns. The agent writes checklist-rows.json; each row's
  * "why needed" is verified on the subscription of the person who clicked. Supported rows are merged at once; the rest go back
@@ -238,7 +238,7 @@ async function finish(projectId: string, gen: Generation, rows: ChecklistItem[],
         type: 'blocked', projectId, workflowId: gen.workflowId,
         payload: {
           kind: 'checklist-unverified',
-          message: `${rows.length} lifecycle checklist row${rows.length > 1 ? 's are' : ' is'} not supported by ${rows.length > 1 ? 'their' : 'its'} citations: check or sign off in Setup › Checklists. ${rows.map((r) => `${r.requirement.slice(0, 80)} (${r.verification?.need?.status})`).join('; ')}`,
+          message: `${rows.length} lifecycle checklist row${rows.length > 1 ? 's are' : ' is'} not supported by ${rows.length > 1 ? 'their' : 'its'} citations: check or sign off under Readiness. ${rows.map((r) => `${r.requirement.slice(0, 80)} (${r.verification?.need?.status})`).join('; ')}`,
           rows: rows.map((r) => ({ id: r.id, kind: r.kind, requirement: r.requirement, status: r.verification?.need?.status, reason: r.verification?.need?.reason })),
         },
       });

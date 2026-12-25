@@ -1,5 +1,5 @@
 /**
- * AWS accounts for a project's agents (a tab of Workspaces).
+ * AWS accounts for a project's agents (Project settings, AWS).
  *
  * The account marked "agents use this" is handed to every cloud session of the project as AWS_* variables, so
  * the aws CLI and SDKs work in the agent's shell. Keys are stored encrypted and are never shown again.
@@ -10,6 +10,7 @@ import { Icon } from '../components/Icon.jsx';
 import { SectionHead } from '../components/PageHeader.jsx';
 import { parseAwsCredentials } from '../lib/awsCredParser.js';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 const EMPTY = { name: '', region: 'ap-southeast-1', accessKeyId: '', secretAccessKey: '', sessionToken: '' };
 
@@ -125,6 +126,7 @@ function AccountForm({ projectId, account, onDone, onCancel }) {
 }
 
 export function ProjectAws({ projectId }) {
+  const canEdit = useMayEdit();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [form, setForm] = useState(null); // null | 'new' | account
@@ -157,10 +159,12 @@ export function ProjectAws({ projectId }) {
     <div className="aws-accounts">
       <ConfirmDialog state={confirmState} />
       <SectionHead description="AWS accounts for this project's agents. The account marked “agents use this” is given to every cloud session of the project, so the aws CLI and SDKs work in the agent's shell.">
-        <button type="button" className="btn btn-primary" onClick={() => setForm('new')}>
-          <Icon name="plus" size={14} />
-          Add AWS account
-        </button>
+        {canEdit && (
+          <button type="button" className="btn btn-primary" onClick={() => setForm('new')}>
+            <Icon name="plus" size={14} />
+            Add AWS account
+          </button>
+        )}
       </SectionHead>
 
       <div className="warn-note aws-note" role="note">
@@ -196,15 +200,15 @@ export function ProjectAws({ projectId }) {
             </div>
             {a.isDefault
               ? <span className="badge badge-ok">agents use this</span>
-              : <button type="button" className="btn btn-sm" onClick={() => useForAgents(a.id)}>Use for agents</button>}
-            <button type="button" className="btn btn-sm" onClick={() => setForm(a)}>Edit</button>
-            <button type="button" className="btn btn-sm" onClick={() => remove(a)}>Remove</button>
+              : canEdit && <button type="button" className="btn btn-sm" onClick={() => useForAgents(a.id)}>Use for agents</button>}
+            {canEdit && <button type="button" className="btn btn-sm" onClick={() => setForm(a)}>Edit</button>}
+            {canEdit && <button type="button" className="btn btn-sm" onClick={() => remove(a)}>Remove</button>}
           </li>
         ))}
       </ul>
       {accounts.length > 0 && data?.defaultId && (
         <p className="muted small">
-          <button type="button" className="link-btn" onClick={() => useForAgents(null)}>Stop giving agents an account</button>
+          {canEdit && <button type="button" className="link-btn" onClick={() => useForAgents(null)}>Stop giving agents an account</button>}
         </p>
       )}
     </div>

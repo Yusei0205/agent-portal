@@ -96,7 +96,7 @@ describe('Codex Portal AI provider and Agent setup', () => {
       const configured = applyCodexConfig(home, pack, 'backend-engineer');
       assert.match(configured.instructions, /backend/i);
       assert.equal(Object.keys(configured.config.agents as object).length, PACK_AGENTS.length);
-      assert.throws(() => applyCodexConfig(home, pack, 'missing-agent'), /not in your Agent setup/);
+      assert.throws(() => applyCodexConfig(home, pack, 'missing-agent'), /not in your Agent files/);
       applyCodexConfig(home, [], null);
       await assert.rejects(fs.access(path.join(home, 'agents', 'backend-engineer.toml')));
       assert.equal(await fs.readFile(path.join(home, 'auth.json'), 'utf8'), 'private');

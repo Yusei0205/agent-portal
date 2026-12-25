@@ -87,7 +87,7 @@ describe('Build code graph (portal)', () => {
     await runBackgroundJobNow('build-code-graph', { projectId, repoId: 'gr_403' });
     const st = mainStatus('gr_403');
     assert.equal(st?.state, 'failed');
-    assert.match(String(st?.message), /Workspaces → AWS/);
+    assert.match(String(st?.message), /Project settings → AWS/);
   });
 
   it('a graphify that did not finish fails with its reason, and keeps what an earlier build saved', async () => {

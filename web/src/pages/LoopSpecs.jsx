@@ -7,6 +7,7 @@ import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useOverlayDismiss } from '../lib/useOverlayDismiss.js';
 import { AiChoicePicker } from '../components/AiChoicePicker.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -353,6 +354,7 @@ function RunHistory({ projectId, specId }) {
 // ── Spec row ──────────────────────────────────────────────────────────────────
 
 function SpecRow({ spec, projectId, onRunNow, onDelete }) {
+  const canEdit = useMayEdit();
   const [expanded, setExpanded] = useState(false);
   const [running, setRunning] = useState(false);
 
@@ -394,16 +396,18 @@ function SpecRow({ spec, projectId, onRunNow, onDelete }) {
           {managedByAutofix ? (
             <span className="badge" title="Auto-fix starts this spec for a finding; it cannot be run by hand">Managed by Auto-fix</span>
           ) : (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={handleRunNow}
-            disabled={running || !spec.enabled}
-            title={!spec.enabled ? 'This spec is disabled' : 'Run now'}
-            aria-busy={running}
-          >
-            {running ? '▶ Running…' : '▶ Run now'}
-          </button>
+          canEdit && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleRunNow}
+              disabled={running || !spec.enabled}
+              title={!spec.enabled ? 'This spec is disabled' : 'Run now'}
+              aria-busy={running}
+            >
+              {running ? '▶ Running…' : '▶ Run now'}
+            </button>
+          )
           )}
 
           <button
@@ -416,15 +420,17 @@ function SpecRow({ spec, projectId, onRunNow, onDelete }) {
           </button>
 
           {!spec.is_builtin && onDelete && (
-            <button
-              type="button"
-              className="btn btn-sm btn-danger"
-              onClick={() => onDelete(spec.id)}
-              title="Delete this spec"
-              aria-label={`Delete spec: ${spec.name}`}
-            >
-              Delete
-            </button>
+            canEdit && (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={() => onDelete(spec.id)}
+                title="Delete this spec"
+                aria-label={`Delete spec: ${spec.name}`}
+              >
+                Delete
+              </button>
+            )
           )}
         </div>
       </div>
@@ -451,6 +457,7 @@ function SpecRow({ spec, projectId, onRunNow, onDelete }) {
 // ── Main LoopSpecs page ───────────────────────────────────────────────────────
 
 export default function LoopSpecs({ projectId, user }) {
+  const canEdit = useMayEdit();
   const [specs, setSpecs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -507,14 +514,16 @@ export default function LoopSpecs({ projectId, user }) {
   return (
     <div className="page">
       <PageHeader title="Loop specs" description="Reusable loop sessions: the goal, the checks that decide when it is done, and what starts it (by hand, on a schedule, or from a webhook).">
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowModal(true)}
-        >
-          <Icon name="plus" size={14} />
-          Add spec
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setShowModal(true)}
+          >
+            <Icon name="plus" size={14} />
+            Add spec
+          </button>
+        )}
       </PageHeader>
 
       {error && (
@@ -568,7 +577,7 @@ export default function LoopSpecs({ projectId, user }) {
             </h2>
             {custom.length === 0 ? (
               <div className="empty-state">
-                <p>No custom loop specs yet. Click &ldquo;+ Add spec&rdquo; to create one.</p>
+                <p>No custom loop specs yet.{canEdit && ' Click “+ Add spec” to create one.'}</p>
               </div>
             ) : (
               <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

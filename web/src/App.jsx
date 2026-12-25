@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './lib/api.js';
 import { useRoute, href, hashQuery, navigate, navigateReplace } from './lib/router.js';
-import { redirectFor } from './lib/places.js';
+import { placeOf, redirectFor } from './lib/places.js';
 import { SectionBar } from './components/SectionBar.jsx';
+import { CanEditContext, useCanEdit } from './lib/useProjectAccess.js';
 import { Icon } from './components/Icon.jsx';
 import { registerShortcuts, registerHandler, triggerShortcut, isEditingField } from './lib/shortcuts.js';
 import { AppHeader } from './components/AppHeader.jsx';
@@ -19,7 +20,15 @@ import SetupWizard from './pages/setup/SetupWizard.jsx';
 import { SessionsShell } from './pages/sessions/SessionsShell.jsx';
 import Settings from './pages/settings/Settings.jsx';
 import { Projects } from './pages/Projects.jsx';
-import { ProjectHub, hubTabFor } from './pages/hub/ProjectHub.jsx';
+import { NewProject } from './pages/NewProject.jsx';
+import { Overview } from './pages/Overview.jsx';
+import { ProjectSettings, SETTINGS_SECTIONS } from './pages/hub/ProjectSettings.jsx';
+import { ProjectChecklists } from './pages/hub/ProjectChecklists.jsx';
+import { AutoFix } from './pages/hub/AutoFix.jsx';
+import { Pipelines } from './pages/hub/Pipelines.jsx';
+import { CodeMap } from './pages/CodeMap.jsx';
+import { PageHeader } from './components/PageHeader.jsx';
+import { ProjectPage } from './components/ProjectPage.jsx';
 import { Inbox } from './pages/Inbox.jsx';
 import { Create } from './pages/Create.jsx';
 import { Knowledge } from './pages/Knowledge.jsx';
@@ -28,8 +37,6 @@ import { AdminPanel } from './pages/AdminPanel.jsx';
 import ReviewDetail from './pages/ReviewDetail.jsx';
 import LoopSpecs from './pages/LoopSpecs.jsx';
 import Automations from './pages/Automations.jsx';
-import { Workspaces } from './pages/Workspaces.jsx';
-import { Repositories } from './pages/hub/Repositories.jsx';
 import { ApiAccess } from './pages/ApiAccess.jsx';
 import { ConnectHub } from './pages/ConnectHub.jsx';
 import { Configuration } from './pages/Configuration.jsx';
@@ -58,22 +65,22 @@ registerShortcuts([
   // Navigate — project context
   { id: 'goto_sessions',      keys: 'g s',          label: 'Go to Sessions',        group: 'Navigate' },
   { id: 'goto_workspaces',    keys: 'g w',          label: 'Go to Repositories',    group: 'Navigate' },
-  { id: 'goto_reviews',       keys: 'g r',          label: 'Go to Reviews',         group: 'Navigate' },
+  { id: 'goto_reviews',       keys: 'g r',          label: 'Go to Code reviews',         group: 'Navigate' },
   { id: 'goto_knowledge',     keys: 'g k',          label: 'Go to Knowledge',       group: 'Navigate' },
   { id: 'goto_vault_proj',    keys: 'g v',          label: 'Go to Vault',           group: 'Navigate' },
-  { id: 'goto_create',        keys: 'g c',          label: 'Go to Create',          group: 'Navigate' },
-  { id: 'goto_integrations_p',keys: 'g i',          label: 'Go to Tools & services', group: 'Navigate' },
+  { id: 'goto_create',        keys: 'g c',          label: 'Go to Documents, diagrams or decks',          group: 'Navigate' },
+  { id: 'goto_integrations_p',keys: 'g i',          label: 'Go to Tools', group: 'Navigate' },
   { id: 'goto_tests',         keys: 'g h',          label: 'Go to Tests',           group: 'Navigate' },
   // Navigate — portal (always available)
-  { id: 'goto_projects',      keys: 'g p',          label: 'Go to Projects',        group: 'Navigate' },
+  { id: 'goto_projects',      keys: 'g p',          label: 'Go to All projects',        group: 'Navigate' },
   { id: 'goto_inbox',         keys: 'g b',          label: 'Go to Inbox',           group: 'Navigate' },
-  { id: 'goto_connections',   keys: 'g n',          label: 'Go to Git connections', group: 'Navigate' },
-  { id: 'goto_integrations',  keys: 'g j',          label: 'Go to Tools & services', group: 'Navigate' },
+  { id: 'goto_connections',   keys: 'g n',          label: 'Go to Git', group: 'Navigate' },
+  { id: 'goto_integrations',  keys: 'g j',          label: 'Go to Tools', group: 'Navigate' },
   { id: 'goto_api',           keys: 'g e',          label: 'Go to API access',      group: 'Navigate' },
   { id: 'goto_users',         keys: 'g m',          label: 'Go to Users',           group: 'Navigate' },
   { id: 'goto_settings',      keys: 'g t',          label: 'Go to Settings',        group: 'Navigate' },
-  { id: 'goto_credentials',   keys: 'g y',          label: 'Go to Agent sign-ins',    group: 'Navigate' },
-  { id: 'goto_config',        keys: 'g x',          label: 'Go to Agent setup',       group: 'Navigate' },
+  { id: 'goto_credentials',   keys: 'g y',          label: 'Go to AI engines',    group: 'Navigate' },
+  { id: 'goto_config',        keys: 'g x',          label: 'Go to Agent files',       group: 'Navigate' },
   { id: 'goto_dashboard',     keys: 'g d',          label: 'Go to Dashboard',        group: 'Navigate' },
   { id: 'goto_usage',         keys: 'g u',          label: 'Go to Usage',            group: 'Navigate' },
 ]);
@@ -97,6 +104,7 @@ function NotFound() {
 
 function Shell({ user, onSignOut }) {
   const route = useRoute();
+  const canEdit = useCanEdit(route.projectId);
   const mainRef = useRef(null);
   usePageScroll(`${route.projectId || ''}:${route.tab}`, mainRef);
   usePointerGlow(mainRef, `${route.projectId || ''}:${route.tab}`);
@@ -396,16 +404,18 @@ function Shell({ user, onSignOut }) {
   // (mirrors Rail's logic: prefer route.projectId, fall back to localStorage)
   const navProjectId = route.projectId || lastProjectId();
   // one load of the setup steps for the menu and the banner; refreshed on every route change
-  const { steps: setupSteps, progress: setupProgress } = useProjectSetup(navProjectId, `${route.tab}/${(route.rest || []).join('/')}`);
+  const { steps: setupSteps, progress: setupProgress, sections: setupSections, reload: reloadSetup } =
+    useProjectSetup(navProjectId, `${route.tab}/${(route.rest || []).join('/')}`, route.tab === 'overview');
 
   // Decide what to render in the main area
   const isSessionsRoute   = route.projectId && route.tab === 'sessions';
-  const isProjectsRoute   = !route.projectId && route.tab === 'projects';
+  const isNewProjectRoute = !route.projectId && route.tab === 'projects' && route.rest[0] === 'new';
+  const isProjectsRoute   = !route.projectId && route.tab === 'projects' && !isNewProjectRoute;
   const isDashboardRoute  = !route.projectId && route.tab === 'dashboard';
   const isUsageRoute      = !route.projectId && route.tab === 'usage';
   const isAgentCoreRoute  = !route.projectId && route.tab === 'agentcore' && Boolean(user?.is_admin);
   const isOverviewRoute   = route.projectId && route.tab === 'overview';
-  const isProjectSettingsRoute = route.projectId && route.tab === 'settings';
+  const isProjectSettingsRoute = route.projectId && route.tab === 'settings' && SETTINGS_SECTIONS.includes(route.rest[0]);
   const isReadinessRoute  = route.projectId && route.tab === 'readiness';
   const isAutofixRoute    = route.projectId && route.tab === 'autofix';
   const isPipelinesRoute  = route.projectId && route.tab === 'pipelines';
@@ -429,10 +439,7 @@ function Shell({ user, onSignOut }) {
   const isReviewsRoute     = route.projectId && route.tab === 'reviews';
   const isTicketsRoute     = route.projectId && route.tab === 'tickets';
   const isMailRoute        = route.projectId && route.tab === 'mail';
-  // shortcut: the hub and the Workspaces panels stand in for the new pages until those are built.
-  const hubTab = (isOverviewRoute || isProjectSettingsRoute || isReadinessRoute || isAutofixRoute || isPipelinesRoute) ? hubTabFor(route) : null;
-  const isRepositoriesRoute = isProjectSettingsRoute && route.rest[0] === 'repositories';
-  const workspacesTab = isCodeMapRoute ? 'code-map' : isProjectSettingsRoute && route.rest[0] === 'aws' ? 'aws' : null;
+  const settingsSection = isProjectSettingsRoute ? route.rest[0] : null;
 
   return (
     <div
@@ -513,7 +520,12 @@ function Shell({ user, onSignOut }) {
           tabIndex={-1}
         >
           {!redirect && <SectionBar route={route} user={user} projectId={route.projectId} />}
-          {(isSessionsRoute || isRepositoriesRoute || workspacesTab) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
+          <CanEditContext.Provider value={canEdit}>
+          {/* One line for a viewer; the pages not listed here say their own. */}
+          {!redirect && !canEdit && !['overview', 'sessions', 'repositories', 'pull-requests', 'vault'].includes(placeOf(route)?.section.id ?? 'overview') && (
+            <p className="viewer-note muted small">You can read this project. Editors and owners can make changes.</p>
+          )}
+          {(isSessionsRoute || settingsSection === 'repositories' || settingsSection === 'aws' || isCodeMapRoute) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}
           {redirect || route.tab === 'home' ? null : isSessionsRoute ? (
             <SessionsShell
               projectId={route.projectId}
@@ -522,6 +534,8 @@ function Shell({ user, onSignOut }) {
               initialDialogTicket={newSessionTicket}
               onInitialDialogConsumed={() => setNewSessionTicket(null)}
             />
+          ) : isNewProjectRoute ? (
+            <NewProject user={user} createdId={route.rest[1]} step={route.rest[2]} onProjectsChange={loadProjects} />
           ) : isProjectsRoute ? (
             <Projects user={user} onProjectsChange={loadProjects} />
           ) : isDashboardRoute ? (
@@ -530,10 +544,30 @@ function Shell({ user, onSignOut }) {
             <Usage projects={projects} />
           ) : isAgentCoreRoute ? (
             <AgentCore projects={projects} />
-          ) : isRepositoriesRoute ? (
-            <Repositories projectId={route.projectId} selectedId={route.rest[1]} />
-          ) : hubTab ? (
-            <ProjectHub projectId={route.projectId} user={user} initialTab={hubTab} setupSteps={setupSteps} />
+          ) : isOverviewRoute ? (
+            <Overview projectId={route.projectId} project={currentProject} user={user} steps={setupSteps}
+              progress={setupProgress} sections={setupSections} onReload={reloadSetup} />
+          ) : isProjectSettingsRoute ? (
+            <ProjectSettings projectId={route.projectId} section={settingsSection} itemId={route.rest[1]} user={user} />
+          ) : isReadinessRoute ? (
+            <ProjectPage projectId={route.projectId} user={user} title="Readiness">
+              {({ repos, canEdit }) => (
+                // The only page a checklist row asks to fix elsewhere is the pipeline alerts.
+                <ProjectChecklists projectId={route.projectId} canEdit={canEdit} repos={repos}
+                  onOpenTab={() => navigate(`/p/${route.projectId}/settings/alerts`)} />
+              )}
+            </ProjectPage>
+          ) : isAutofixRoute ? (
+            <ProjectPage projectId={route.projectId} user={user} title="Auto-fix">
+              {({ members, canManage, toast, requestConfirm }) => (
+                <AutoFix projectId={route.projectId} canManage={canManage} isAdmin={Boolean(user?.is_admin)} currentUserId={user?.id}
+                  members={members} requestConfirm={requestConfirm} toast={toast} />
+              )}
+            </ProjectPage>
+          ) : isPipelinesRoute ? (
+            <ProjectPage projectId={route.projectId} user={user} title="Pipelines">
+              {() => <Pipelines projectId={route.projectId} />}
+            </ProjectPage>
           ) : isSettingsRoute ? (
             <Settings user={user} />
           ) : isInboxRoute ? (
@@ -560,8 +594,11 @@ function Shell({ user, onSignOut }) {
             <LoopSpecs projectId={route.projectId} />
           ) : route.projectId && route.tab === 'automations' ? (
             <Automations key={route.projectId} projectId={route.projectId} />
-          ) : workspacesTab ? (
-            <Workspaces projectId={route.projectId} tab={workspacesTab} />
+          ) : isCodeMapRoute ? (
+            <div className="page connect-hub">
+              <PageHeader title="Code map" />
+              <div className="connect-panel"><CodeMap projectId={route.projectId} /></div>
+            </div>
           ) : isApiRoute ? (
             <ApiAccess />
           ) : isConnectRoute ? (
@@ -579,6 +616,7 @@ function Shell({ user, onSignOut }) {
           ) : (
             <NotFound />
           )}
+          </CanEditContext.Provider>
         </main>
       </div>
 

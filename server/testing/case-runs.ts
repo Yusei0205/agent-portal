@@ -15,6 +15,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { notResultDir } from '../agent/runner-files.ts';
 import { router, sendJson } from '../http.ts';
 import type { PortalRequest, PortalResponse } from '../http.ts';
 import { getDb } from '../db.ts';
@@ -272,7 +273,7 @@ export function csvPath(slug: string, tpId: string, runId: string): string {
 function findResultsFile(dir: string, depth = 0): string | null {
   if (!dir || depth > 3 || !fs.existsSync(dir)) return null;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === 'repos' || e.name === 'node_modules' || e.name === '.git') continue;
+    if (e.isDirectory() && notResultDir(e.name)) continue;
     const full = path.join(dir, e.name);
     if (e.isFile() && /^results\.csv$/i.test(e.name)) return full;
     if (e.isDirectory()) { const f = findResultsFile(full, depth + 1); if (f) return f; }

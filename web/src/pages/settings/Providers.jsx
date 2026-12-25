@@ -899,7 +899,7 @@ export default function Providers({ settings, isAdmin, onSaved }) {
                 </div>
                 <p className="field-hint">
                   Create one at cursor.com/dashboard/api. It runs Cursor sessions that have no sign-in of their own, and portal AI generation when Cursor is the provider.
-                  People can still add their own key or login under Credentials; theirs is used first. Leave blank on a local install that is already signed in with <code>agent login</code>.
+                  People can still add their own key or login under My sign-ins › AI engines; theirs is used first. Leave blank on a local install that is already signed in with <code>agent login</code>.
                 </p>
               </div>
             )}
@@ -1340,7 +1340,7 @@ function KiroCliSection({
           <Icon name="info" size={14} style={{ flexShrink: 0 }} />
           <span>
             Kiro runs in the cloud runner (AgentCore), not on this server, so there is nothing to install or sign in to here.
-            Each person signs in under <strong>Agent setup › Sign-ins</strong>; a Kiro session uses that person's sign-in.
+            Each person signs in under <strong>My sign-ins › AI engines</strong>; a Kiro session uses that person's sign-in.
           </span>
         </div>
       </div>
@@ -1394,7 +1394,7 @@ function KiroCliSection({
         <Icon name="info" size={13} style={{ verticalAlign: -2 }} />{' '}
         This sign-in is <strong>portal-wide</strong> — all Kiro CLI runs on this server share the
         same CLI identity. Sign in here once; individual users can still override with their own
-        credential on the <strong>Credentials</strong> page.
+        credential under <strong>My sign-ins › AI engines</strong>.
       </p>
 
       {/* ── Sign-in / switch-account panel ───────────────────────────── */}

@@ -92,7 +92,7 @@ describe('POST /api/assistant/chat', () => {
   it('answers the feedback navigation question without a model or subscription', async () => {
     const r=await ask(noCred,{question:'how do i view feedback page',projectId});
     assert.equal(r.status,200);
-    assert.match((r.body as any).reply,/Feedback.*left sidebar/);
+    assert.match((r.body as any).reply,/Feedback.*left menu/);
     assert.deepEqual((r.body as any).links,[{id:'feedback',label:'Open Feedback',href:'#/feedback'}]);
     assert.equal(calls.length,0);
   });

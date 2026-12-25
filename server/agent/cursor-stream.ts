@@ -80,7 +80,7 @@ export function describeToolCall(event: Json): { key: string; name: string; inpu
     const isNew = 'streamContent' in args || 'fileText' in args;
     name = isNew ? 'Write' : 'Edit';
     input = { file_path: str(args.path) };
-  } else if (key === 'shellToolCall') input = { command: str(args.command) };
+  } else if (key === 'shellToolCall') input = { command: str(args.command), ...('workingDirectory' in args ? { workingDirectory: str(args.workingDirectory) } : {}) };
   else if (key === 'function') {
     name = str(asObj(body).name) || 'Tool';
   } else if (name) input = args;
@@ -123,7 +123,11 @@ function handleToolCall(event: Json, emit: CursorEmit): void {
   } else if (event.subtype === 'completed') {
     const blocked = rejection(d.result);
     if (blocked) emit('tool-blocked', { toolName: d.name, toolInput: JSON.stringify(d.input), reason: blocked });
-    else emit('tool-end', { toolCallId, toolName: d.name, status: 'completed', output: outputOf(d.result) });
+    else {
+      const output = outputOf(d.result);
+      const failed = /^exit \d+\n/.test(output) || Boolean(d.result && !d.result.success);
+      emit('tool-end', { toolCallId, toolName: d.name, status: failed ? 'failed' : 'completed', output });
+    }
   }
 }
 

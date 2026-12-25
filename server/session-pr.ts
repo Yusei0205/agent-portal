@@ -20,7 +20,7 @@ import type { WorkflowRecord } from './repositories/sessions.ts';
 import { getGitReposRepository } from './repositories/git-repos.ts';
 import { getMembership } from './project-access.ts';
 import { getPullRequestSettings } from './project-settings-pr.ts';
-import { createPullRequest, deleteRemoteBranch, githubPullRequestState, PullRequestError, scrubSecrets } from './pull-requests.ts';
+import { createPullRequest, deleteRemoteBranch, githubPullRequestState, hostKind, PullRequestError, scrubSecrets } from './pull-requests.ts';
 import { createReview, ReviewCreateError } from './review.ts';
 import { createInboxItem } from './inbox.ts';
 import { getAutofixFindingsRepository } from './repositories/autofix-findings.ts';
@@ -36,6 +36,7 @@ import { pushBranch } from './agent/runner-finalize.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sessionAutoMerge } from './session-delivery-settings.ts';
+import { runsOnAgentCore } from './agent/cloud-engine.ts';
 import type { DiffFile } from './autofix/guardrails.ts';
 import type { AutofixPrOutcome, AutofixPrPlan } from './autofix/delivery.ts';
 import { AUTOFIX_BRANCH_PREFIX } from './autofix/github-events.ts';
@@ -644,17 +645,23 @@ async function runPullRequestSteps(
     if (reviewEngine) {
       const { credentialIdForEngine } = await import('./create-ai.ts');
       credentialId = await credentialIdForEngine(reviewer, reviewEngine);
-      if (!credentialId) throw new Error(`This project reviews pull requests with ${reviewEngine === 'claude-code' ? 'Claude' : reviewEngine === 'kiro' ? 'Kiro' : reviewEngine === 'cursor' ? 'Cursor' : 'Codex'}, but you have no such sign-in (Agent setup › Sign-ins).`);
+      if (!credentialId) throw new Error(`This project reviews pull requests with ${reviewEngine === 'claude-code' ? 'Claude' : reviewEngine === 'kiro' ? 'Kiro' : reviewEngine === 'cursor' ? 'Cursor' : 'Codex'}, but you have no such sign-in (My sign-ins › AI engines).`);
     }
     if (!reviewEngine && sessionAutoMerge(workflowId)) {
       const { credentialIdForEngine } = await import('./create-ai.ts');
       credentialId = w.credential_id || await credentialIdForEngine(reviewer, engine);
       if (!credentialId) throw new Error('No sign-in is available for an autonomous review. Configure the project review engine.');
     }
+    // With autonomous delivery this review fixes and verifies, like session delivery's own. Never for an auto-fix PR, whose pushes
+    // go only through the protected-path check; only on GitHub, where delivery can merge it; and only with a review engine on this
+    // computer, where the reviewer's commits are pushed from.
+    const fixMode = !plan && sessionAutoMerge(workflowId) && hostKind(repo) === 'github' && !runsOnAgentCore(reviewEngine || engine);
     const review = await createReview({
       projectId, userId: reviewer, repoId: String(repo.id), baseRef: baseBranch, headRef: branch,
       prNumber: created.number, jiraKey: ticket?.key ?? null, postMode: 'draft',
       trustTools: sessionAutoMerge(workflowId),
+      // The pushed commit pins the review, so delivery finds it and the reviewer's fixes are pushed on top of exactly that commit.
+      ...(fixMode ? { fixMode, spec: String(w.goal ?? ''), ...(pushedSha ? { sourceSha: pushedSha } : {}) } : {}),
       ...(credentialId ? { credentialId, model: reviewModel } : {}),
     });
     await emitEv({ state: 'review-started', branch, number: created.number, url: created.url, title, reviewId: review.id });

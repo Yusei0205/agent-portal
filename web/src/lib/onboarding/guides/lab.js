@@ -5,19 +5,18 @@ export default {
       ['Trying a new feature', 'Start a sandbox, try the feature on a practice repository, delete it when done.'],
     ],
     guide: [
-      { title: 'Switch to Advanced', text: 'In the top-left of the portal, choose **Advanced** so all pages used here are visible.' },
       { title: 'Start the sandbox', text: 'Press **Start my sandbox** above. The portal creates a project named **Workshop sandbox (date)** with you as its owner.' },
-      { title: 'Open it', text: 'Press **Open sandbox**. The project picker in the top-left now shows the sandbox; that is how you switch between projects.' },
+      { title: 'Open it', text: 'Press **Open sandbox**. The project picker at the top of the left menu now shows the sandbox; that is how you switch between projects.' },
       { title: 'Come back here', text: 'Keep this page in a second tab. Each exercise has an **Open in sandbox** button and a **Check my work** button.' },
     ],
     commands: [
       ['GET /api/projects', 'The projects you belong to (what the project picker shows).'],
       ['POST /api/projects {"name": "…"}', 'What **Start my sandbox** calls.'],
-      ['curl -H "Authorization: Bearer ap_…" https://<portal>/api/projects', 'The same from a terminal, with a token from Portal > API access.'],
+      ['curl -H "Authorization: Bearer ap_…" https://<portal>/api/projects', 'The same from a terminal, with a token from Account > API access.'],
     ],
     libraries: [
-      ['Help page (top-right **Help**)', 'Every page of the portal explained, with search.'],
-      ['Portal > **API access**', 'Create a personal token and read the API and MCP endpoints.'],
+      ['Account > **Help** (also in the account menu, top right)', 'Every page of the portal explained, with search.'],
+      ['Account > **API access**', 'Create a personal token and read the API and MCP endpoints.'],
     ],
     verify: ['The project picker lists **Workshop sandbox (date)**.', 'The panel above shows the sandbox as ready.'],
     rootCause: ['If creating fails, read the message on the panel: it is the server\'s answer (permission, name too long, signed out).'],
@@ -31,7 +30,7 @@ export default {
     ],
     guide: [
       { title: 'Fork the practice repository', text: 'Open [octocat/Spoon-Knife](https://github.com/octocat/Spoon-Knife) and press **Fork**. You now own `https://github.com/<you>/Spoon-Knife`.' },
-      { title: 'Open Repositories in the sandbox', text: 'Press **Open in sandbox** above. It opens Workspaces > Repositories.' },
+      { title: 'Open Repositories in the sandbox', text: 'Press **Open in sandbox** above. It opens Project settings > Repositories.' },
       { title: 'Add it', text: 'Press **Add repositories**, open the **Add by URL** tab, paste your fork\'s URL and add it. (With GitHub connected you can pick it from **Browse connection** instead.)' },
       { title: 'Wait for ready', text: 'The card shows **cloning**, then **ready** with the default branch (`main`).' },
       { title: 'Check your work', text: 'Press **Check my work**. It asks the portal whether a repository in your sandbox is ready.' },
@@ -43,14 +42,14 @@ export default {
     ],
     libraries: [
       ['[GitHub Docs: forks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo)', 'What a fork is and how it relates to the original.'],
-      ['Connections > **Code hosts**', 'Where the portal keeps its GitHub sign-in for private repositories.'],
+      ['My sign-ins > **Git**', 'Where the portal keeps its GitHub sign-in for private repositories.'],
     ],
     verify: ['The repository card says **ready** and shows a default branch.', '**Check my work** passes.'],
     rootCause: [
       'Read the error on the card: Git\'s own message says whether it is authentication, a wrong URL or the network.',
       'Reproduce it outside the portal with `git ls-remote <url>`. If that fails too, the problem is the URL or access, not the portal.',
     ],
-    explain: ['Why does a private repository need a code host connection?', 'What does **Sync** do, and when would you press it?'],
+    explain: ['Why does a private repository need a Git connection?', 'What does **Sync** do, and when would you press it?'],
   },
 
   knowledge: {
@@ -125,7 +124,7 @@ export default {
     ],
     libraries: [
       ['[Google: how to do a code review](https://google.github.io/eng-practices/review/reviewer/)', 'What reviewers look for and in what order.'],
-      ['Reviews page in the sandbox', 'Code reviews and branch scans for the project\'s repositories.'],
+      ['Quality > **Code reviews** in the sandbox', 'Code reviews and branch scans for the project\'s repositories.'],
     ],
     verify: ['You can name every file that changed and why.', 'You found and read the test output.', 'Your mentor accepts your three-sentence explanation.'],
     rootCause: [
@@ -141,7 +140,7 @@ export default {
       ['Building against an API that is not ready', 'Use the API simulation to stand in for it, then compare when the real one arrives.'],
     ],
     guide: [
-      { title: 'Open Tests in the sandbox', text: 'Press **Open in sandbox**. (Tests is in Project tools, Advanced mode.)' },
+      { title: 'Open Tests in the sandbox', text: 'Press **Open in sandbox**. (Tests is under Quality in the left menu.)' },
       { title: 'Create a test project', text: 'Press **New test project**. Name it `Spoon-Knife smoke tests`, set the app URL (for example `http://localhost:3000`) and link your fork.' },
       { title: 'Look around', text: 'Open the test project and visit **Scripts**, **Test cases**, **Runs**, **Vault** and **Settings**.' },
       { title: 'Write one test case', text: 'Add a test case in plain words, for example "The home page shows the Spoon-Knife title".' },
@@ -169,7 +168,7 @@ export default {
       { title: 'Delete the sandbox', text: 'Press **Delete my sandbox** above and confirm your password. It removes the sandbox\'s repositories from the portal, then deletes the project.' },
       { title: 'Check it is gone', text: 'The project picker no longer lists the sandbox.' },
       { title: 'Delete your fork on GitHub', text: 'On GitHub, open your fork > **Settings** > **Danger Zone** > **Delete this repository**. Or with the GitHub CLI:', code: 'gh repo delete <you>/Spoon-Knife' },
-      { title: 'Remove tokens you made', text: 'If you created an API token for the commands in this workshop, revoke it in Portal > API access.' },
+      { title: 'Remove tokens you made', text: 'If you created an API token for the commands in this workshop, revoke it in Account > API access.' },
     ],
     commands: [
       ['DELETE /api/projects/<id>/repos/<repoId>', 'Remove one repository from a project.'],

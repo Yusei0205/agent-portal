@@ -34,7 +34,7 @@ type Fail = 'no_sign_in' | 'rate_limited' | 'too_long' | 'failed';
 const STATUS: Record<Fail, number> = { too_long: 400, no_sign_in: 402, rate_limited: 429, failed: 502 };
 const MESSAGE: Record<Fail, string> = {
   too_long: 'That question is too long. Please keep it under 1,000 characters.',
-  no_sign_in: 'Connect your Codex account or a Claude Code subscription in Agent setup to chat with Kyu.',
+  no_sign_in: 'Connect your Codex account or a Claude Code subscription in My sign-ins › AI engines to chat with Kyu.',
   rate_limited: 'You are asking too fast. Please wait a little and try again.',
   failed: 'The cat could not answer just now. Please try again.',
 };
@@ -75,7 +75,7 @@ export function registerAssistantRoutes(): void {
       try {
         // Simple navigation guidance needs neither inference nor a subscription.
         if (/\bfeedback\b/i.test(question) && /\b(how|where|open|view|find|show)\b/i.test(question)) {
-          sendJson(res,200,{reply:'Open Feedback in the Portal section of the left sidebar. You can also use the button below.',links:[{id:'feedback',label:'Open Feedback',href:'#/feedback'}],via:'navigation',provider:'Portal guide'}); return;
+          sendJson(res,200,{reply:'Open Feedback under Account in the Portal part of the left menu. You can also use the button below.',links:[{id:'feedback',label:'Open Feedback',href:'#/feedback'}],via:'navigation',provider:'Portal guide'}); return;
         }
         let selection = await withTimeout(selectAssistantModel(userId),15000);
         if (!selection) { fail(res, 'no_sign_in'); return; }

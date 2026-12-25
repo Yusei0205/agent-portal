@@ -14,6 +14,7 @@ import { getDiagramRepository } from './repositories/diagrams-data.ts';
 import { getGeneratedDocRepository } from './repositories/generated-docs-data.ts';
 import { getPresentationRepository } from './repositories/presentations-data.ts';
 import path from 'node:path';
+import { pushToOrigin } from './agent/runner-repos.ts';
 import { one, all, run as dbRun } from './db.ts';
 import type { Row } from './db.ts';
 import { now } from './util.ts';
@@ -28,6 +29,7 @@ import { isFixModeReview } from './review-fix-mode.ts';
 import { getSetting, setSetting } from './settings.ts';
 import { getDb } from './db.ts';
 import { scrubSecrets } from './pull-requests.ts';
+import { confirmChecks, type ConfirmedCheck } from './review-checks.ts';
 
 import { getLatestRunRow, getProjectRow, getWorkflowRow } from './project-access.ts';
 // ── Run-log entry ─────────────────────────────────────────────────────────────
@@ -288,7 +290,7 @@ ${assistantText.slice(0, 3900)}`,
     // A fix-mode review (autonomous delivery): push the reviewer's commits to the PR branch and record what was fixed.
     // Delivery waits for this record before it looks at CI or merges.
     const workflow = await getSessionsRepository().getWorkflowById(workflowId);
-    if (workflow && isFixModeReview(workflow.goal)) await recordReviewFixes(review, workflow, assistantText);
+    if (workflow && isFixModeReview(workflow.goal)) await recordReviewFixes(review, workflow, assistantText, runId);
 
     // The review is done with its findings stored: auto-fix may take the medium and worse ones (only when the project's auto-fix is
     // on; see autofix/review-source.ts). In the background, and it never throws into the review flow.
@@ -307,11 +309,15 @@ ${assistantText.slice(0, 3900)}`,
 
 // ── Fix-mode reviews ──────────────────────────────────────────────────────────
 
-export interface ReviewFixResult extends ReviewFixReport {
+export interface ReviewFixResult extends Omit<ReviewFixReport, 'verification'> {
+  /** `confirmed`: the portal recorded the reviewer running this command, and it passed. */
+  verification: ConfirmedCheck[];
   /** The commit pushed to the PR branch, or null when the reviewer committed nothing (or the push failed). */
   pushedSha: string | null;
   /** Why the reviewer's fixes could not be pushed; delivery then asks a person. */
   error: string | null;
+  /** Fixes the reviewer made or reported but did not commit: the pull request lacks them, so delivery asks a person. */
+  unsaved?: string;
   note: string | null;
   at: string;
 }
@@ -337,8 +343,10 @@ export const _reviewFixGit = {
  * Push exactly the reviewer's committed fixes (descendants of the reviewed head) to the PR branch with a plain push, so a branch
  * that moved meanwhile is refused by the host. Uncommitted changes are never pushed: the reviewer commits only verified fixes.
  */
-async function recordReviewFixes(review: { id: string; repo_id: string | null; head_ref: string; source_sha: string | null }, workflow: { id: string; work_dir?: unknown; project_id?: string | null }, assistantText: string): Promise<void> {
-  const result: ReviewFixResult = { ...readReviewFixReport(assistantText), pushedSha: null, error: null, note: null, at: now() };
+async function recordReviewFixes(review: { id: string; repo_id: string | null; head_ref: string; source_sha: string | null }, workflow: { id: string; work_dir?: unknown; project_id?: string | null }, assistantText: string, runId: string): Promise<void> {
+  const report = readReviewFixReport(assistantText);
+  const verification = confirmChecks(report.verification, (await getSessionsRepository().listRunEvents(runId, 20000)) as unknown as Row[], String(workflow.work_dir ?? ''));
+  const result: ReviewFixResult = { ...report, verification, pushedSha: null, error: null, note: null, at: now() };
   try {
     const { resolveRepos } = await import('./session-pr.ts');
     const { getPullRequestSettings } = await import('./project-settings-pr.ts');
@@ -348,12 +356,20 @@ async function recordReviewFixes(review: { id: string; repo_id: string | null; h
     if (!repo || !dir || !fs.existsSync(path.join(dir, '.git'))) throw new Error('The review workspace is not on this machine, so the reviewer\'s fixes could not be pushed.');
     const git = (args: string[], env?: Record<string, string>) => _reviewFixGit.run(dir, args, env);
     const head = (await git(['rev-parse', 'HEAD'])).trim();
-    if ((await git(['status', '--porcelain', '--untracked-files=normal'])).trim()) result.note = 'The reviewer left uncommitted changes; they were not pushed.';
+    const status = await git(['status', '--porcelain', '--untracked-files=normal']);
+    if (status.trim()) result.note = 'The reviewer left uncommitted changes; they were not pushed.';
+    // An install rewrites lockfiles without anybody changing them; every other change to a tracked file is work left behind.
+    const left = status.split('\n').filter((line) => line && !line.startsWith('??') && !/^ M (?:.*\/)?(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(line));
+    if (left.length) result.unsaved = `The reviewer changed ${left.slice(0, 3).map((line) => line.slice(3)).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''} without committing, so the pull request does not have those changes.`;
+    else if (report.fixed.length && head === review.source_sha) result.unsaved = `The reviewer reported ${report.fixed.length} fix${report.fixed.length === 1 ? '' : 'es'} but committed nothing, so the pull request is as it was reviewed.`;
     if (!review.source_sha || head === review.source_sha) { await save(); return; }
     await git(['merge-base', '--is-ancestor', review.source_sha, head]).catch(() => { throw new Error('The reviewer rewrote the reviewed commits, so nothing was pushed.'); });
     const settings = getPullRequestSettings(String(workflow.project_id ?? ''));
     if (isProtectedBranch(review.head_ref, settings.protectedBranches, String((repo.record as any).default_branch || '') || null)) throw new Error(`Refusing to push reviewer fixes to protected branch ${review.head_ref}.`);
-    await git(['-c', 'push.followTags=false', 'push', '--no-verify', '--no-follow-tags', 'origin', `${head}:refs/heads/${review.head_ref}`], repo.env);
+    await pushToOrigin(
+      (remote) => git(['-c', 'push.followTags=false', 'push', '--no-verify', '--no-follow-tags', remote, `${head}:refs/heads/${review.head_ref}`], repo.env),
+      () => git(['config', '--get', 'remote.origin.url']),
+    );
     result.pushedSha = head;
   } catch (e) {
     result.error = scrubSecrets(e instanceof Error ? e.message : String(e)).slice(0, 500);

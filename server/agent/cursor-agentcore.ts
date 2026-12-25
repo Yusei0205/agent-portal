@@ -26,7 +26,7 @@ const count = (n: unknown): number => (typeof n === 'number' && Number.isSafeInt
 /** The person's Cursor API key or login token. Cloud Cursor has no `agent login` of its own, so one of them is required. */
 async function authFor(userId: string, credentialId: string | null): Promise<CursorAuth> {
   const env = await resolveCredentialEnv('cursor', userId, credentialId);
-  if (!env.CURSOR_API_KEY && !env.CURSOR_AUTH_TOKEN) throw new HttpError(400, 'Cloud Cursor needs a Cursor API key or login token. Add one under Credentials.');
+  if (!env.CURSOR_API_KEY && !env.CURSOR_AUTH_TOKEN) throw new HttpError(400, 'Cloud Cursor needs a Cursor API key or login token. Add one under My sign-ins › AI engines.');
   return { apiKey: env.CURSOR_API_KEY, authToken: env.CURSOR_AUTH_TOKEN };
 }
 

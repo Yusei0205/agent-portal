@@ -13,6 +13,7 @@ import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { useSort } from '../lib/useSort.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
 import { BuildKnowledgeDialog } from '../components/BuildKnowledgeDialog.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -31,6 +32,7 @@ function StatusBadge({ status }) {
 // ── Documents tab ─────────────────────────────────────────────────────────────
 
 function DocumentsTab({ projectId, onOpenDoc }) {
+  const canEdit = useMayEdit();
   const [docs, setDocs] = useState([]);
   const { sorted: sortedDocs, sortProps } = useSort(docs, { name: (doc) => doc.name, type: (doc) => doc.mime_type, size: (doc) => doc.size_bytes, status: (doc) => doc.status, uploaded: (doc) => doc.created_at });
   const [loading, setLoading] = useState(true);
@@ -150,22 +152,26 @@ function DocumentsTab({ projectId, onOpenDoc }) {
       {error && <p className="error-note" role="alert">{error}</p>}
 
       <div className="actions-row">
-        <label className={`btn btn-primary${uploading ? ' disabled' : ''}`}>
-          <Icon name="upload" size={14} />
-          {uploading ? 'Uploading…' : 'Upload document'}
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".pdf,.docx,.xlsx,.pptx,.html,.txt,.md,.csv"
-            style={{ display: 'none' }}
-            onChange={upload}
-            disabled={uploading}
-            aria-label="Upload document"
-          />
-        </label>
-        <button type="button" className="btn" onClick={() => setBuilding(true)}>
-          <Icon name="sparkles" size={14} /> Build from repositories
-        </button>
+        {canEdit && (
+          <label className={`btn btn-primary${uploading ? ' disabled' : ''}`}>
+            <Icon name="upload" size={14} />
+            {uploading ? 'Uploading…' : 'Upload document'}
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.docx,.xlsx,.pptx,.html,.txt,.md,.csv"
+              style={{ display: 'none' }}
+              onChange={upload}
+              disabled={uploading}
+              aria-label="Upload document"
+            />
+          </label>
+        )}
+        {canEdit && (
+          <button type="button" className="btn" onClick={() => setBuilding(true)}>
+            <Icon name="sparkles" size={14} /> Build from repositories
+          </button>
+        )}
       </div>
       {building && (
         <BuildKnowledgeDialog
@@ -177,13 +183,13 @@ function DocumentsTab({ projectId, onOpenDoc }) {
       {writing.length > 0 && (
         <p className="muted kb-writing" role="status">
           <Icon name="sparkles" size={13} /> Writing from the code: {writing.map((d) => d.name).join('; ')}. They appear below when ready.{' '}
-          <a href={`#/p/${projectId}/create`}>See progress in Create › Documents</a>
+          <a href={`#/p/${projectId}/create/documents`}>See progress in Library › Documents</a>
         </p>
       )}
 
       {docs.length === 0 ? (
         <div className="empty-state">
-          <p>No documents yet. Upload a PDF, Word, Excel, PowerPoint or text file, or <strong>Build from repositories</strong> to have the portal write them from the project's code.</p>
+          <p>No documents yet.{canEdit && <> Upload a PDF, Word, Excel, PowerPoint or text file, or <strong>Build from repositories</strong> to have the portal write them from the project's code.</>}</p>
         </div>
       ) : (
         <div style={{ position: 'relative' }}>
@@ -234,38 +240,44 @@ function DocumentsTab({ projectId, onOpenDoc }) {
                   <td className="muted">{formatRelative(doc.created_at)}</td>
                   <td className="kb-row-actions">
                     {doc.generated && (
+                      canEdit && (
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          onClick={() => rebuild(doc)}
+                          disabled={doc.generated.status === 'generating' || doc.generated.status === 'running'}
+                          aria-label={`Rebuild ${doc.name} from the code`}
+                          title="Rebuild from the code"
+                        >
+                          <Icon name="refresh" size={14} />
+                        </button>
+                      )
+                    )}
+                    {canEdit && (
                       <button
                         type="button"
                         className="btn-icon"
-                        onClick={() => rebuild(doc)}
-                        disabled={doc.generated.status === 'generating' || doc.generated.status === 'running'}
-                        aria-label={`Rebuild ${doc.name} from the code`}
-                        title="Rebuild from the code"
+                        onClick={() => deleteDoc(doc.id)}
+                        aria-label={`Delete ${doc.name}`}
+                        title="Delete"
                       >
-                        <Icon name="refresh" size={14} />
+                        <Icon name="trash" size={14} />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      onClick={() => deleteDoc(doc.id)}
-                      aria-label={`Delete ${doc.name}`}
-                      title="Delete"
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <BulkActionBar
-            selected={bulk.selected}
-            onDelete={handleBulkDelete}
-            onClear={bulk.clearAll}
-            busy={bulkBusy}
-            noun="document"
-          />
+          {canEdit && (
+            <BulkActionBar
+              selected={bulk.selected}
+              onDelete={handleBulkDelete}
+              onClear={bulk.clearAll}
+              busy={bulkBusy}
+              noun="document"
+            />
+          )}
         </div>
       )}
     </div>
@@ -354,6 +366,7 @@ const VIA_LABEL = { keyword: 'keywords', embeddings: 'meaning and keywords', kb:
 // ── Ask tab ───────────────────────────────────────────────────────────────────
 
 function AskTab({ projectId, onOpenDoc }) {
+  const canEdit = useMayEdit();
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -394,6 +407,7 @@ function AskTab({ projectId, onOpenDoc }) {
     <div className="stack">
       {error && <p className="error-note" role="alert">{error}</p>}
 
+      {canEdit && (
       <form onSubmit={ask} className="stack">
         <div className="field">
           <label htmlFor="ask-question">Question</label>
@@ -414,6 +428,7 @@ function AskTab({ projectId, onOpenDoc }) {
           {loading ? 'Reading the documents…' : 'Ask'}
         </button>
       </form>
+      )}
 
       {result && !result.needsTeam && (
         <div className="knowledge-answer">
@@ -444,9 +459,11 @@ function AskTab({ projectId, onOpenDoc }) {
       {result?.needsTeam && !teamSent && (
         <div className="knowledge-needs-team">
           <p>The documents don't contain a clear answer to this question.</p>
-          <button type="button" className="btn btn-secondary" onClick={sendToTeam}>
-            Send to team questions
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-secondary" onClick={sendToTeam}>
+              Send to team questions
+            </button>
+          )}
         </div>
       )}
 
@@ -562,6 +579,7 @@ const TABS = [
 ];
 
 export function Knowledge({ projectId, initialTab }) {
+  const canEdit = useMayEdit();
   // #/p/<id>/knowledge/<tab> opens that tab. knowledge/learn is its own section of the menu, without the tabs.
   const [tab, setTab] = useState(() => (TABS.some((t) => t.id === initialTab) ? initialTab : 'docs'));
   const [setupOpen, setSetupOpen] = useState(false);
@@ -579,10 +597,12 @@ export function Knowledge({ projectId, initialTab }) {
   return (
     <div className="page">
       <PageHeader title="Knowledge" description="Documents and decisions that agents in this project can draw on.">
-        <button type="button" className="btn" onClick={() => setSetupOpen(true)}>
+        {canEdit && (
+          <button type="button" className="btn" onClick={() => setSetupOpen(true)}>
           <Icon name="settings" size={14} />
           Search setup
         </button>
+        )}
       </PageHeader>
       {setupOpen && <KnowledgeSearchSetup projectId={projectId} onClose={() => setSetupOpen(false)} />}
       {viewer && <KnowledgeDocViewer projectId={projectId} {...viewer} onClose={() => setViewer(null)} />}

@@ -134,7 +134,7 @@ export async function cloudCodexAuth(userId: string, forceRefresh = false): Prom
   if (codexCloudAuthMode() !== 'device') return { accessToken: await codexAccessToken(userId) };
   let current = await readDevice(userId);
   if (!current) return { accessToken: await codexAccessToken(userId) };
-  if (!current.account.auth) throw new HttpError(400, 'Complete Codex device sign-in under Connect > Agent sign-ins.');
+  if (!current.account.auth) throw new HttpError(400, 'Complete Codex device sign-in under My sign-ins › AI engines.');
   let credential = nativeCredential(current.account.auth);
   if (!forceRefresh && credential.expiresAt > Date.now() + 120_000) return { chatgptAuthTokens: credential.tokens };
   const store = await getCodexStore(), owner = randomUUID();

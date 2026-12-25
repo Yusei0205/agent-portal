@@ -16,6 +16,7 @@ import { Icon } from './Icon.jsx';
 import { Markdown } from './Markdown.jsx';
 
 import { safeUrl } from '../lib/safeUrl.js';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 function formatBytes(n) {
   if (!n) return '';
   if (n < 1024) return `${n} B`;
@@ -79,6 +80,7 @@ function statusBadgeClass(statusCategory) {
  * }} props
  */
 export function TicketPreview({ projectId, ticketKey, onStartSession }) {
+  const canEdit = useMayEdit();
   const [data, setData]             = useState(null);
   const [loading, setLoading]       = useState(false);
   const [error, setError]           = useState(null);
@@ -240,16 +242,18 @@ export function TicketPreview({ projectId, ticketKey, onStartSession }) {
 
       {/* Primary CTA */}
       {onStartSession && (
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ alignSelf: 'flex-start', marginTop: 4 }}
-          onClick={() => onStartSession(t)}
-          aria-label={`Start session with ticket ${t.key}`}
-        >
-          <Icon name="play" size={14} />
-          Start session with this ticket
-        </button>
+        canEdit && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ alignSelf: 'flex-start', marginTop: 4 }}
+            onClick={() => onStartSession(t)}
+            aria-label={`Start session with ticket ${t.key}`}
+          >
+            <Icon name="play" size={14} />
+            Start session with this ticket
+          </button>
+        )
       )}
     </div>
   );

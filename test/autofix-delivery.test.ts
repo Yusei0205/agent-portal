@@ -651,7 +651,7 @@ describe('the gate in the session PR flow', () => {
     await repo().transition(s2.findingId, ['fixing'], { status: 'pr_open' });
     await handleRepoChanges(ctxOf(s2), [clean]);
     assert.deepEqual(states(s2), ['failed']);
-    assert.match(String(prEvents(s2)[0].error), /finding is pr open; nothing was pushed\. Use Retry on the Auto-fix tab/);
+    assert.match(String(prEvents(s2)[0].error), /finding is pr open; nothing was pushed\. Use Retry on the Auto-fix page/);
     assert.equal(prEvents(s2)[0].repoId, s2.repoId);
     assert.equal(inbox(s2).length, 0);
     assert.equal(finalizeCalls.length, 0);
@@ -899,7 +899,7 @@ describe('no way around the gate', () => {
     assert.equal(r.status, 200);
     await waitFor(() => states(s).length > 1);
   }
-  const refusedEv = (s: Fix) => prEvents(s).filter((e) => e.state === 'failed' && /nothing was pushed\. Use Retry on the Auto-fix tab/.test(String(e.error)));
+  const refusedEv = (s: Fix) => prEvents(s).filter((e) => e.state === 'failed' && /nothing was pushed\. Use Retry on the Auto-fix page/.test(String(e.error)));
 
   it('approving the Inbox question after the session was cancelled pushes nothing', async () => {
     const { s, itemId } = await asked();

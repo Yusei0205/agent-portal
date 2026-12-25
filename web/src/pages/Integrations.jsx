@@ -6,6 +6,7 @@ import { Icon } from '../components/Icon.jsx';
 import { useConfirm, ConfirmDialog } from '../components/ConfirmDialog.jsx';
 import { useToast, ToastShelf } from '../components/Toast.jsx';
 import { PageHeader, SectionHead } from '../components/PageHeader.jsx';
+import { useCanEdit } from '../lib/useProjectAccess.js';
 
 /**
  * Integrations — everything an agent can use in a session, in one place.
@@ -193,7 +194,7 @@ function ConnectedServices({ projectId }) {
   return (
     <section className="integration-group" aria-labelledby="int-services">
       <h2 id="int-services">Connected services</h2>
-      <p className="muted small">Services agents can use. Git connections are in the other tab of Connect; agent sign-ins are under Agent setup.</p>
+      <p className="muted small">Services agents can use. Git connections are under My sign-ins › Git, and AI engine accounts under My sign-ins › AI engines.</p>
       <div className="integration-services">
         <ServiceRow
           icon="ticket"
@@ -420,7 +421,7 @@ function health(intg) {
   return intg.lastTest.ok ? { label: 'OK', tone: 'badge-ok' } : { label: 'Needs attention', tone: 'badge-danger' };
 }
 
-function McpCard({ intg, testing, onTest, onEdit, onToggle, onDelete }) {
+function McpCard({ intg, canEdit, testing, onTest, onEdit, onToggle, onDelete }) {
   const h = health(intg);
   const remote = intg.type === 'http';
   return (
@@ -450,28 +451,30 @@ function McpCard({ intg, testing, onTest, onEdit, onToggle, onDelete }) {
         </p>
       )}
 
-      <footer className="integration-card-actions">
-        {remote && (
-          <>
-            <button type="button" className="btn btn-sm" onClick={() => onTest(intg)} disabled={testing} aria-label={`Test ${intg.name}`}>
-              {testing ? 'Testing…' : 'Test'}
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => onEdit(intg)} aria-label={`Edit ${intg.name}`}>Edit</button>
-            <button
-              type="button"
-              className={`btn btn-sm ${intg.enabled ? '' : 'btn-ghost'}`}
-              onClick={() => onToggle(intg)}
-              aria-pressed={intg.enabled}
-              aria-label={intg.enabled ? `Turn off ${intg.name}` : `Turn on ${intg.name}`}
-            >
-              {intg.enabled ? 'On' : 'Off'}
-            </button>
-          </>
-        )}
-        <button type="button" className="btn-icon" title="Delete" aria-label={`Delete ${intg.name}`} onClick={() => onDelete(intg)}>
-          <Icon name="trash" size={14} />
-        </button>
-      </footer>
+      {canEdit && (
+        <footer className="integration-card-actions">
+          {remote && (
+            <>
+              <button type="button" className="btn btn-sm" onClick={() => onTest(intg)} disabled={testing} aria-label={`Test ${intg.name}`}>
+                {testing ? 'Testing…' : 'Test'}
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => onEdit(intg)} aria-label={`Edit ${intg.name}`}>Edit</button>
+              <button
+                type="button"
+                className={`btn btn-sm ${intg.enabled ? '' : 'btn-ghost'}`}
+                onClick={() => onToggle(intg)}
+                aria-pressed={intg.enabled}
+                aria-label={intg.enabled ? `Turn off ${intg.name}` : `Turn on ${intg.name}`}
+              >
+                {intg.enabled ? 'On' : 'Off'}
+              </button>
+            </>
+          )}
+          <button type="button" className="btn-icon" title="Delete" aria-label={`Delete ${intg.name}`} onClick={() => onDelete(intg)}>
+            <Icon name="trash" size={14} />
+          </button>
+        </footer>
+      )}
     </article>
   );
 }
@@ -479,6 +482,7 @@ function McpCard({ intg, testing, onTest, onEdit, onToggle, onDelete }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function Integrations({ projectId }) {
+  const canEdit = useCanEdit(projectId);
   const [integrations, setIntegrations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
@@ -546,7 +550,7 @@ export function Integrations({ projectId }) {
         title="Integrations"
         description="Services the agent can use in a session: Jira and Confluence, your Git hosts, model sign-ins, and any MCP server. Secrets are write-only and are only handed to a session when it starts."
       >
-        {projectId && (
+        {projectId && canEdit && (
           <button type="button" className="btn btn-primary" onClick={() => setModal('new')}>
             <Icon name="plus" size={14} /> New MCP server
           </button>
@@ -572,7 +576,7 @@ export function Integrations({ projectId }) {
 
             {integrations.length === 0 ? (
               <div className="card">
-                <p className="muted">No MCP servers yet. Add one with “New MCP server”: a URL and, if it needs one, a secret header such as Authorization.</p>
+                <p className="muted">{canEdit ? 'No MCP servers yet. Add one with “New MCP server”: a URL and, if it needs one, a secret header such as Authorization.' : 'No MCP servers yet. Editors and owners can add them.'}</p>
               </div>
             ) : (
               <div className="integration-cards">
@@ -580,6 +584,7 @@ export function Integrations({ projectId }) {
                   <McpCard
                     key={intg.id}
                     intg={intg}
+                    canEdit={canEdit}
                     testing={Boolean(testing[intg.id])}
                     onTest={test}
                     onEdit={(i) => setModal({ integration: i })}

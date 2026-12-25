@@ -24,6 +24,7 @@ import { assertNotBlocked } from './testing/ssrf.ts';
 import { startMcpSignIn, finishMcpSignIn, mcpSignedIn, mcpSignOut, skipMcpForRun } from './mcp-oauth.ts';
 
 import { getMemberRow, getProjectRow } from './project-access.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 const VALID_TYPES = ['http', 'stdio', 'atlassian', 'aws', 'browser', 'drawio'] as const;
@@ -38,6 +39,7 @@ async function requireProjectAccess(req: PortalRequest, res: PortalResponse, pro
   if (req.user.is_admin) return true;
   const member = await getMemberRow(projectId, req.user.id);
   if (!member) { sendJson(res, 404, { error: 'Project not found' }); return false; }
+  if (await refuseViewer(req, res, projectId)) return false;
   return true;
 }
 

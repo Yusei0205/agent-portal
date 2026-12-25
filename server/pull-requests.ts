@@ -16,6 +16,7 @@ import { redactCredentials } from './git-progress.ts';
 import { getAwsAccountsRepository } from './repositories/aws-accounts.ts';
 import { getGitConnectionsRepository } from './repositories/git-connections.ts';
 import { parseCodeCommitRepoName, parseGitHubOwnerRepo } from './review.ts';
+import { COMMIT_ID } from './agent/runner-repos.ts';
 import type { Repository } from './repos.ts';
 
 export interface CreatePrInput {
@@ -48,8 +49,9 @@ export async function findPullRequestForBranch(repo: Repository, branch: string)
   const hit = list.find((pr: any) => pr.head?.ref === branch && pr.base?.repo?.full_name?.toLowerCase() === `${slug.owner}/${slug.repo}`.toLowerCase()
     && pr.head?.repo?.full_name?.toLowerCase() === `${slug.owner}/${slug.repo}`.toLowerCase() && (pr.state === 'open' || pr.merged_at));
   if (!hit) return null;
-  if (!Number.isSafeInteger(hit.number) || !/^[a-f0-9]{40}$/i.test(hit.head?.sha || '') || !/^[a-f0-9]{40}$/i.test(hit.base?.sha || '')) throw failed('GitHub returned an incomplete PR identity.');
-  return { number: hit.number, url: hit.html_url, title: hit.title || branch, base: hit.base.ref, head: hit.head.ref, sourceSha: hit.head.sha, destSha: hit.base.sha, mergedAt: hit.merged_at || null, mergeCommitSha: hit.merge_commit_sha || null };
+  if (!Number.isSafeInteger(hit.number) || !COMMIT_ID.test(hit.head?.sha || '') || !COMMIT_ID.test(hit.base?.sha || '')) throw failed('GitHub returned an incomplete PR identity.');
+  return { number: hit.number, url: hit.html_url, title: hit.title || branch, base: hit.base.ref, head: hit.head.ref, sourceSha: hit.head.sha, destSha: hit.base.sha, mergedAt: hit.merged_at || null, // An open PR's merge_commit_sha is GitHub's trial merge, not a merge.
+    mergeCommitSha: (hit.merged_at && hit.merge_commit_sha) || null };
 }
 
 export interface VerifiedCheck { name: string; conclusion: string; url: string | null }
@@ -59,6 +61,8 @@ export interface DeliveryReadiness {
   checks?: VerifiedCheck[];
   /** True while no check run or status exists on the reviewed commit (CI not started, or none configured). */
   noChecks?: boolean;
+  /** A conflict or branch protection known while no check has reported. */
+  hostBlock?: string;
 }
 /** Fail closed: no auto-merge without an exact reviewed head, observed successful CI and a mergeable host state. */
 async function githubReader(repo: Repository): Promise<((suffix: string) => Promise<any>) | null> {
@@ -71,6 +75,17 @@ async function githubReader(repo: Repository): Promise<((suffix: string) => Prom
     if (!res.ok) throw failed(`GitHub readiness lookup failed (${res.status}).`);
     return res.json();
   };
+}
+
+/** How many commits `head` has that `base` lacks; null when GitHub does not know one of them (never pushed). */
+export async function commitsAhead(repo: Repository, base: string, head: string): Promise<number | null> {
+  const read = await githubReader(repo);
+  if (!read) throw failed('A GitHub connection is required to compare the session with its pull request.');
+  const compared: any = await read(`compare/${base}...${head}?per_page=1`).catch((error) => {
+    if (error instanceof Error && error.message.includes('(404)')) return null;
+    throw error;
+  });
+  return typeof compared?.ahead_by === 'number' ? compared.ahead_by : null;
 }
 
 /** Newest result of every check run and commit status on a commit, whatever its outcome; null when GitHub cannot be read completely. */
@@ -86,26 +101,28 @@ export async function commitCheckResults(repo: Repository, sha: string): Promise
   ];
 }
 
-export async function sessionMergeReadiness(repo: Repository, number: number, expectedSha: string): Promise<DeliveryReadiness> {
+export async function sessionMergeReadiness(repo: Repository, number: number, expectedSha: string, expectedBase?: string): Promise<DeliveryReadiness> {
   const read = await githubReader(repo);
   if (!read) return { state: 'waiting', reason: 'A GitHub connection with merge access is required.' };
   const pr: any = await read(`pulls/${number}`);
   if (pr.head?.sha !== expectedSha) return { state: 'stale', reason: 'The PR head changed. A new review is required.' };
   if (pr.merged_at) return { state: 'merged', reason: 'Already merged on GitHub.', mergedAt: pr.merged_at, mergeCommitSha: pr.merge_commit_sha };
+  if (expectedBase && pr.base?.ref !== expectedBase) return { state: 'stale', reason: `The PR's base branch is no longer ${expectedBase}. A new review is required.` };
   if (pr.state !== 'open' || pr.draft) return { state: 'waiting', reason: 'The PR must be open and ready for review.' };
   const [checks, status]: any[] = await Promise.all([read(`commits/${expectedSha}/check-runs?per_page=100`), read(`commits/${expectedSha}/status?per_page=100`)]);
   if (!Array.isArray(checks.check_runs) || !Array.isArray(status.statuses) || checks.total_count > 100 || status.total_count > 100) return { state: 'waiting', reason: 'The complete CI result could not be verified.' };
   // GitHub can retain superseded attempts: only the newest check with each name counts.
   const latest = [...new Map([...checks.check_runs].sort((a: any, b: any) => a.id - b.id).map((c: any) => [`${c.app?.id || ''}:${c.name}`, c])).values()] as any[];
   if (latest.some((c) => c.status === 'completed' && !['success', 'neutral', 'skipped'].includes(c.conclusion)) || status.state === 'failure' || status.state === 'error') return { state: 'failed', reason: 'GitHub CI reported a failure. Inspect the PR checks and fix the cause.' };
-  if (!latest.length && !status.total_count) return { state: 'waiting', reason: 'No CI check has reported on the reviewed commit yet.', noChecks: true };
+  const hostBlock = pr.mergeable_state === 'dirty' ? 'The PR conflicts with its base branch. A person must decide how to resolve the conflict.'
+    : pr.mergeable_state === 'blocked' ? 'GitHub branch protection blocks the merge (for example a required approval). A person must approve or merge it.' : undefined;
+  if (!latest.length && !status.total_count) return { state: 'waiting', reason: 'No CI check has reported on the reviewed commit yet.', noChecks: true, hostBlock };
   if (latest.some((c) => c.status !== 'completed') || (status.total_count && status.state !== 'success')) return { state: 'waiting', reason: 'Waiting for passing CI on the reviewed commit.' };
   const verified: VerifiedCheck[] = [
     ...latest.map((c) => ({ name: String(c.name).slice(0, 200), conclusion: String(c.conclusion), url: typeof c.html_url === 'string' ? c.html_url : null })),
     ...status.statuses.map((x: any) => ({ name: String(x.context).slice(0, 200), conclusion: String(x.state), url: typeof x.target_url === 'string' ? x.target_url : null })),
   ];
-  if (pr.mergeable_state === 'dirty') return { state: 'needs-decision', reason: 'The PR conflicts with its base branch. A person must decide how to resolve the conflict.', checks: verified };
-  if (pr.mergeable_state === 'blocked') return { state: 'needs-decision', reason: 'GitHub branch protection blocks the merge (for example a required approval). A person must approve or merge it.', checks: verified };
+  if (hostBlock) return { state: 'needs-decision', reason: hostBlock, checks: verified };
   if (pr.mergeable !== true || pr.mergeable_state !== 'clean') return { state: 'waiting', reason: 'GitHub is still computing whether the PR can merge.', checks: verified };
   return { state: 'ready', reason: 'Review and GitHub checks passed on the same commit.', checks: verified };
 }
@@ -120,7 +137,7 @@ export async function mergeSessionPullRequest(repo: Repository, number: number, 
     body: JSON.stringify({ sha, merge_method: 'squash' }), signal: AbortSignal.timeout(20000),
   });
   const result: any = await response.json().catch(() => null);
-  if (!response.ok || result?.merged !== true || !/^[a-f0-9]{40}$/i.test(result.sha || '')) throw failed(`GitHub did not confirm the merge (${response.status}).`);
+  if (!response.ok || result?.merged !== true || !COMMIT_ID.test(result.sha || '')) throw failed(`GitHub did not confirm the merge (${response.status}).`);
   return result.sha;
 }
 
@@ -207,7 +224,7 @@ function failed(message: string): PullRequestError {
 const CODECOMMIT_HOST_RE = /git-codecommit(-fips)?\.([a-z0-9-]+)\.(vpce\.)?amazonaws\.com/;
 const CODECOMMIT_GRC_RE = /^codecommit:(?::([a-z0-9-]+))?\/\/(?:[A-Za-z0-9_-]+@)?([A-Za-z0-9_.-]+)$/;
 
-function hostKind(repo: Repository): 'github' | 'codecommit' | null {
+export function hostKind(repo: Repository): 'github' | 'codecommit' | null {
   const url = repo.url ?? '';
   if (repo.provider === 'github' || /^https:\/\/github\.com\//i.test(url)) return 'github';
   if (repo.provider === 'codecommit' || CODECOMMIT_HOST_RE.test(url) || CODECOMMIT_GRC_RE.test(url)) return 'codecommit';
@@ -445,7 +462,7 @@ export async function proposeCiWorkflow(repo: Repository): Promise<CreatedPr & {
 
   const head = await call('GET', `git/ref/heads/${ref}`);
   const sha = String(head.json?.object?.sha ?? '');
-  if (head.status !== 200 || !/^[a-f0-9]{40}$/i.test(sha)) throw failed(`GitHub did not return the ${base} branch (${head.status}).`);
+  if (head.status !== 200 || !COMMIT_ID.test(sha)) throw failed(`GitHub did not return the ${base} branch (${head.status}).`);
   const made = await call('POST', 'git/refs', { ref: `refs/heads/${CI_BRANCH}`, sha });
   if (made.status !== 201 && !(made.status === 422 && /already exists/i.test(String(made.json?.message ?? '')))) throw failed(`GitHub could not create the ${CI_BRANCH} branch (${made.status}).`);
   const put = await call('PUT', 'contents/.github/workflows/ci.yml', {

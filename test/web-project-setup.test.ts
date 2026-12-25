@@ -55,7 +55,7 @@ test('dashboard lists every setup step with Do it links on open steps', async ()
     labels.forEach((l, i) => assert.ok(rows[i].includes(l), `${i}: ${rows[i]}`));
     assert.equal(await box.getByRole('link', { name: 'Do it' }).count(), 5);
     // each link names its step, and done / not done is text, not only colour
-    assert.equal(await box.getByRole('link', { name: 'Do it: Team members', exact: true }).getAttribute('href'), '#/p/p1/setup/team');
+    assert.equal(await box.getByRole('link', { name: 'Do it: Team members', exact: true }).getAttribute('href'), '#/p/p1/settings/team');
     assert.equal(await box.locator('li').nth(0).locator('.sr-only').innerText(), 'Done');
     assert.equal(await box.locator('li').nth(2).locator('.sr-only').innerText(), 'Not done');
     assert.equal(await page.getByText('3 of 7 done').count(), 0);
@@ -74,7 +74,7 @@ test('dashboard shows one line when every required step is done', async () => {
     const box = page.getByRole('region', { name: 'Project setup' });
     await box.getByText('Setup complete').waitFor();
     assert.equal(await box.getByRole('link', { name: 'Do it' }).count(), 0);
-    assert.equal(await box.getByRole('link', { name: 'Review setup' }).getAttribute('href'), '#/p/p1/setup');
+    assert.equal(await box.getByRole('link', { name: 'Review setup' }).getAttribute('href'), '#/p/p1/overview');
   } finally { await browser.close(); }
 });
 
@@ -107,18 +107,27 @@ async function renderShell(fixtures: Record<string, Record<string, object>>, has
       import { useRoute, navigateReplace } from './web/src/lib/router.js';
       import { redirectFor } from './web/src/lib/places.js';
       import { useProjectSetup } from './web/src/lib/useProjectSetup.js';
-      import { ProjectHub, hubTabFor } from './web/src/pages/hub/ProjectHub.jsx';
+      import { SectionBar } from './web/src/components/SectionBar.jsx';
+      import { ProjectPage } from './web/src/components/ProjectPage.jsx';
+      import { Overview } from './web/src/pages/Overview.jsx';
+      import { ProjectSettings } from './web/src/pages/hub/ProjectSettings.jsx';
+      import { ProjectChecklists } from './web/src/pages/hub/ProjectChecklists.jsx';
       // as App does it: old addresses redirect, one load for the menu, the banner and Setup's overview
       function Shell() {
         const route = useRoute();
-        const { steps, progress } = useProjectSetup(route.projectId, route.tab + '/' + route.rest.join('/'));
+        const { steps, progress, sections, reload } = useProjectSetup(route.projectId, route.tab + '/' + route.rest.join('/'), route.tab === 'overview');
         useEffect(() => { const to = redirectFor(route, ''); if (to) navigateReplace(to); }, [route]);
         const banner = route.projectId && (route.tab === 'sessions' || route.tab === 'settings');
-        const hubTab = route.projectId && hubTabFor(route);
+        const user = { id: 'u', is_admin: true };
         return <>
           <Rail route={route} user={{ name: 'T' }} projects={[{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }]} collapsed={false} setupProgress={progress} />
           <main key={(route.projectId || '') + ':' + route.tab}>{banner && <SetupBanner projectId={route.projectId} progress={progress} />}
-            {hubTab && <ProjectHub projectId={route.projectId} user={{ id: 'u', is_admin: true }} initialTab={hubTab} setupSteps={steps} />}</main>
+            <SectionBar route={route} user={user} projectId={route.projectId} />
+            {route.tab === 'overview' && <Overview projectId={route.projectId} project={{ id: route.projectId, name: 'One' }} user={user}
+              steps={steps} progress={progress} sections={sections} onReload={reload} />}
+            {route.tab === 'settings' && route.rest[0] === 'team' && <ProjectSettings projectId={route.projectId} section="team" user={user} />}
+            {route.tab === 'readiness' && <ProjectPage projectId={route.projectId} user={user} title="Readiness">
+              {({ repos, canEdit }) => <ProjectChecklists projectId={route.projectId} canEdit={canEdit} repos={repos} />}</ProjectPage>}</main>
         </>;
       }
       createRoot(document.getElementById('root')).render(<Shell />);
@@ -189,7 +198,7 @@ test('banner on Sessions names the next step, dismisses per project and stays di
   try {
     const banner = page.getByRole('region', { name: 'Project setup' });
     await banner.getByText('Project setup: 4 of 7 done. Next: add pipeline alerts.').waitFor();
-    assert.equal(await banner.getByRole('link').first().getAttribute('href'), '#/p/p1/setup/pipelines');
+    assert.equal(await banner.getByRole('link').first().getAttribute('href'), '#/p/p1/settings/alerts');
     await banner.getByRole('button', { name: 'Dismiss' }).click();
     assert.equal(await banner.count(), 0);
     await page.evaluate(() => { location.hash = '#/p/p1/settings/repositories'; });
@@ -248,10 +257,11 @@ test('a done checklist step is not reloaded on the next navigation in the same p
 
 const hub = { '': { project: { id: 'p1', name: 'One' }, members: [] } };
 
-test('Setup overview lists the seven setup steps above the agent prerequisites', async () => {
+test('Overview lists the seven setup steps above the agent prerequisites', async () => {
   const { browser, page } = await renderShell({ p1: { ...fourDone, ...hub } }, '#/p/p1/overview');
   try {
-    const panel = page.getByRole('tabpanel');
+    await page.getByRole('heading', { level: 1, name: 'One' }).waitFor();
+    const panel = page.getByRole('main');
     const box = panel.getByRole('region', { name: 'Project setup' });
     await box.getByRole('link', { name: 'Do it: Pipeline alerts', exact: true }).waitFor();
     const rows = await box.locator('li').allInnerTexts();
@@ -262,24 +272,28 @@ test('Setup overview lists the seven setup steps above the agent prerequisites',
   } finally { await browser.close(); }
 });
 
-test('Setup tabs follow the address, and switching tabs after a checklist review raises the menu count', async () => {
+test('project pages follow the address, and leaving after a checklist review raises the menu count', async () => {
   const fixtures: Record<string, Record<string, object>> = { p1: { ...fourDone, ...hub } };
   const { browser, page } = await renderShell(fixtures, '#/p/p1/readiness');
   try {
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('link', { name: 'Overview, 4 of 7 done', exact: true }).waitFor();
-    assert.equal(await page.getByRole('tab', { name: 'Checklists' }).getAttribute('aria-selected'), 'true');
+    await page.getByRole('heading', { level: 1, name: 'Readiness', exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Deployment and security checklists' }).waitFor();
+    assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
     const entries = await page.evaluate(() => history.length);
-    // a row is reviewed and saved on the Checklists tab
+    // a row is reviewed and saved on the Readiness page
     fixtures.p1 = { ...fixtures.p1, '/checklists': requiredDone['/checklists'] };
-    await page.getByRole('tab', { name: 'Team & members' }).click();
-    await page.waitForFunction(() => location.hash === '#/p/p1/settings/team');
+    await page.evaluate(() => { location.hash = '#/p/p1/settings/team'; });
+    await page.getByRole('heading', { level: 1, name: 'Team and permissions' }).waitFor();
+    assert.equal(await page.getByRole('region', { name: 'Deployment and security checklists' }).count(), 0);
     await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => history.length), entries);
-    // the menu's Overview entry opens the overview even from another Setup tab
+    assert.equal(await page.evaluate(() => history.length), entries + 1);
+    // the menu's Overview entry opens the overview from Project settings
     await nav.getByRole('link', { name: 'Overview, 5 of 7 done', exact: true }).click();
     await page.waitForFunction(() => location.hash === '#/p/p1/overview');
-    await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor();
+    await page.getByRole('heading', { level: 1, name: 'One' }).waitFor();
+    assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
     await page.getByRole('heading', { name: 'Before agents can run' }).waitFor();
   } finally { await browser.close(); }
 });

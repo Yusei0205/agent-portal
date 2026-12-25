@@ -8,6 +8,7 @@ import { config } from './config.ts';
 import { getDb } from './db.ts';
 import { getSetting, setSetting } from './settings.ts';
 import type { renderInput } from './video-director.ts';
+import { scrubEnvForShell } from './agent/env-scrub.ts';
 
 /**
  * Runs server/video-render/render.py: ModernGL + GLSL render the director's shots, numpy builds the geometry and the
@@ -61,7 +62,7 @@ export const VIDEO_REQUIREMENTS = path.join(path.dirname(fileURLToPath(import.me
 function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; onLine?: (line: any) => void }): Promise<any> {
   return new Promise((resolve, reject) => {
     opts.signal?.throwIfAborted();
-    const child = spawn(videoPython(), [SCRIPT, ...args], { env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(videoPython(), [SCRIPT, ...args], { env:{...scrubEnvForShell(process.env),PYTHONDONTWRITEBYTECODE:'1'}, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let buffer = '', last: any = null, stderr = '', done = false;
     const finish = (error?: Error) => {
       if (done) return;

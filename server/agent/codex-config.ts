@@ -72,7 +72,7 @@ export function applyCodexConfig(home: string, raw: unknown, lead?: string | nul
       if (role.name === lead) { selected = true; instructions += '\n\n' + role.developer_instructions; }
     }
   }
-  if (!selected) throw new Error(`Codex agent "${lead}" is not in your Agent setup. Choose an installed agent.`);
+  if (!selected) throw new Error(`Codex agent "${lead}" is not in your Agent files (My sign-ins). Choose an installed agent.`);
   if (Object.keys(roles).length) config.agents = roles;
   fs.writeFileSync(manifest, JSON.stringify(files.filter(f => f.path !== 'config.toml').map(f => f.path)), { mode: 0o600 });
   return { config, instructions };

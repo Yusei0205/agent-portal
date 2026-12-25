@@ -34,7 +34,7 @@ async function loadEvidence(workflowId) {
       title: typeof report.title === 'string' ? report.title.slice(0, 160) : 'Browser verification',
       expected: report.expected.slice(0, 600), observed: report.observed.slice(0, 600),
       verdict: report.verdict,
-      commit: typeof report.commit === 'string' && /^[a-f0-9]{40}$/i.test(report.commit) ? report.commit : null,
+      commit: typeof report.commit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(report.commit) ? report.commit : null,
       screenshotUrl: screenshot ? `${base}/${encodeURIComponent(screenshot.id)}/download?inline=1` : null,
       reportUrl: `${base}/${encodeURIComponent(manifest.id)}/download`,
     };
@@ -193,7 +193,7 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
         <section className={`panel db-journey-readiness${setupFirst ? ' db-journey-priority' : ''}`} aria-labelledby="db-journey-readiness">
           <h3 id="db-journey-readiness">Project setup</h3>
           {progress.requiredOpen === 0 && !progress.loading
-            ? <p>Setup complete · <a href={href(projectId, 'setup')}>Review setup</a></p>
+            ? <p>Setup complete · <a href={href(projectId, 'overview')}>Review setup</a></p>
             : <SetupSteps steps={steps} />}
         </section>
         <section className={`panel db-journey-decisions${decisions.length ? ' db-journey-priority' : ''}`} aria-labelledby="db-journey-decisions">
@@ -214,7 +214,7 @@ export function ProjectJourney({ projectId, projectName, refreshKey }) {
           {sections.pipelines?.error && <p className="muted">Pipeline results are unavailable.</p>}
         </section>
         <section className="panel db-journey-evidence" aria-labelledby="db-journey-evidence">
-          <header><h3 id="db-journey-evidence">Verified work</h3><a href={href(projectId, 'setup', 'checklists')}>Open checklists</a></header>
+          <header><h3 id="db-journey-evidence">Verified work</h3><a href={href(projectId, 'readiness')}>Open checklists</a></header>
           {reports.length ? <ul>{reports.map((report) => (
             <li key={report.id} className="db-journey-proof">
               <details>

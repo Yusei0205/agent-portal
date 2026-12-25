@@ -161,6 +161,12 @@ export class DynamoDbReviewsRepository implements ReviewsRepository {
     return { items: records.slice(opts.offset, opts.offset + opts.limit), total: records.length };
   }
 
+  async listByPullRequest(projectId: string, repoId: string, prNumber: number | null): Promise<ReviewRecord[]> {
+    // The project's own partition, not the table: every page of it, so no review drops out.
+    const all = await paginateAll(this.client, { TableName: table(), KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': av(reviewPk(projectId)) } });
+    return all.map(itemToReview).filter((r) => r.repo_id === repoId && r.pr_number === prNumber).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
   async listByProjectIds(projectIds: string[], since: string): Promise<ReviewRecord[]> {
     if (projectIds.length === 0) return [];
     const results = await Promise.all(

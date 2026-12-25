@@ -34,3 +34,8 @@
 @media (max-width: 900px) {
   .section-bar { padding: 8px 14px; }
 }
+
+.viewer-note {
+  flex-shrink: 0;
+  margin: 10px 24px 0;
+}

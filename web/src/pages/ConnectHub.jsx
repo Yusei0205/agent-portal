@@ -36,8 +36,8 @@ export function ConnectHub({ tab, user, projectId }) {
   return (
     <div className="page connect-hub">
       <PageHeader
-        title="Connect"
-        description="What the portal signs in to: Git hosts, the tools agents can use, and the Telegram bot. Agent sign-ins are under Agent setup."
+        title="My sign-ins"
+        description="What the portal signs in to: Git hosts, the tools agents can use, and the Telegram bot. AI engine accounts are under AI engines."
       />
       <div className="connect-panel">
         <HubContext.Provider value>

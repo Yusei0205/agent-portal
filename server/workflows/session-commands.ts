@@ -1,7 +1,7 @@
 /**
  * The "/" commands of a session's chat box, beyond the ones the portal answers itself (slash-commands.ts):
  *   - /init and /review, prompts the portal writes for every engine;
- *   - the session owner's own commands and skills from Agent setup, the same files their runs get:
+ *   - the session owner's own commands and skills from Agent files, the same files their runs get:
  *       Claude Code  commands/<name>.md (commands/a/b.md is /a:b) and skills/<name>/SKILL.md
  *       Kiro         prompts/<name>.md and skills/<name>/SKILL.md
  *       Codex        skills/<name>/SKILL.md
@@ -104,7 +104,7 @@ function describe(meta: Record<string, string | string[]>, body: string): string
   return (metaText(meta, 'description') || first).slice(0, 200);
 }
 
-/** Where each engine keeps its commands and skills in Agent setup. */
+/** Where each engine keeps its commands and skills in Agent files. */
 const SETUP: Record<string, { folder: 'claude' | 'kiro' | 'codex'; commandsDir: string | null }> = {
   'claude-code': { folder: 'claude', commandsDir: 'commands' },
   kiro: { folder: 'kiro', commandsDir: 'prompts' },
@@ -113,10 +113,10 @@ const SETUP: Record<string, { folder: 'claude' | 'kiro' | 'codex'; commandsDir: 
 
 /** Where a person adds their own commands, for the help text. */
 export function setupHint(engine: string): string {
-  if (engine === 'claude-code') return 'Agent setup › Claude: commands/<name>.md or skills/<name>/SKILL.md';
-  if (engine === 'kiro') return 'Agent setup › Kiro: prompts/<name>.md or skills/<name>/SKILL.md';
-  if (engine === 'codex') return 'Agent setup › Codex: skills/<name>/SKILL.md';
-  return 'Agent setup';
+  if (engine === 'claude-code') return 'My sign-ins › Agent files › Claude: commands/<name>.md or skills/<name>/SKILL.md';
+  if (engine === 'kiro') return 'My sign-ins › Agent files › Kiro: prompts/<name>.md or skills/<name>/SKILL.md';
+  if (engine === 'codex') return 'My sign-ins › Agent files › Codex: skills/<name>/SKILL.md';
+  return 'My sign-ins › Agent files';
 }
 
 /** The session owner's commands and skills for the session's engine (commands first; the first of a name wins). */

@@ -22,6 +22,7 @@ import { useBulkSelect } from '../../lib/useBulkSelect.js';
 import { useOverlayDismiss } from '../../lib/useOverlayDismiss.js';
 import { BulkActionBar } from '../../components/BulkActionBar.jsx';
 import './tests-cases.css';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 // ── Rename dialog ──────────────────────────────────────────────────────────────
 
@@ -155,6 +156,7 @@ function CardProgressBar({ progress }) {
 // ── Main component ─────────────────────────────────────────────────────────────
 
 export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
+  const canEdit = useMayEdit();
   const [caseSets, setCaseSets]   = useState(null);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
@@ -341,14 +343,16 @@ export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
 
       {/* Toolbar */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => setShowGenerate(true)}
-          aria-label="Generate test cases"
-        >
-          <Icon name="flask" size={13} /> Generate test cases
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setShowGenerate(true)}
+            aria-label="Generate test cases"
+          >
+            <Icon name="flask" size={13} /> Generate test cases
+          </button>
+        )}
         {finished.length > 0 && (
           <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.82rem', cursor: 'pointer' }}>
             <input
@@ -420,9 +424,11 @@ export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
           <Icon name="flask" size={48} />
           <p>No test case sets yet.</p>
           <p className="muted">Generate test cases from your spec documents to get structured QA test rows.</p>
-          <button type="button" className="btn btn-primary" onClick={() => setShowGenerate(true)}>
-            Generate test cases
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-primary" onClick={() => setShowGenerate(true)}>
+              Generate test cases
+            </button>
+          )}
         </div>
       )}
 
@@ -477,15 +483,17 @@ export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
               Open
             </button>
             {(cs.status === 'failed' || cs.status === 'cancelled') && cs.resumable && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => resumeCaseSet(cs)}
-                disabled={resumingId === cs.id}
-                aria-label={`Resume generation of ${cs.name}`}
-              >
-                {resumingId === cs.id ? 'Resuming\u2026' : 'Resume'}
-              </button>
+              canEdit && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => resumeCaseSet(cs)}
+                  disabled={resumingId === cs.id}
+                  aria-label={`Resume generation of ${cs.name}`}
+                >
+                  {resumingId === cs.id ? 'Resuming\u2026' : 'Resume'}
+                </button>
+              )
             )}
             {(cs.status === 'done' || (cs.caseCount && cs.caseCount > 0)) && (
               <a
@@ -497,25 +505,29 @@ export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
                 <Icon name="download" size={12} /> Excel
               </a>
             )}
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => setRenameTarget(cs)}
-              aria-label={`Rename ${cs.name}`}
-              title="Rename"
-            >
-              <Icon name="rename" size={13} />
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={() => deleteCaseSet(cs.id, cs.name)}
-              aria-label={`Delete ${cs.name}`}
-              title="Delete"
-              style={{ color: 'var(--danger)' }}
-            >
-              <Icon name="trash" size={13} />
-            </button>
+            {canEdit && (
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => setRenameTarget(cs)}
+                aria-label={`Rename ${cs.name}`}
+                title="Rename"
+              >
+                <Icon name="rename" size={13} />
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => deleteCaseSet(cs.id, cs.name)}
+                aria-label={`Delete ${cs.name}`}
+                title="Delete"
+                style={{ color: 'var(--danger)' }}
+              >
+                <Icon name="trash" size={13} />
+              </button>
+            )}
           </div>
         </div>
       ))}
@@ -523,13 +535,15 @@ export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
       {/* Bulk actions for finished case sets */}
       {finished.length > 0 && (
         <div style={{ position: 'relative' }}>
-          <BulkActionBar
-            selected={bulk.selected}
-            onDelete={handleBulkDelete}
-            onClear={bulk.clearAll}
-            busy={bulkBusy}
-            noun="case set"
-          />
+          {canEdit && (
+            <BulkActionBar
+              selected={bulk.selected}
+              onDelete={handleBulkDelete}
+              onClear={bulk.clearAll}
+              busy={bulkBusy}
+              noun="case set"
+            />
+          )}
         </div>
       )}
 

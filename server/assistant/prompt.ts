@@ -31,13 +31,14 @@ export function assistantLinks(projectId: string | null): AssistantLink[] {
   const p = `#/p/${encodeURIComponent(projectId)}`;
   out.push(
     { id: 'sessions', label: 'Sessions', href: `${p}/sessions` },
-    { id: 'workflows', label: 'Workflows', href: `${p}/sessions` },
-    { id: 'autofix', label: 'Auto-fix', href: `${p}/setup/autofix` },
-    { id: 'pipelines', label: 'Pipelines', href: `${p}/setup/pipelines` },
+    { id: 'workflows', label: 'Workflows', href: `${p}/automations` },
+    { id: 'autofix', label: 'Auto-fix', href: `${p}/autofix` },
+    { id: 'pipelines', label: 'Pipelines', href: `${p}/pipelines` },
     { id: 'knowledge', label: 'Knowledge', href: `${p}/knowledge` },
     { id: 'usage', label: 'Usage', href: '#/usage' },
     { id: 'vault', label: 'Vault', href: `${p}/vault` },
-    { id: 'setup', label: 'Setup', href: `${p}/setup` },
+    { id: 'setup', label: 'Project setup', href: `${p}/overview` },
+    { id: 'overview', label: 'Overview', href: `${p}/overview` },
     { id: 'new-session', label: 'Start a session', href: `${p}/sessions` },
   );
   return out;

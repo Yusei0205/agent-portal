@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon.jsx';
 import { FlagBadge } from '../components/FlagBadge.jsx';
 import { AiChoicePicker } from '../components/AiChoicePicker.jsx';
 import { EnvironmentBar, EnvironmentsEditor } from './SimulationEnvironments.jsx';
+import { useMayEdit } from '../lib/useProjectAccess.js';
 
 const SECTIONS = [
   { id: 'review', label: 'Review' },
@@ -79,6 +80,7 @@ function FlagList({ flags }) {
 // ── Review ────────────────────────────────────────────────────────────────────
 
 function OperationCard({ op, editable, onSavePath, busy, onMakeRule }) {
+  const canEdit = useMayEdit();
   const [path, setPath] = useState(op.path);
   useEffect(() => setPath(op.path), [op.path]);
   const needsPath = op.flags.some((f) => f.code === 'MISSING_PATH');
@@ -87,7 +89,7 @@ function OperationCard({ op, editable, onSavePath, busy, onMakeRule }) {
     <section className="card sim-op">
       <header className="sim-op-head">
         <span className="sim-method">{op.method}</span>
-        {editable ? (
+        {editable && canEdit ? (
           <div className="sim-path-edit">
             <input type="text"
               aria-label={`URL path for ${op.summary || op.operationId}`}
@@ -96,9 +98,11 @@ function OperationCard({ op, editable, onSavePath, busy, onMakeRule }) {
               onChange={(e) => setPath(e.target.value)}
               spellCheck={false}
             />
-            <button type="button" className="btn btn-sm" disabled={!dirty && !needsPath ? true : busy} onClick={() => onSavePath(op, path)}>
-              {needsPath ? 'Confirm path' : 'Save path'}
-            </button>
+            {canEdit && (
+              <button type="button" className="btn btn-sm" disabled={!dirty && !needsPath ? true : busy} onClick={() => onSavePath(op, path)}>
+                {needsPath ? 'Confirm path' : 'Save path'}
+              </button>
+            )}
           </div>
         ) : <code>{op.path}</code>}
         {op.secured && <span className="badge badge-neutral" title="Callers must send the client’s credential">Needs login token</span>}
@@ -125,7 +129,7 @@ function OperationCard({ op, editable, onSavePath, busy, onMakeRule }) {
               <li key={e.status} className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 <span className="badge badge-warn">{e.status}</span>
                 <span style={{ flex: 1, minWidth: 0 }}>{e.description || 'No description'}</span>
-                <button type="button" className="btn btn-sm" onClick={() => onMakeRule(op, e)}>Make a mock rule</button>
+                {canEdit && <button type="button" className="btn btn-sm" onClick={() => onMakeRule(op, e)}>Make a mock rule</button>}
               </li>
             ))}
           </ul>
@@ -190,6 +194,7 @@ function ChangesPanel({ data, projectId }) {
 
 /** Rules the document states in words: turned into checks by the AI step, confirmed by a person. */
 function BusinessRules({ data, ops, projectId, isDraft, reload, toast, onOpenVersion }) {
+  const canEdit = useMayEdit();
   const [ai, setAi] = useState({});
   const [running, setRunning] = useState(false);
   const [note, setNote] = useState(null);
@@ -230,9 +235,11 @@ function BusinessRules({ data, ops, projectId, isDraft, reload, toast, onOpenVer
         <div className="stack">
           <AiChoicePicker onChange={setAi} disabled={running} idPrefix="simrules" />
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn btn-sm btn-primary" disabled={running} onClick={suggest}>
-              <Icon name="sparkles" size={13} /> {running ? 'Asking the model…' : 'Turn them into checks with AI'}
-            </button>
+            {canEdit && (
+              <button type="button" className="btn btn-sm btn-primary" disabled={running} onClick={suggest}>
+                <Icon name="sparkles" size={13} /> {running ? 'Asking the model…' : 'Turn them into checks with AI'}
+              </button>
+            )}
             <span className="muted small">The result is saved as a new draft version for you to review. Nothing is applied until you confirm it.</span>
           </div>
         </div>
@@ -259,9 +266,9 @@ function BusinessRules({ data, ops, projectId, isDraft, reload, toast, onOpenVer
               </div>
               {isDraft && (
                 <div className="row" style={{ gap: 6 }}>
-                  {r.status !== 'confirmed' && <button type="button" className="btn btn-sm btn-primary" onClick={() => decide(r, 'confirmed')}>Confirm</button>}
-                  {r.status === 'confirmed' && <button type="button" className="btn btn-sm" onClick={() => decide(r, 'suggested')}>Undo</button>}
-                  <button type="button" className="btn-icon" aria-label={`Remove check: ${r.description}`} onClick={() => decide(r, 'removed')}><Icon name="trash" size={14} /></button>
+                  {r.status !== 'confirmed' && canEdit && <button type="button" className="btn btn-sm btn-primary" onClick={() => decide(r, 'confirmed')}>Confirm</button>}
+                  {r.status === 'confirmed' && canEdit && <button type="button" className="btn btn-sm" onClick={() => decide(r, 'suggested')}>Undo</button>}
+                  {canEdit && <button type="button" className="btn-icon" aria-label={`Remove check: ${r.description}`} onClick={() => decide(r, 'removed')}><Icon name="trash" size={14} /></button>}
                 </div>
               )}
             </li>
@@ -273,6 +280,7 @@ function BusinessRules({ data, ops, projectId, isDraft, reload, toast, onOpenVer
 }
 
 function ReviewPanel({ data, projectId, reload, toast, busy, setBusy, onOpenVersion }) {
+  const canEdit = useMayEdit();
   const ops = useMemo(() => operationsOf(data.spec), [data.spec]);
   const isDraft = data.version.status === 'draft';
   const missing = data.flags.some((f) => f.code === 'MISSING_PATH');
@@ -320,9 +328,11 @@ function ReviewPanel({ data, projectId, reload, toast, busy, setBusy, onOpenVers
                 : 'Check the items marked with the exclamation icon, then approve. Approving makes the simulation answer calls from this version.'}
             </p>
           </div>
-          <button type="button" className="btn btn-primary" disabled={busy || missing} onClick={approve} title={missing ? 'Enter the URL path first' : ''}>
-            <Icon name="check" size={14} /> Approve version {data.version.version}
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-primary" disabled={busy || missing} onClick={approve} title={missing ? 'Enter the URL path first' : ''}>
+              <Icon name="check" size={14} /> Approve version {data.version.version}
+            </button>
+          )}
         </div>
       ) : (
         <div className="card sim-approve ok">
@@ -522,6 +532,7 @@ function RuleDialog({ rule, ops, onClose, onSave }) {
 
 /** The records a stateful API remembers: seed them, see how many there are, clear them. */
 function DataCard({ data, projectId, toast }) {
+  const canEdit = useMayEdit();
   const base = `/api/projects/${projectId}/sim/apis/${data.api.id}/data`;
   const [collections, setCollections] = useState([]);
   const [open, setOpen] = useState(false);
@@ -562,14 +573,14 @@ function DataCard({ data, projectId, toast }) {
           <h3 className="sim-h3">Remembered data</h3>
           <p className="muted small" style={{ margin: '2px 0 0' }}>What this API has been given, for rules that look records up. “Try it” and test runs never change it.</p>
         </div>
-        <button type="button" className="btn btn-sm" onClick={() => setOpen((o) => !o)}>{open ? 'Cancel' : 'Add or replace records'}</button>
+        {canEdit && <button type="button" className="btn btn-sm" onClick={() => setOpen((o) => !o)}>{open ? 'Cancel' : 'Add or replace records'}</button>}
       </header>
       {collections.length === 0 && <p className="muted small">Nothing is remembered yet.</p>}
       {collections.map((c) => (
         <div key={c.name} className="row" style={{ gap: 10 }}>
           <code>{c.name}</code><span className="muted small">{c.count} record{c.count === 1 ? '' : 's'}</span>
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-sm" onClick={() => clear(c.name)}>Clear</button>
+          {canEdit && <button type="button" className="btn btn-sm" onClick={() => clear(c.name)}>Clear</button>}
         </div>
       ))}
       {open && (
@@ -587,6 +598,7 @@ function DataCard({ data, projectId, toast }) {
 }
 
 function RulesPanel({ data, projectId, reload, toast }) {
+  const canEdit = useMayEdit();
   const ops = useMemo(() => operationsOf(data.spec), [data.spec]);
   const [editing, setEditing] = useState(null); // null | {} (new) | rule
   const base = `/api/projects/${projectId}/sim/apis/${data.api.id}/rules`;
@@ -610,7 +622,7 @@ function RulesPanel({ data, projectId, reload, toast }) {
     <div className="stack">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <p className="muted small">Scripted answers. Use them for the cases you need to test: a rejection, an error, a slow reply.</p>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing({})}><Icon name="plus" size={13} /> New rule</button>
+        {canEdit && <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing({})}><Icon name="plus" size={13} /> New rule</button>}
       </div>
       {data.rules.length === 0 && <div className="card"><p className="muted">No rules yet. Calls are answered from the response fields with plausible values.</p></div>}
       {data.rules.map((r) => (
@@ -623,9 +635,9 @@ function RulesPanel({ data, projectId, reload, toast }) {
             )}
           </div>
           <div className="row" style={{ gap: 6 }}>
-            {r.needsReview && <button type="button" className="btn btn-sm btn-primary" onClick={() => confirmRule(r)}>Confirm</button>}
-            <button type="button" className="btn btn-sm" onClick={() => setEditing(r)}>Edit</button>
-            <button type="button" className="btn-icon" aria-label={`Delete ${r.name}`} onClick={() => remove(r)}><Icon name="trash" size={14} /></button>
+            {r.needsReview && canEdit && <button type="button" className="btn btn-sm btn-primary" onClick={() => confirmRule(r)}>Confirm</button>}
+            {canEdit && <button type="button" className="btn btn-sm" onClick={() => setEditing(r)}>Edit</button>}
+            {canEdit && <button type="button" className="btn-icon" aria-label={`Delete ${r.name}`} onClick={() => remove(r)}><Icon name="trash" size={14} /></button>}
           </div>
         </article>
       ))}
@@ -765,7 +777,7 @@ function AgentAccess({ projectId, approved }) {
           </div>
           <ol className="small muted sim-howto">
             <li>Create an API token (API access in the menu).</li>
-            <li>On Connect › Tools &amp; services, add a remote MCP server with this address and the header <code>Authorization: Bearer ap_…</code>. Turn on <em>allow writes</em> so the POST, PUT, PATCH and DELETE tools are offered too.</li>
+            <li>Under My sign-ins › Tools, add a remote MCP server with this address and the header <code>Authorization: Bearer ap_…</code>. Turn on <em>allow writes</em> so the POST, PUT, PATCH and DELETE tools are offered too.</li>
             <li>Start a session of this project: its agent now has the tools below.</li>
           </ol>
           {info && info.tools.length > 0 && (
@@ -791,6 +803,7 @@ const ANSWERED = {
 };
 
 function CallsPanel({ data, projectId, toast }) {
+  const canEdit = useMayEdit();
   const base = `/api/projects/${projectId}/sim/apis/${data.api.id}/calls`;
   const [log, setLog] = useState(null);
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -822,7 +835,7 @@ function CallsPanel({ data, projectId, toast }) {
         <label className="sim-check small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Refresh every 5 s</label>
         <button type="button" className="btn btn-sm" onClick={load}><Icon name="refresh" size={13} /> Refresh</button>
         {!confirming
-          ? <button type="button" className="btn btn-sm" disabled={log.calls.length === 0} onClick={() => setConfirming(true)}>Clear log</button>
+          ? canEdit && <button type="button" className="btn btn-sm" disabled={log.calls.length === 0} onClick={() => setConfirming(true)}>Clear log</button>
           : <span className="row" style={{ gap: 6 }}><span className="small">Clear the log?</span><button type="button" className="btn btn-sm btn-danger" onClick={clear}>Yes, clear</button><button type="button" className="btn btn-sm" onClick={() => setConfirming(false)}>No</button></span>}
       </div>
       <div className="sim-table-wrap">
@@ -864,6 +877,7 @@ function CallsPanel({ data, projectId, toast }) {
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 function SettingsPanel({ data, projectId, reload, toast }) {
+  const canEdit = useMayEdit();
   const a = data.api;
   const ops = useMemo(() => operationsOf(data.spec), [data.spec]);
   const [name, setName] = useState(a.name);
@@ -954,7 +968,7 @@ function SettingsPanel({ data, projectId, reload, toast }) {
           <span>Block calls that have no mock rule <span className="muted small">(otherwise they are answered from the response fields)</span></span>
         </label>
         {error && <p className="error-note" role="alert">{error}</p>}
-        <div><button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button></div>
+        <div>{canEdit && <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>}</div>
       </div>
 
       <EnvironmentsEditor data={data} projectId={projectId} reload={reload} toast={toast} />

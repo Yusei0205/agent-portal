@@ -17,6 +17,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { engineEnv } from '../agent/env-scrub.ts';
+import { anthropicModelFor, DEFAULT_ANTHROPIC_RUN_MODEL } from '../agent/anthropic-models.ts';
 
 // ── Bedrock client abstraction ────────────────────────────────────────────────
 
@@ -156,7 +158,7 @@ export async function pickTextEngine(userId: string | null, credentialId: string
   if (!userId) return null;
   if (credentialId === 'codex-account') {
     const { hasCodexLogin } = await import('../codex-auth.ts');
-    if (!await hasCodexLogin(userId)) throw new Error('Connect your ChatGPT account in Agent sign-ins.');
+    if (!await hasCodexLogin(userId)) throw new Error('Connect your ChatGPT account in My sign-ins › AI engines.');
     return 'codex';
   }
   const { getCredentialsRepository } = await import('../repositories/credentials.ts');
@@ -227,7 +229,7 @@ async function callKiroViaRunner(
 
   const env = await resolveCredentialEnv('kiro', userId, row.id);
   const token = kiroTokenFromEnv(env);
-  if (!token.accessToken) throw new Error('The Kiro credential has no valid token. Sign in again under Credentials.');
+  if (!token.accessToken) throw new Error('The Kiro credential has no valid token. Sign in again under My sign-ins › AI engines.');
 
   // A minimal run context: nothing to approve, nothing shown live. The reply comes back as text parts.
   const ctx = {
@@ -330,8 +332,8 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   const personalEnv = settings.provider.mode === 'demo' ? await resolveCredentialEnv('claude-code', createdBy, credentialId) : null;
   if (settings.provider.mode === 'demo' && !personalEnv?.CLAUDE_CODE_USE_BEDROCK && !personalEnv?.ANTHROPIC_API_KEY && !personalEnv?.CLAUDE_CODE_OAUTH_TOKEN) {
     throw new Error(
-      'No AI provider configured. Set up an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI ' +
-      'in Settings to use this feature.',
+      'No AI provider configured. Add your own sign-in in My sign-ins › AI engines, or ask an admin to set up ' +
+      'an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI in Settings.',
     );
   }
 
@@ -398,7 +400,10 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   }
 
   // ── 2. Resolve credential env (user cred first, then portal fallback) ─────
-  const env = personalEnv ?? await resolveCredentialEnv('claude-code', createdBy, credentialId);
+  // A Kiro portal keeps doing text work itself unless the person chose, or marked as default, their own Claude sign-in.
+  const own = settings.provider.mode !== 'kiro' || credentialId
+    || (createdBy && await (await import('../repositories/credentials.ts')).getCredentialsRepository().getDefaultByUserAndEngine(createdBy, 'claude-code'));
+  const env = personalEnv ?? await resolveCredentialEnv('claude-code', own ? createdBy : null, credentialId);
 
   // ── 2a. Claude plan sign-in: Claude Code, never the Messages API (no tools, one turn, text only) ──
   // A default (unchosen) plan with images keeps the earlier routing, so image requests are not refused.
@@ -425,7 +430,11 @@ Reply with the requested output only: no explanation, no markdown fences, no que
     return callKiroCli({ ...kiroCall, model: settings.defaultModel, kiroApiKeyEnc: settings.kiroApiKeyEnc });
   }
 
-  const modelId = modelOverride || (settings.defaultModel ? settings.defaultModel : null);
+  // A demo or Kiro portal has no Claude model setting, and its default may be a Kiro or Bedrock name: an API key gets the
+  // model its sessions would.
+  const chosen = modelOverride || settings.defaultModel || null;
+  const modelId = (settings.provider.mode === 'demo' || settings.provider.mode === 'kiro') && env.ANTHROPIC_API_KEY && !env.CLAUDE_CODE_USE_BEDROCK
+    ? anthropicModelFor(chosen) ?? DEFAULT_ANTHROPIC_RUN_MODEL : chosen;
 
   if (!modelId) {
     throw new Error(
@@ -475,8 +484,8 @@ Reply with the requested output only: no explanation, no markdown fences, no que
   const apiKey = env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error(
-      'No AI provider configured. Set up an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI ' +
-      'in Settings, or add a personal credential.',
+      'No AI provider configured. Add your own sign-in in My sign-ins › AI engines, or ask an admin to set up ' +
+      'an Anthropic API key, Bedrock, LiteLLM, or Kiro CLI in Settings.',
     );
   }
 
@@ -537,7 +546,7 @@ async function materialiseKiroIdc(env: Record<string, string>): Promise<{ env: N
   const os = await import('node:os');
   const path = await import('node:path');
   const token = env[c.IDC_TOKEN_KEY] ? String(env[c.IDC_TOKEN_KEY]) : '';
-  if (!token) throw new Error('This Kiro sign-in has no token. Sign in again in Connect › Agent sign-ins, or choose another provider.');
+  if (!token) throw new Error('This Kiro sign-in has no token. Sign in again in My sign-ins › AI engines, or choose another provider.');
   const region = String(env[c.IDC_REGION_KEY] ?? 'us-east-1');
   const expiresAt = String(env[c.IDC_EXPIRY_KEY] ?? new Date(Date.now() + 28_800_000).toISOString());
   const tmpHome = await fsp.mkdtemp(path.join(os.tmpdir(), 'portal-kiro-text-'));
@@ -558,7 +567,7 @@ async function materialiseKiroIdc(env: Record<string, string>): Promise<{ env: N
     });
     authTmpDir = db.tmpDir;
     return {
-      env: _buildKiroListChildEnv(env, tmpHome, process.env, db.dbPath),
+      env: _buildKiroListChildEnv(env, tmpHome, engineEnv('kiro', env), db.dbPath),
       cleanup: async (credentialId) => {
         if (authTmpDir && credentialId) {
           try { // kiro-cli may have refreshed the token: keep the new one
@@ -665,7 +674,7 @@ async function runKiroCli(call: KiroCall, write: { dir: string; file: string } |
     ...modelArgs, ...(effort ? ['--effort', effort] : []),
   ]);
 
-  const childEnv: NodeJS.ProcessEnv = { ...(baseEnv ?? process.env) };
+  const childEnv: NodeJS.ProcessEnv = { ...(baseEnv ?? engineEnv('kiro')) };
   if (apiKey) childEnv.KIRO_API_KEY = apiKey;
   else if (kiroApiKeyEnc) {
     try {

@@ -15,8 +15,8 @@ describe('catActions', () => {
     assert.equal(byId.start.href, '#/p/p1/sessions');
     assert.equal(byId.start.after, 'new-session');
     assert.equal(byId.inbox.href, '#/inbox');
-    assert.equal(byId.autofix.href, '#/p/p1/setup/autofix');
-    assert.equal(byId.pipelines.href, '#/p/p1/setup/pipelines');
+    assert.equal(byId.autofix.href, '#/p/p1/autofix');
+    assert.equal(byId.pipelines.href, '#/p/p1/pipelines');
     assert.equal(byId.knowledge.href, '#/p/p1/knowledge');
   });
   it('offers only what exists outside a project: no project actions', () => {

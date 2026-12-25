@@ -2,7 +2,8 @@
  * Finalize helpers for the runners (server/agent/runner-finalize.ts): find what a session changed in a repository,
  * pick a branch name, check protected branches, and push one new branch.
  *
- * Shared with the runner build (agent-runner/build.mjs copies it into shared/), so it imports only node: modules.
+ * Shared with the runner build (agent-runner/build.mjs copies it into shared/), so it imports only node: modules and
+ * ./runner-repos.ts, which is copied with it.
  * Every git call goes through execFile with an argument array (never a shell), and nothing here ever forces a push.
  */
 
@@ -11,6 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pushToOrigin } from './runner-repos.ts';
 
 /** One changed file: lines added and removed against the base (0 and 0 for a binary file). */
 export interface ChangedPath { path: string; added: number; removed: number }
@@ -657,7 +659,10 @@ export async function pushBranch(opts: {
 
   await testBeforePush(repoDir, branch);
   // Exactly that commit, to this branch only: no tag or other ref of the same name, no configured push refspecs, no tags.
-  await legacyRunGit(repoDir, ['-c', 'push.followTags=false', 'push', '--no-verify', '--no-follow-tags', 'origin', `${sha}:refs/heads/${branch}`], env);
+  await pushToOrigin(
+    (remote) => legacyRunGit(repoDir, ['-c', 'push.followTags=false', 'push', '--no-verify', '--no-follow-tags', remote, `${sha}:refs/heads/${branch}`], env),
+    async () => (await legacyRunGit(repoDir, ['config', '--get', 'remote.origin.url'], local)).stdout,
+  );
   return { sha };
 }
 

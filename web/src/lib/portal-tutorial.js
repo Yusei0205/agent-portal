@@ -3,12 +3,12 @@ export const TUTORIAL_LESSONS = [
   { id: 'project', title: 'Find your project', icon: 'projects', screen: 'Your project', page: { tab: 'projects' }, topics: ['getting-started', 'navigation'], steps: [
     { label: 'Project picker', text: 'Open the project picker at the top of the left menu.', result: 'This is where you switch projects or create a new one.', example: 'Choose a project' },
     { label: 'Choose a project', text: 'Choose the project you want to work on.', result: 'Sessions, files and reviews now belong to this project.', example: 'Example project' },
-    { label: 'Advanced', text: 'Switch to Advanced to reveal setup and specialist tools.', result: 'Workspaces, Connections, Agent setup and Tests become visible.', example: 'Simple / Advanced' },
+    { label: 'Left menu', text: 'Choose a place under Project or Portal in the left menu.', result: 'The links above a page move between the pages of that place.', example: 'Work · Quality · Library' },
   ] },
-  { id: 'connect', title: 'Connect your tools', icon: 'plug', screen: 'Setup', page: { tab: 'config', sub: 'sign-ins' }, topics: ['agent-setup', 'connections', 'workspaces'], steps: [
-    { label: 'Agent setup', text: 'Add your engine sign-in under Agent setup → Sign-ins.', result: 'Engines need their CLI on the portal server. Kiro checks PATH and Windows installation folders; its desktop editor is separate.', example: 'Sign-ins → Add sign-in' },
-    { label: 'Connections', text: 'Connect your Git host under Connections → Git connections.', result: 'The code connection gives access to repositories; it is separate from your AI sign-in.', example: 'Git connections → GitHub' },
-    { label: 'Workspaces', text: 'Create a GitHub repository or add one under Repositories. Initialize it if empty.', result: 'Once ready, group it in a workspace and select it for your session.', example: 'Add repositories → Create repository' },
+  { id: 'connect', title: 'Connect your tools', icon: 'plug', screen: 'My sign-ins', page: { tab: 'config', sub: 'sign-ins' }, topics: ['agent-setup', 'connections', 'workspaces'], steps: [
+    { label: 'AI engines', text: 'Add your engine sign-in under My sign-ins → AI engines.', result: 'Engines need their CLI on the portal server. Kiro checks PATH and Windows installation folders; its desktop editor is separate.', example: 'AI engines → Add sign-in' },
+    { label: 'Git', text: 'Connect your Git host under My sign-ins → Git.', result: 'The code connection gives access to repositories; it is separate from your AI sign-in.', example: 'Git → GitHub' },
+    { label: 'Repositories', text: 'Create a GitHub repository or add one under Project settings → Repositories. Initialize it if empty.', result: 'Once ready, put it in a named group and select the group for your session.', example: 'Add repositories → Create repository' },
   ] },
   { id: 'context', title: 'Share useful context', icon: 'knowledge', screen: 'Knowledge & files', page: { tab: 'knowledge', project: true }, topics: ['knowledge', 'vault', 'project-memory'], steps: [
     { label: 'Documents', text: 'Upload requirements, or choose Build from repositories in Knowledge.', result: 'The agent can use your requirements and system documentation.', example: 'requirements.md' },
@@ -16,9 +16,9 @@ export const TUTORIAL_LESSONS = [
     { label: 'Vault', text: 'Keep shared files in Vault. Attach task-specific files in the session.', result: 'Reusable files are available to future work in this project.', example: 'Team vault / test-data.csv' },
   ] },
   { id: 'session', title: 'Start a session', icon: 'terminal', screen: 'New session', page: { tab: 'sessions', project: true }, topics: ['sessions', 'inbox'], steps: [
-    { label: 'Workspace & engine', text: 'Open Sessions → New session. Pick your workspace and a usable engine.', result: 'Check the sign-in, model and permissions. Workspaces can preselect AI review and merge, which also trusts all tools.', example: 'Example workspace · Available engine' },
+    { label: 'Group & engine', text: 'Open Sessions → New session. Pick your group of repositories and a usable engine.', result: 'Check the sign-in, model and permissions. A group can preselect AI review and merge, which also trusts all tools.', example: 'Example group · Available engine' },
     { label: 'Goal', text: 'Describe one task and what a successful result looks like.', result: 'Example: “Fix invalid email validation and run the relevant tests.”', example: 'Fix email validation. Run tests.' },
-    { label: 'Autonomous delivery', text: 'Tick “AI may review, fix, verify and merge” to let the agent deliver the task.', result: 'Tool calls are allowed. The portal opens a PR; a fresh reviewer fixes what it finds; it merges only with recorded proof of passing CI on the reviewed commit.', example: 'Task → PR → Review → Checks → Merge' },
+    { label: 'Autonomous delivery', text: 'Tick “AI may review, fix, verify and merge” to let the agent deliver the task.', result: 'Tool calls are allowed. The portal opens a PR; a fresh reviewer fixes what it finds; it merges only with recorded proof of passing CI on the reviewed commit, or of the reviewer’s own checks where the project allows it.', example: 'Task → PR → Review → Checks → Merge' },
   ] },
   { id: 'inspect', title: 'Follow the work', icon: 'activity', screen: 'Session workspace', page: { tab: 'sessions', project: true }, topics: ['sessions', 'delegation'], steps: [
     { label: 'Attachments', text: 'Use the paperclip or drop a file onto the conversation. Wait for Attached, then send.', result: 'The message keeps the filename, size and a download link. Images have previews.', example: 'Attached → Send → Uploaded' },
@@ -37,14 +37,14 @@ export const TUTORIAL_LESSONS = [
     { label: 'Publish', text: 'Save the draft, then publish a version.', result: 'A workflow needs a published version before it can run.', example: 'Save draft → Publish version' },
     { label: 'Run', text: 'Enter a request in Runs and start the published workflow.', result: 'Follow its steps and answer approvals. Use Loop specs for schedules and webhooks.', example: 'Request: ABC-123 → Run' },
   ] },
-  { id: 'create', title: 'Create something useful', icon: 'sparkles', screen: 'Create', page: { tab: 'create', project: true }, topics: ['create', 'blueprints', 'cost-reviews'], steps: [
+  { id: 'create', title: 'Create something useful', icon: 'sparkles', screen: 'Library', page: { tab: 'create', sub: 'diagrams', project: true }, topics: ['create', 'blueprints', 'cost-reviews'], steps: [
     { label: 'Choose output', text: 'Choose a diagram, document, deck, video, blueprint or cost review.', result: 'Blueprints explain or design a system. Cost reviews estimate AWS costs.', example: 'Diagrams · Documents · Blueprints' },
     { label: 'Add sources', text: 'Choose repositories and documents. Describe the audience and purpose.', result: 'For cost reviews, include workload and region; inspect assumptions in the result.', example: 'Repository + Requirements + Brief' },
-    { label: 'Video', text: 'Open Video → AI director. Try “An orca swimming peacefully with music” and click Generate video.', result: 'Play the local MP4. Open Scene code on a programmed shot to see the animation.', example: 'An orca swimming peacefully with music' },
+    { label: 'Video', text: 'Under Library → Decks and video, open Video → AI director. Try “An orca swimming peacefully with music” and click Generate video.', result: 'Play the local MP4. Open Scene code on a programmed shot to see the animation.', example: 'An orca swimming peacefully with music' },
     { label: 'Review & download', text: 'Inspect the output, correct it if needed, then download or share it.', result: 'For screenshot user guides, use the User guide type with the cloud browser enabled.', example: 'Inspect → Refine → Download' },
   ] },
   { id: 'services', title: 'Use external services', icon: 'ticket', screen: 'Connected services', page: { tab: 'connect', sub: 'tools' }, topics: ['tickets', 'mail', 'connections', 'api-access'], steps: [
-    { label: 'Connect service', text: 'Open Connections → Tools & services and connect the service you need.', result: 'Check the selected project and allowed operations.', example: 'Jira · Gmail · MCP tools' },
+    { label: 'Connect service', text: 'Open My sign-ins → Tools and connect the service you need.', result: 'Check the selected project and allowed operations.', example: 'Jira · Gmail · MCP tools' },
     { label: 'Tickets & mail', text: 'Start a session from a ticket, or summarise mail from the Mail page.', result: 'Review mail drafts and recipients before explicitly sending them.', example: 'Ticket → Session → Review' },
     { label: 'API access', text: 'Create a scoped API token if a script needs portal access.', result: 'Keep the token secret and grant only the access the script needs.', example: 'API access → Access scope' },
   ] },

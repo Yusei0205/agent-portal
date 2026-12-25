@@ -123,6 +123,8 @@ export interface IterationOutcome {
   runId?: string;
   /** Whether the checks passed, when there were any (read from the run's check-result event when not given). */
   checkPassed?: boolean | null;
+  /** The tool whose approval expired in this run, if one did. */
+  unanswered?: string;
 }
 
 /** The check result a run reported, or null when it ran none. */
@@ -176,6 +178,7 @@ export async function afterRun(workflowId: string, outcome: IterationOutcome): P
     summaries: state.summaries,
     status,
     runFailed: outcome.failed,
+    unanswered: outcome.unanswered,
     checkPassed,
     minutesElapsed: (Date.now() - Date.parse(state.startedAt)) / 60_000,
   }, state.rules);

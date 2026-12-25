@@ -30,7 +30,7 @@ const RECIPE_FILE = /^workflows\/([^/]+)\.(json|ya?ml)$/i;
 
 export function flowFolderHint(engine: string): string {
   const f = FOLDERS[engine];
-  return f ? `Agent setup › ${f[0].toUpperCase()}${f.slice(1)}: workflows/<name>.yaml` : 'Agent setup';
+  return f ? `My sign-ins › Agent files › ${f[0].toUpperCase()}${f.slice(1)}: workflows/<name>.yaml` : 'My sign-ins › Agent files';
 }
 
 /** Every recipe of the session owner for the session's engine, by name. */

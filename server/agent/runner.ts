@@ -185,7 +185,7 @@ const fireHook = fireRunLifecycleHook;
 
 // ── Fingerprinting (FR-GUARD-8) ───────────────────────────────────────────────
 // The helpers live in tool-policy.ts so the AgentCore runners use the same code.
-import { inputFingerprint, rememberKey, approvalView, trustCovers } from './tool-policy.ts';
+import { inputFingerprint, rememberKey, approvalView, approvalFile, trustCovers } from './tool-policy.ts';
 export { inputFingerprint, rememberKey, MAX_REVIEWABLE_COMMAND } from './tool-policy.ts';
 
 /**
@@ -559,6 +559,15 @@ export async function executeRun(runId: string, workflowId: string): Promise<voi
       engineSessionId: resumableEngineSessionId(workflow),
     };
 
+    // A review may write its own result files in its folder without asking; an explicit portal rule still comes first.
+    if (workflow.kind === 'review') {
+      const folder = workDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      agentRun.permissions = { ...permissions, rules: [...permissions.rules, {
+        id: 'review-result-files', pattern: `^(Write|Edit|MultiEdit) (${folder}/|/.*/work/|\\./)?(findings|review|output)\\.(json|md)$`,
+        category: null, action: 'allow', scope: 'untrusted', reason: null,
+      } as (typeof permissions.rules)[number]] };
+    }
+
     // Set up the run's approval map
     const runApprovals = new Map<string, PendingApproval>();
     pendingApprovals.set(runId, runApprovals);
@@ -840,7 +849,7 @@ ${portalToolsBriefing({
       // A cloud check can still be queued behind earlier stream events.
       if (agentRun.runnerChecks?.length) await _runEventChain.get(runId);
       let decision: Awaited<ReturnType<typeof loopAfterRun>> = null;
-      try { decision = await loopAfterRun(workflowId, { result, failed: false, runId }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
+      try { decision = await loopAfterRun(workflowId, { result, failed: false, runId, unanswered: unanswered.get(pendingApprovals.get(runId)!) }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
       // Without a decision (afterRun failed) no next iteration was started, so the session has ended.
       if (wfFinished) fireHook(workflowId, runId, 'done', { loopEnded: decision ? decision.action === 'stop' : true });
     } else if (runFinished) {
@@ -943,7 +952,7 @@ ${portalToolsBriefing({
       console.error(`[runner] Run ${runId} failed:`, e);
       if (loopState) {
         let decision: Awaited<ReturnType<typeof loopAfterRun>> = null;
-        try { decision = await loopAfterRun(workflowId, { result: msg, failed: true }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
+        try { decision = await loopAfterRun(workflowId, { result: msg, failed: true, unanswered: unanswered.get(pendingApprovals.get(runId)!) }); } catch (e2) { console.error('[loop] afterRun failed:', e2); }
         if (failedHookDetail) fireHook(workflowId, runId, 'failed', { ...failedHookDetail, loopEnded: decision ? decision.action === 'stop' : true });
       }
     }
@@ -980,6 +989,9 @@ ${portalToolsBriefing({
 
 // ── Approval wait ─────────────────────────────────────────────────────────────
 
+/** Runs in which an approval expired, with the tool that was waiting (keyed on the run's own approval map). */
+const unanswered = new WeakMap<Map<string, PendingApproval>, string>();
+
 async function awaitApproval(
   runId: string,
   workflowId: string,
@@ -994,8 +1006,16 @@ async function awaitApproval(
 
   // Fingerprint — the approver must send this back so the call that runs is always the one they saw.
   const hash = inputFingerprint(toolName, toolInput);
-  const remember = rememberKey(toolName, toolInput);
+  // Nobody answered an earlier question of this run: asking again would only use up the run's time.
+  if (unanswered.has(runApprovals)) {
+    const message = `Nobody answered an earlier approval in this run, so "${toolName}" was declined without asking. Finish now and say in your answer what was not approved. A new message from the person asks again.`;
+    emitRunEvent(runId, run.projectId, workflowId, 'status', { text: message });
+    return { decision: 'deny', remember: false, message, expired: true };
+  }
+  const remember = rememberKey(toolName, toolInput, run.workDir);
   const view = approvalView(toolInput);
+  // A cloud run's paths are its own machine's: there is no folder here to compare them with.
+  const file = approvalFile(toolName, toolInput, runsOnAgentCore(run.engine) ? null : run.workDir);
 
   // Expiry: forgotten approvals must not hold a run (and an AgentCore microVM) for ever.
   const settings = getSettings();
@@ -1005,6 +1025,7 @@ async function awaitApproval(
   const payload = {
     toolName,
     input: view,
+    file,
     inputHash: hash,
     rememberScope: remember.scope,
     rememberLabel: remember.label.slice(0, 300),
@@ -1031,7 +1052,7 @@ async function awaitApproval(
   // Uses createInboxItem which also emits inbox.created to the project channel.
   await createInboxItem({
     type: 'approval',
-    payload: { inputId, toolName, toolInput: view, inputHash: hash },
+    payload: { inputId, toolName, toolInput: view, file, inputHash: hash },
     projectId: run.projectId ?? null,
     workflowId: workflowId ?? null,
     runId: runId ?? null,
@@ -1050,6 +1071,7 @@ async function awaitApproval(
     inputId,
     toolName,
     toolInput: JSON.stringify(toolInput),
+    file,
     inputHash: hash,
     expiresAt,
   });
@@ -1097,6 +1119,7 @@ async function awaitApproval(
           status: 'expired', answered_at: now(), run_id: runId,
         }).then((changed) => {
           if (!changed) return;
+          unanswered.set(runApprovals, toolName);
           runApprovals.delete(inputId);
           if (run.projectId) emit(run.projectId, { type: 'input.resolved', inputId, status: 'expired' });
           emitRunEvent(runId, run.projectId, workflowId, 'approval-expired', { inputId, minutes });
@@ -1177,7 +1200,7 @@ async function populateRepoWorkDirs(
     const refCloneDir = repoRefDir(slug, repoName);
 
     if (String(repo.status) !== 'ready' || !fs.existsSync(path.join(refCloneDir, '.git'))) {
-      throw new Error(`Repository "${repoName}" is not ready (status: ${repo.status}). Sync it in Workspaces → Repositories, then try again.`);
+      throw new Error(`Repository "${repoName}" is not ready (status: ${repo.status}). Sync it in Project settings → Repositories, then try again.`);
     }
 
     try {

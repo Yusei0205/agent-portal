@@ -119,6 +119,12 @@ describe('project deployment and security checklists', () => {
     await assert.rejects(writeChecklist(projectId, current, next), ChecklistConflict);
   });
 
+  it('lets a scan go on when only the portal rewrote the checklist since the page was loaded', async () => {
+    const seen = (await get()).checklist.revision;
+    assert.equal((await generate(seen)).status, 200);
+    assert.equal((await generate(seen)).status, 200);
+  });
+
   it('exports saved JSON and Markdown with evidence, provider and review information', async () => {
     const json = await fetchJson(baseUrl, `${url()}/export?format=json`, { cookie });
     assert.equal(json.status, 200);

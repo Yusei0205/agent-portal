@@ -59,6 +59,8 @@ export function terminalGitEnv(repos: RunnerRepo[]): Record<string, string> {
       // Clear saved headers, then apply this repository's current connection only.
       entries.push([`http.${scope}.extraHeader`, '']);
       for (const header of headers) entries.push([`http.${scope}.extraHeader`, header]);
+      // As buildGitEnv: a sign-in is never carried on to where the host redirects.
+      if (headers.length) entries.push([`http.${scope}.followRedirects`, 'false']);
     }
   }
   return Object.fromEntries([['GIT_TERMINAL_PROMPT', '0'], ['GIT_CONFIG_COUNT', String(entries.length)],

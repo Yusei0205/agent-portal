@@ -24,7 +24,7 @@ import { getDb, one } from '../server/db.ts';
 import { generateId, now } from '../server/util.ts';
 import { insert } from '../server/db.ts';
 import { inputFingerprint, rememberKey, MAX_REVIEWABLE_COMMAND } from '../server/agent/runner.ts';
-import { trustCovers } from '../server/agent/tool-policy.ts';
+import { trustCovers, approvalFile } from '../server/agent/tool-policy.ts';
 import { setConfig } from '../server/config.ts';
 import type { Config } from '../server/config.ts';
 import { pendingApprovals, resolveApproval, type PendingApproval } from '../server/agent/approvals.ts';
@@ -163,10 +163,20 @@ describe('Approval utility functions', () => {
     assert.equal(r.label, 'docs.example.com');
   });
 
+  it('rememberKey scopes a skill to that skill and its arguments', () => {
+    assert.notEqual(rememberKey('Skill', { skill: 'a' }).key, rememberKey('Skill', { skill: 'b' }).key);
+  });
+
   it('rememberKey falls back to tool for other tools', () => {
-    const r = rememberKey('Read', { file_path: 'foo.txt' });
+    const r = rememberKey('Write', { file_path: 'foo.txt' });
     assert.equal(r.scope, 'tool');
-    assert.equal(r.key, 'Read');
+    assert.equal(r.key, 'Write');
+  });
+
+  it('rememberKey scopes a read to the file that was approved', () => {
+    const r = rememberKey('Read', { file_path: 'foo.txt' }, process.cwd());
+    assert.equal(r.scope, 'command');
+    assert.ok(r.key.endsWith('foo.txt'));
   });
 
   it('MAX_REVIEWABLE_COMMAND is 20000', () => {
@@ -815,5 +825,24 @@ describe('trustCovers: what Trust tools may release once turned on', () => {
     assert.equal(trustCovers({ ...base, toolName: 'Bash', input: { command: 'ls', reason: 'needs write access outside the sandbox' } }), false);
     const block = { id: 'b', pattern: '^cdk deploy', category: null, action: 'block' as const, scope: 'always' as const, reason: null };
     assert.equal(trustCovers({ ...base, rules: [block], toolName: 'Bash', input: { command: 'cdk deploy' } }), false);
+  });
+});
+
+describe('the file an approval card names', () => {
+  it('names every file of a patch, both names of a rename, and marks what is outside', () => {
+    const work = path.resolve(os.tmpdir(), 'card-run');
+    const changes = [{ path: path.join(work, 'a, b.txt') }, { path: 'old.txt', kind: { move_path: '/elsewhere/new\u202e.txt' } }];
+    assert.equal(approvalFile('Write', { file_path: 'joined', changes }, work),
+      `a, b.txt, old.txt, ${path.resolve('/elsewhere')}${path.sep}new\\u202e.txt (outside the session folder)`);
+  });
+
+  it('marks a link that leads nowhere, by the path as given', () => {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'card-link-'));
+    fs.symlinkSync(path.join(work, 'missing'), path.join(work, 'gone'), 'junction');
+    assert.equal(approvalFile('Write', { file_path: 'gone/a.txt' }, work), 'gone/a.txt (a link that leads nowhere)');
+  });
+
+  it('says that a cloud run\'s files are not checked', () => {
+    assert.equal(approvalFile('Write', { file_path: '/work/a.txt' }, null), '/work/a.txt (on the cloud machine, not checked against the session folder)');
   });
 });

@@ -21,6 +21,7 @@ import { getGitReposRepository } from './repositories/git-repos.ts';
 import { resolveCreateAi, type CreateAi } from './create-ai.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { notResultDir } from './agent/runner-files.ts';
 import { router, sendJson } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
 import type { Row } from './db.ts';
@@ -511,7 +512,7 @@ function findMermaidFile(workDir: string): string | null {
   const walk = (dir: string, depth: number): string | null => {
     if (depth > 5) return null;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (['.git', 'node_modules', 'repos'].includes(entry.name)) continue;
+      if (entry.isDirectory() && notResultDir(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         const found = walk(full, depth + 1);
@@ -530,7 +531,7 @@ function findDrawioFile(workDir: string): string | null {
   const walk = (dir: string, depth: number): string | null => {
     if (depth > 5) return null;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (['.git', 'node_modules', 'repos'].includes(entry.name)) continue;
+      if (entry.isDirectory() && notResultDir(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         const found = walk(full, depth + 1);

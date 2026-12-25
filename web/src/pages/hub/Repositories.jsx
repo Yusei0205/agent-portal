@@ -7,22 +7,18 @@ import { useToast, ToastShelf } from '../../components/Toast.jsx';
 import { ModuleLayout } from '../../components/ModuleLayout.jsx';
 import { NewSessionDialog } from '../sessions/NewSessionDialog.jsx';
 import { syncGoal } from '../../lib/repoSync.js';
+import { isRepoInProgress, useRepoProgress, withProgress } from '../../lib/useRepoProgress.js';
 import { GraphExcludes } from './GraphExcludes.jsx';
 import { AddReposModal } from './AddRepositories.jsx';
+import { REPO_STATES } from '../../components/RepoState.jsx';
 import { WorkspacesList } from '../Workspaces.jsx';
+import { useCanEdit } from '../../lib/useProjectAccess.js';
+import { useMayEdit } from '../../lib/useProjectAccess.js';
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
-const STATUS_CLASS = {
-  new:     'badge-neutral',
-  cloning: 'badge-info',
-  syncing: 'badge-info',
-  ready:   'badge-success',
-  error:   'badge-error',
-};
-
 function StatusBadge({ status }) {
-  const cls = STATUS_CLASS[status] || 'badge-neutral';
+  const cls = REPO_STATES[status]?.[1] || 'badge-neutral';
   return <span className={`badge ${cls}`}>{status}</span>;
 }
 
@@ -31,11 +27,6 @@ function StatusBadge({ status }) {
 const PHASE_ORDER = ['connecting','counting','compressing','receiving','resolving','checkout','finalizing'];
 const STEP_PHASES = ['connecting','receiving','resolving','checkout'];
 const STEP_LABELS = { connecting:'Connecting', receiving:'Receiving', resolving:'Resolving', checkout:'Checkout' };
-
-/** True while any operation (clone or re-sync) is running on this repo. */
-function isRepoInProgress(r) {
-  return r.status === 'cloning' || r.status === 'syncing' || r.progress != null;
-}
 
 /** "45s" or "1m 12s" since startedAt ISO string. */
 function formatElapsed(startedAt) {
@@ -49,7 +40,7 @@ function formatElapsed(startedAt) {
  * Compact progress bar shown inside a repo card while cloning/syncing.
  * Respects prefers-reduced-motion for the indeterminate animation.
  */
-function RepoProgressBar({ repoName, progress }) {
+export function RepoProgressBar({ repoName, progress }) {
   const [elapsed, setElapsed] = useState(() => formatElapsed(progress.startedAt));
 
   useEffect(() => {
@@ -111,9 +102,9 @@ function RepoProgressBar({ repoName, progress }) {
 }
 const FILTERS = [
   { id: 'all', label: 'All', matches: () => true },
-  { id: 'ready', label: 'Ready', matches: (r) => r.status === 'ready' && !isRepoInProgress(r) },
+  { id: 'ready', label: 'Ready', matches: (r) => r.status === 'ready' },
   { id: 'failed', label: 'Failed', matches: (r) => r.status === 'error' },
-  { id: 'working', label: 'Working', matches: isRepoInProgress },
+  { id: 'working', label: 'Working', matches: (r) => r.status === 'cloning' || r.status === 'syncing' },
 ];
 
 function InitializeRepository({ projectId, repo, onStarted }) {
@@ -152,6 +143,7 @@ function InitializeRepository({ projectId, repo, onStarted }) {
  * @param {{ projectId: string, repo: { id: string, name: string }, toast: Function }} props
  */
 function RepoCodeGraph({ projectId, repo, toast }) {
+  const canEdit = useMayEdit();
   const [state, setState] = useState(undefined); // undefined: loading; { status, unavailable, defaultBranch, built }
   const [busy, setBusy] = useState(false);
   const [branch, setBranch] = useState(''); // '' = the repository's default branch
@@ -253,10 +245,12 @@ function RepoCodeGraph({ projectId, repo, toast }) {
       {!running && st?.state === 'failed' && <span className="small" style={{ color: "var(--danger)" }}>failed: {st.message}</span>}
       {!running && !st && <span className="muted">not built{shown ? ` for ${shown}` : ''}. Sessions read the code as usual.</span>}
       {canBuild && (
-        <button type="button" className="btn btn-sm" style={{ marginLeft: '0.5em' }} onClick={build} disabled={busy || running}
-          aria-label={`${st?.state === 'ready' ? 'Update' : 'Build'} the code graph of ${repo.name}${shown ? ` (${shown})` : ''}`}>
-          {running ? 'Building…' : st?.state === 'ready' ? 'Update graph' : st?.state === 'failed' ? 'Try again' : 'Build graph'}
-        </button>
+        canEdit && (
+          <button type="button" className="btn btn-sm" style={{ marginLeft: '0.5em' }} onClick={build} disabled={busy || running}
+            aria-label={`${st?.state === 'ready' ? 'Update' : 'Build'} the code graph of ${repo.name}${shown ? ` (${shown})` : ''}`}>
+            {running ? 'Building…' : st?.state === 'ready' ? 'Update graph' : st?.state === 'failed' ? 'Try again' : 'Build graph'}
+          </button>
+        )
       )}
       {!canBuild && !st && <span className="muted small"> {state.unavailable}</span>}
     </p>
@@ -298,6 +292,7 @@ function RepoCodeGraph({ projectId, repo, toast }) {
  * @param {{ projectId: string, selectedId?: string }} props
  */
 export function Repositories({ projectId, selectedId }) {
+  const canEdit = useCanEdit(projectId);
   const [repos, setRepos] = useState(null);
   const [error, setError] = useState(null);
   const [filter, setFilter] = useState('all');
@@ -326,97 +321,41 @@ export function Repositories({ projectId, selectedId }) {
   const [liveMessage, setLiveMessage] = useState('');  // aria-live announcement text
 
   // ── Progress polling ─────────────────────────────────────────────────────
-  // anyInProgress flips true → false as repos finish, which both starts and
-  // stops the effect.  Visibility pausing and cleanup are handled inside.
+  // anyInProgress flips true → false as repos finish, which both starts and stops it.
   const anyInProgress = (repos ?? []).some(isRepoInProgress);
 
-  useEffect(() => {
-    if (!anyInProgress) return;
-
-    let active = true;
-    let timer  = null;
-
-    const poll = async () => {
-      if (!active) return;
-      // Pause while tab is hidden; resume on visibilitychange (see listener below)
-      if (document.visibilityState === 'hidden') {
-        timer = setTimeout(poll, 1500);
-        return;
-      }
-
-      try {
-        const r = await api.get(`/api/projects/${projectId}/repos/progress`);
-        if (!active) return;
-
-        const progressList = r.repos || [];
-        const stillActive  = progressList.some(isRepoInProgress);
-
-        // Merge lightweight progress snapshot into full repo list
-        setRepos((prev) =>
-          prev.map((repo) => {
-            const upd = progressList.find((p) => p.id === repo.id);
-            if (!upd) return repo;
-            return {
-              ...repo,
-              status:     upd.status,
-              progress:   upd.progress    ?? null,
-              last_error: upd.lastError   ?? repo.last_error,
-            };
-          }),
-        );
-
-        if (!stillActive && progressList.length > 0) {
-          // All repos done — full refresh to pick up last_synced_at / default branch.
-          // Not guarded by `active` so it fires even after effect cleanup.
-          const doneIds = progressList.map((p) => p.id);
-          api.get(`/api/projects/${projectId}/repos`)
-            .then((full) => {
-              setRepos(full.repos || []);
-              const synced = {};
-              const failed = [];
-              for (const repo of (full.repos || [])) {
-                if (!doneIds.includes(repo.id)) continue;
-                if (repo.status === 'ready') synced[repo.id] = true;
-                if (repo.status === 'error') failed.push(repo.name);
-              }
-              if (Object.keys(synced).length > 0) {
-                const names = (full.repos || [])
-                  .filter((repo) => synced[repo.id])
-                  .map((repo)  => repo.name)
-                  .join(', ');
-                setJustSynced(synced);
-                setLiveMessage(`${names} synced successfully`);
-                setTimeout(() => { setJustSynced({}); setLiveMessage(''); }, 3500);
-              }
-              if (failed.length > 0) {
-                setLiveMessage(`Sync failed for: ${failed.join(', ')}`);
-                setTimeout(() => setLiveMessage(''), 5000);
-              }
-            })
-            .catch(() => {});
-          return; // stop polling loop
+  useRepoProgress(projectId, anyInProgress, (progressList, done) => {
+    // Merge lightweight progress snapshot into full repo list
+    setRepos((prev) => prev.map((repo) => withProgress(repo, progressList)));
+    if (!done) return;
+    // All repos done — full refresh to pick up last_synced_at / default branch.
+    const doneIds = progressList.map((p) => p.id);
+    api.get(`/api/projects/${projectId}/repos`)
+      .then((full) => {
+        setRepos(full.repos || []);
+        const synced = {};
+        const failed = [];
+        for (const repo of (full.repos || [])) {
+          if (!doneIds.includes(repo.id)) continue;
+          if (repo.status === 'ready') synced[repo.id] = true;
+          if (repo.status === 'error') failed.push(repo.name);
         }
-      } catch { /* non-fatal — keep trying */ }
-
-      timer = setTimeout(poll, 1500);
-    };
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        clearTimeout(timer);
-        poll();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    poll();
-
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyInProgress, projectId]);
+        if (Object.keys(synced).length > 0) {
+          const names = (full.repos || [])
+            .filter((repo) => synced[repo.id])
+            .map((repo)  => repo.name)
+            .join(', ');
+          setJustSynced(synced);
+          setLiveMessage(`${names} synced successfully`);
+          setTimeout(() => { setJustSynced({}); setLiveMessage(''); }, 3500);
+        }
+        if (failed.length > 0) {
+          setLiveMessage(`Sync failed for: ${failed.join(', ')}`);
+          setTimeout(() => setLiveMessage(''), 5000);
+        }
+      })
+      .catch(() => {});
+  });
 
   // With a filter on and no repository in the address, pin the shown one so its change does not drop it from the list.
   const pin = (repoId) => {
@@ -514,23 +453,27 @@ export function Repositories({ projectId, selectedId }) {
         <StatusBadge status={repo.status} />
       </div>
       <div className="module-actions" style={{ marginTop: '0.5em' }}>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => sync(repo.id)}
-          disabled={isRepoInProgress(repo)}
-          aria-busy={isRepoInProgress(repo) || undefined}
-        >
-          {isRepoInProgress(repo) ? 'Syncing…' : repo.status === 'error' ? 'Retry' : 'Sync'}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => setSyncing({ repo, branch: repo.default_branch || 'main' })}
-          title="Start a session that updates the documentation and the agent skills (agent/skills/) from the latest code"
-        >
-          Update docs &amp; skills
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => sync(repo.id)}
+            disabled={isRepoInProgress(repo)}
+            aria-busy={isRepoInProgress(repo) || undefined}
+          >
+            {isRepoInProgress(repo) ? 'Syncing…' : repo.status === 'error' ? 'Retry' : 'Sync'}
+          </button>
+        )}
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setSyncing({ repo, branch: repo.default_branch || 'main' })}
+            title="Start a session that updates the documentation and the agent skills (agent/skills/) from the latest code"
+          >
+            Update docs &amp; skills
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-sm"
@@ -539,21 +482,23 @@ export function Repositories({ projectId, selectedId }) {
         >
           {expanded[repo.id] ? 'Hide branches' : 'Branches'}
         </button>
-        <button
-          type="button"
-          className="btn-icon"
-          onClick={() => remove(repo.id)}
-          aria-label={`Remove ${repo.name}`}
-          title="Remove repository"
-        >
-          <Icon name="x" size={14} />
-        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={() => remove(repo.id)}
+            aria-label={`Remove ${repo.name}`}
+            title="Remove repository"
+          >
+            <Icon name="x" size={14} />
+          </button>
+        )}
       </div>
       <p className="muted small" style={{ marginTop: '0.25em' }}>{repo.url}</p>
       <p className="small" style={{ marginTop: '0.25em' }}>
         <span className="muted">Default branch: </span>
         <strong>{repo.default_branch || 'not set'}</strong>
-        <span className="muted"> — new sessions start from it. Open <em>Branches</em> to change it.</span>
+        <span className="muted"> — new sessions start from it.{canEdit && <> Open <em>Branches</em> to change it.</>}</span>
       </p>
       <RepoCodeGraph projectId={projectId} repo={repo} toast={toast} />
       {repo.progress ? (
@@ -563,7 +508,7 @@ export function Repositories({ projectId, selectedId }) {
           {justSynced[repo.id] && (
             <p className="success-note small" style={{ marginTop: '0.5em' }}>✓ Synced just now</p>
           )}
-          {repo.status === 'error' && /This repository is empty|Remote branch .* not found|No commit is checked out/i.test(repo.last_error) ? (
+          {repo.status === 'error' && /This repository is empty|Remote branch .* not found|No commit is checked out/i.test(repo.last_error) && canEdit ? (
             <InitializeRepository projectId={projectId} repo={repo} onStarted={branch => {
               pin(repo.id);
               setBranches(prev => ({ ...prev, [repo.id]: [branch] }));
@@ -582,18 +527,20 @@ export function Repositories({ projectId, selectedId }) {
               {branches[repo.id].map((b) => (
                 <li key={b} className="branch-item muted small">
                   {b}
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    style={{ marginLeft: '0.5em' }}
-                    onClick={() => setSyncing({ repo, branch: b })}
-                    aria-label={`Update docs and skills of ${repo.name} from ${b}`}
-                  >
-                    Update docs &amp; skills
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ marginLeft: '0.5em' }}
+                      onClick={() => setSyncing({ repo, branch: b })}
+                      aria-label={`Update docs and skills of ${repo.name} from ${b}`}
+                    >
+                      Update docs &amp; skills
+                    </button>
+                  )}
                   {b === repo.default_branch ? (
                     <span className="badge" style={{ marginLeft: '0.5em' }}>default</span>
-                  ) : (
+                  ) : canEdit && (
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -625,7 +572,7 @@ export function Repositories({ projectId, selectedId }) {
       <ModuleLayout
         title="Repositories"
         help="The code that agents work on in this project."
-        action={{ label: 'Add repositories', onClick: () => setShowModal(true) }}
+        action={canEdit ? { label: 'Add repositories', onClick: () => setShowModal(true) } : undefined}
         filters={(
           <>
             {missing && <p className="error-note" role="status">This repository is no longer in the project</p>}
@@ -652,10 +599,10 @@ export function Repositories({ projectId, selectedId }) {
         onRetry={load}
         empty={repos?.length
           ? { title: 'No repositories match this filter', body: 'Choose All to see every repository.' }
-          : { title: 'No repositories yet', body: 'Add one to get started.' }}
+          : { title: 'No repositories yet', body: canEdit ? 'Add one to get started.' : 'Editors and owners can add them.' }}
       />
 
-      {repos && <WorkspacesList projectId={projectId} repos={repos} />}
+      {repos && <WorkspacesList projectId={projectId} repos={repos} canEdit={canEdit} />}
 
       {showModal && (
         <AddReposModal

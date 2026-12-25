@@ -75,6 +75,6 @@ describe('which sign-in a Create run uses', () => {
     stub([]);
     assert.equal((await resolveCreateAi('u1', {})).engine, 'demo');
     process.env.PORTAL_KIRO_AGENTCORE_RUNTIME_ARN = 'arn:x';
-    await assert.rejects(resolveCreateAi('u1', {}), /Agent sign-ins/);
+    await assert.rejects(resolveCreateAi('u1', {}), /My sign-ins › AI engines/);
   });
 });

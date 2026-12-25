@@ -76,6 +76,10 @@ export interface ClaudeAgentCoreResult {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   stopReason: string;
+  /** The error text when the turn ended on an API error (a refused model or sign-in), not a reply. */
+  apiError?: string;
+  /** The model the runner says it ran. */
+  model?: string;
   /** Repositories the runner reported as changed (only when the payload asked with finalizeCheck). */
   repoChanges?: import('../session-pr.ts').RepoChange[];
   /** The run's check result when the payload carried checks (null: none arrived); handed to the PR gate with the changes. */
@@ -193,7 +197,8 @@ export async function runClaudeViaAgentCore(ctx: RunContext, opts: ClaudeAgentCo
   const payload: Record<string, unknown> = {
     runId: opts.runId,
     prompt: opts.prompt,
-    model: opts.model,
+    // '' = none chosen: the runner then picks (a Claude plan's own default).
+    ...(opts.model ? { model: opts.model } : {}),
     auth: opts.auth,
     trustTools: opts.trustTools,
     ...(opts.browser ? { browser: true } : {}),
@@ -297,6 +302,8 @@ export async function runClaudeViaAgentCore(ctx: RunContext, opts: ClaudeAgentCo
           out.cacheReadTokens = Number(m.cacheReadTokens ?? 0) || 0;
           out.cacheWriteTokens = Number(m.cacheWriteTokens ?? 0) || 0;
           out.stopReason = String(ev.stop_reason ?? 'end_turn');
+          if (typeof ev.apiError === 'string' && ev.apiError) out.apiError = ev.apiError;
+          if (typeof ev.model === 'string' && ev.model) out.model = ev.model;
           break;
         }
         default:

@@ -66,7 +66,7 @@ const SECTIONS: ReadonlyArray<{ id: string; label: string; modules: string[] }> 
   { id: '5',   label: 'Create',                                         modules: ['create'] },
   { id: '6',   label: 'Vault',                                          modules: ['vault'] },
   { id: '7',   label: 'Insights',                                       modules: ['insights'] },
-  { id: '8',   label: 'Setup (ProjectHub)',                              modules: ['setup'] },
+  { id: '8',   label: 'Setup overview, Auto-fix, Pipelines and Alerts',   modules: ['setup'] },
   { id: 'checklist-persistence', label: 'Checklist review persistence', modules: ['project-checklists'] },
   { id: '8b',  label: 'Repository progress bar',                        modules: ['repos'] },
   { id: '9',   label: 'Inbox',                                          modules: ['inbox'] },
@@ -250,6 +250,7 @@ async function startServer(): Promise<void> {
       PORTAL_SECRET_KEY: SECRET,
       PORT,
       NODE_ENV: 'test',
+      PORTAL_ALLOW_LOCAL_REPOS: '1', // repositories are local folders: the suite uses no network
     };
 
     serverProc = cp.spawn(
@@ -988,7 +989,7 @@ async function main() {
         await cp.locator('.cat-panel-input').fill(q);
         await cp.keyboard.press('Enter');
       };
-      const REPLY = { reply: 'Your last session stopped because the sign-in expired. Reconnect it and start the session again.', links: [{ id: 'inbox', label: 'Inbox', href: '#/inbox' }, { id: 'sign-ins', label: 'Agent sign-ins', href: '#/config/sign-ins' }] };
+      const REPLY = { reply: 'Your last session stopped because the sign-in expired. Reconnect it and start the session again.', links: [{ id: 'inbox', label: 'Inbox', href: '#/inbox' }, { id: 'sign-ins', label: 'AI engines', href: '#/config/sign-ins' }] };
 
       await test('the assistant: a thinking indicator, then the reply with a link button that navigates; "inbox" never calls the route', async () => {
         for (const mode of ['light', 'dark'] as const) {
@@ -1016,7 +1017,7 @@ async function main() {
         }
       }, page);
 
-      await test('the assistant: 402 shows the sign-in message with an Agent sign-ins link; 429 shows the wait message', async () => {
+      await test('the assistant: 402 shows the sign-in message with an AI engines link; 429 shows the wait message', async () => {
         await withCat({ prefs: SIT, mode: 'light' }, async (cp) => {
           await chatMock(cp, () => ({ status: 402, body: { error: 'no sign-in', code: 'no_sign_in' } }));
           await openPanel(cp);
@@ -1024,7 +1025,7 @@ async function main() {
           const msg = cp.locator('.cat-msg-cat').filter({ hasText: 'Connect a sign-in' });
           await msg.waitFor({ timeout: 3000 });
           await shot(cp, 'desktop-light-error-402');
-          await msg.getByRole('button', { name: 'Agent sign-ins', exact: true }).click();
+          await msg.getByRole('button', { name: 'AI engines', exact: true }).click();
           await waitHash(cp, /^#\/config\/sign-ins/);
         });
         await withCat({ prefs: SIT, mode: 'light' }, async (cp) => {
@@ -1073,7 +1074,7 @@ async function main() {
           await pause(cp, 400);
           if (await cp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error('The page scrolls sideways');
           const panel = await cp.locator('[data-testid="cat-panel"]').boundingBox();
-          for (const loc of [reply, reply.getByRole('button', { name: 'Inbox', exact: true }), reply.getByRole('button', { name: 'Agent sign-ins', exact: true })]) {
+          for (const loc of [reply, reply.getByRole('button', { name: 'Inbox', exact: true }), reply.getByRole('button', { name: 'AI engines', exact: true })]) {
             const b = await loc.boundingBox();
             if (!b || !panel || b.x < panel.x - 1 || b.x + b.width > panel.x + panel.width + 1) throw new Error('Something sticks out of the sheet');
           }
@@ -1228,19 +1229,19 @@ async function main() {
       }
     }
 
-    await test('New Project modal opens and form is usable', async (p) => {
+    await test('New project opens its own page and the form is usable', async (p) => {
       await goto(p, '/projects');
       const newBtn = p.locator('button').filter({ hasText: /new project/i }).first();
       await newBtn.waitFor({ timeout: 8000 });
       await newBtn.click();
       await p.waitForSelector('#np-name', { timeout: 5000 });
-      // Verify modal open — don't actually submit (project already created via API)
-      const modalHeading = await p.locator('#new-project-title').first().textContent();
-      if (!modalHeading?.toLowerCase().includes('project')) {
-        throw new Error(`Modal heading unexpected: ${modalHeading}`);
-      }
-      // Close modal via Escape
-      await p.keyboard.press('Escape');
+      // Don't actually submit (project already created via API)
+      if (!p.url().endsWith('#/projects/new')) throw new Error(`Unexpected address: ${p.url()}`);
+      const heading = await p.locator('h1').first().textContent();
+      if (!heading?.toLowerCase().includes('project')) throw new Error(`Heading unexpected: ${heading}`);
+      await p.getByRole('button', { name: 'Create project' }).click();
+      const refused = await p.locator('.page [role="alert"]').first().textContent();
+      if (refused !== 'Name is required') throw new Error(`Empty name: ${refused}`);
     }, page);
     } // end §2 projects
 
@@ -1651,20 +1652,22 @@ async function main() {
     }, page);
     } // end §7 insights
 
-    // ── 8. Setup (ProjectHub) ─────────────────────────────────────────────
+    // ── 8. Setup (Overview) ─────────────────────────────────────────────
     if (sectionEnabled('setup')) {
     console.log('\n8. Setup');
     currentSectionId = '8';
-    await test('Setup page renders with tab bar', async (p) => {
+    await test('Setup overview renders the setup steps and prerequisites, without tabs', async (p) => {
       await goto(p, `/p/${projectId}/overview`, 1200);
       await assertNoPlaceholder(p);
-      await p.waitForSelector('.tab-bar, [role="tablist"], .tabs', { timeout: 8000 });
-      const tabTexts = await p.locator('.tab-btn, [role="tab"]').allTextContents();
-      if (tabTexts.length === 0) throw new Error('No tabs found on Setup page');
+      await p.getByRole('heading', { level: 1, name: 'Test Project', exact: true }).waitFor({ timeout: T.long });
+      await p.getByRole('heading', { name: 'Repositories', exact: true }).waitFor({ timeout: T.long });
+      await p.getByRole('region', { name: 'Project setup' }).waitFor({ timeout: T.long });
+      await p.getByRole('heading', { name: 'Before agents can run' }).waitFor({ timeout: T.long });
+      if (await p.getByRole('tab').count() !== 0) throw new Error('The old Setup tabs are still there');
     }, page);
-    await test('Setup page has an Auto-fix tab with counters and the off notice', async (p) => {
+    await test('Auto-fix page has counters and the off notice', async (p) => {
       await goto(p, `/p/${projectId}/autofix`, 1200);
-      await p.locator('[role="tab"]', { hasText: 'Auto-fix' }).click();
+      await p.getByRole('heading', { level: 1, name: 'Auto-fix' }).waitFor({ timeout: T.long });
       await p.waitForSelector('[data-testid="autofix-tab"]', { timeout: 8000 });
       await p.waitForSelector('.af-counts .af-count', { timeout: 4000 });
       await p.getByText('Auto-fix is off for this project').waitFor({ timeout: 4000 });
@@ -1673,7 +1676,6 @@ async function main() {
       await p.setViewportSize({ width: 390, height: 800 });
       try {
         await goto(p, `/p/${projectId}/autofix`, 1200);
-        await p.locator('[role="tab"]', { hasText: 'Auto-fix' }).click();
         await p.waitForSelector('[data-testid="autofix-policy-form"]', { timeout: 8000 });
         if (await p.locator('[data-testid="autofix-draftpr-notice"]').count() !== 0) throw new Error('Draft PR notice shown before Draft PR is chosen');
         await p.locator('.af-mode', { hasText: 'Draft PR' }).click();
@@ -1715,7 +1717,6 @@ async function main() {
       try {
         await goto(p, '/projects', 300);
         await goto(p, `/p/${projectId}/autofix`, 1200);
-        await p.locator('[role="tab"]', { hasText: 'Auto-fix' }).click();
         await p.waitForSelector('tr[data-finding-id="f1"]', { timeout: 8000 });
         const row = p.locator('tr[data-finding-id="f1"]');
         for (const name of ['Dismiss', 'Never fix this kind', 'Retry']) await row.getByRole('button', { name }).waitFor({ timeout: 3000 });
@@ -1759,8 +1760,14 @@ async function main() {
       const openTab = async (p: import('playwright').Page) => {
         await goto(p, '/projects', 300);
         await goto(p, `/p/${projectId}/pipelines`, 1200);
-        await p.locator('[role="tab"]', { hasText: 'Pipelines' }).click();
+        await p.getByRole('heading', { level: 1, name: 'Pipelines' }).waitFor({ timeout: 8000 });
         await p.waitForSelector('[data-testid="pipelines-tab"]', { timeout: 8000 });
+      };
+      const openAlerts = async (p: import('playwright').Page) => {
+        await goto(p, '/projects', 300);
+        await goto(p, `/p/${projectId}/settings/alerts`, 1200);
+        await p.getByRole('heading', { level: 1, name: 'Alerts' }).waitFor({ timeout: 8000 });
+        await p.waitForSelector('[data-testid="pipelines-settings"]', { timeout: 8000 });
       };
       await test('Pipelines tab: a failed Deploy portal run, a GitHub link, and Show all branches (mocked)', async (p) => {
         await p.route(listFilter, listHandler);
@@ -1803,7 +1810,7 @@ async function main() {
           await p.unroute(settingsFilter, settingsHandler);
         }
       }, page);
-      await test('Pipelines tab: a member sees the settings read-only and the chat URL only as a hint', async (p) => {
+      await test('Alerts page: a member sees the settings read-only and the chat URL only as a hint', async (p) => {
         const memberState = async (route: import('playwright').Route) => {
           const res = await route.fetch();
           const body = await res.json() as { user?: Record<string, unknown> };
@@ -1825,7 +1832,7 @@ async function main() {
         await p.route(stateFilter, memberState);
         try {
           await p.reload(); // the shell loads the signed-in user once, so reload to pick up the mocked state
-          await openTab(p);
+          await openAlerts(p);
           await p.locator('[data-testid="pipelines-readonly"]').waitFor({ timeout: 5000 });
           const hint = await p.locator('[data-testid="pipelines-chat-hint"]').innerText();
           if (!hint.includes('hooks.slack.com') || !hint.includes('WXYZ')) throw new Error(`Chat hint wrong: ${hint}`);
@@ -1845,35 +1852,51 @@ async function main() {
           await p.waitForSelector('.section-bar a[href="#/users"]', { state: 'attached', timeout: 8000 });
         }
       }, page);
-      await test('Pipelines tab: saving settings reloads the list; a failed status refresh keeps the test-message toast', async (p) => {
-        let listCalls = 0;
-        const countingList = (route: import('playwright').Route) => { listCalls++; return listHandler(route); };
+      await test('Alerts page: an alert branch saved there is listed on Pipelines; a failed status refresh keeps the test-message toast', async (p) => {
+        // The list answers for the branches last saved, as the server does, so only a save can add the run.
+        let savedBranches: string[] = [];
+        const savedList = (route: import('playwright').Route) => {
+          const runs = [mkRun(1, 'Deploy portal', 'main', 'failure')];
+          if (savedBranches.includes('release/smoke')) runs.push(mkRun(3, 'Deploy portal', 'release/smoke', 'success'));
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ webhookSeen: true, repos: [{ repoId: 'r1', fullName: 'acme/portal', defaultBranch: 'main', runs }] }) });
+        };
         // The status refresh that follows "Send test message" must fail. Switch the failure on right before that
         // click: counting GETs ("fail from the 2nd") was racy, because the panel can mount, and so load, twice.
         let failSettingsGet = false;
         const flakySettings = (route: import('playwright').Route) => {
           if (route.request().method() === 'GET' && failSettingsGet) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) });
+          if (route.request().method() === 'PUT') {
+            const sent = route.request().postDataJSON() as { deploy_workflows: string[]; alert_branches: string[] };
+            savedBranches = sent.alert_branches;
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ settings: sent }) });
+          }
           return settingsHandler(route);
         };
         const testFilter = (url: URL) => url.pathname === `${listPath}/chat/test`;
         const testHandler = (route: import('playwright').Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
-        await p.route(listFilter, countingList);
+        await p.route(listFilter, savedList);
         await p.route(settingsFilter, flakySettings);
         await p.route(testFilter, testHandler);
         try {
           await openTab(p);
           await p.locator('[data-testid="pipeline-run"]', { hasText: 'Deploy portal' }).waitFor({ timeout: 5000 });
-          const before = listCalls;
+          if (await p.locator('[data-testid="pipelines-settings"]').count() !== 0) throw new Error('The alert settings are still on the Pipelines page');
+          const released = p.locator('[data-testid="pipeline-run"]', { hasText: 'release/smoke' });
+          if (await released.count() !== 0) throw new Error('The extra alert branch is listed before it was saved');
+          await p.getByRole('link', { name: 'Alert settings' }).click();
+          await p.locator('#pl-br').fill('release/smoke');
+          await p.locator('#pl-br').press('Enter');
           await p.getByRole('button', { name: 'Save settings' }).click();
           await p.getByText('Pipeline settings saved').first().waitFor({ timeout: 5000 });
-          for (let i = 0; i < 20 && listCalls === before; i++) await pause(p, 100);
-          if (listCalls === before) throw new Error('Saving the settings did not reload the list');
+          await goto(p, `/p/${projectId}/pipelines`, 300);
+          await released.waitFor({ timeout: 5000 });
+          await openAlerts(p);
           failSettingsGet = true;
           await p.getByRole('button', { name: 'Send test message' }).click();
           await p.getByText('Test message sent').first().waitFor({ timeout: 5000 });
           if (await p.getByText('boom').count() !== 0) throw new Error('The status refresh error replaced the toast');
         } finally {
-          await p.unroute(listFilter, countingList);
+          await p.unroute(listFilter, savedList);
           await p.unroute(settingsFilter, flakySettings);
           await p.unroute(testFilter, testHandler);
         }
@@ -1889,6 +1912,9 @@ async function main() {
           const w = await p.evaluate(() => ({ sw: document.scrollingElement!.scrollWidth, iw: window.innerWidth }));
           if (w.sw > w.iw + 1) throw new Error(`Page scrolls horizontally: scrollWidth ${w.sw} > innerWidth ${w.iw}`);
           if (process.env.SMOKE_SHOTS) await p.screenshot({ path: `${process.env.SMOKE_SHOTS}/pipelines-390.png`, fullPage: true });
+          await openAlerts(p);
+          const aw = await p.evaluate(() => ({ sw: document.scrollingElement!.scrollWidth, iw: window.innerWidth }));
+          if (aw.sw > aw.iw + 1) throw new Error(`Alerts scrolls horizontally: scrollWidth ${aw.sw} > innerWidth ${aw.iw}`);
         } finally {
           await p.setViewportSize({ width: 1280, height: 800 });
           await p.unroute(listFilter, listHandler);
@@ -1902,7 +1928,7 @@ async function main() {
       currentSectionId = 'checklist-persistence';
       await test('Checklist approval and review notes survive a reload', async (p) => {
         await goto(p, `/p/${projectId}/readiness`, 0);
-        await p.getByRole('tab', { name: 'Checklists', exact: true }).click({ timeout: T.long });
+        await p.getByRole('heading', { level: 1, name: 'Readiness' }).waitFor({ timeout: T.long });
         const checklist = p.getByRole('region', { name: 'Deployment and security checklists' });
         await checklist.getByRole('button', { name: 'Add requirement' }).click({ timeout: T.long });
         const draft = checklist.getByRole('group', { name: /New resource/ });
@@ -1942,7 +1968,7 @@ async function main() {
 
       // Navigate away from the setup page first so that when we navigate back,
       // the page performs a genuine load with the mock already active.
-      // (Same-document hash navigation would not re-run ProjectHub's load().)
+      // (Same-document hash navigation would not reload the page's data.)
       await goto(p, '/projects', 300);
 
       await p.route(reposPattern, (route) => {
@@ -2120,7 +2146,7 @@ async function main() {
     currentSectionId = '10';
     await test('Connections page Git tab renders', async (p) => {
       await goto(p, '/connect/git');
-      await assertHeading(p, 'Connect');
+      await assertHeading(p, 'My sign-ins');
       
     }, page);
     } // end §10 connections
@@ -2131,7 +2157,7 @@ async function main() {
     currentSectionId = '11';
     await test('Integrations page renders', async (p) => {
       await goto(p, '/connect/tools');
-      await assertHeading(p, 'Connect');
+      await assertHeading(p, 'My sign-ins');
     }, page);
     } // end §11 integrations
 
@@ -2141,7 +2167,7 @@ async function main() {
     currentSectionId = '12';
     await test('Connections page renders', async (p) => {
       await goto(p, '/connect/git');
-      await assertHeading(p, 'Connect');
+      await assertHeading(p, 'My sign-ins');
       
     }, page);
     } // end §12 connections/aws-accounts
@@ -2976,7 +3002,7 @@ async function main() {
 
     await test('Credentials page renders with engine sections', async (p) => {
       await goto(p, '/config/sign-ins', 1000);
-      await assertHeading(p, 'Agent setup');
+      await assertHeading(p, 'AI engines');
       // Should show both engine sections
       const bodyText = await p.evaluate(() => document.body.innerText);
       const hasKiro = /kiro/i.test(bodyText);
@@ -3200,12 +3226,12 @@ async function main() {
 
     await test('Agent setup page renders with Agents/Codex/Kiro/Claude tabs; sign-ins are a section beside it', async (p) => {
       await goto(p, '/config/kiro', 1200);
-      await assertHeading(p, 'Agent setup');
+      await assertHeading(p, 'Agent files');
       await p.waitForSelector('.tabs, [role="tablist"]', { timeout: 8000 });
       await assertTabsExist(p, ['Agents', '~/.codex', '~/.kiro', '~/.claude']);
       await assertSections(p, 'My sign-ins', ['Git', 'AI engines', 'Tools', 'Telegram', 'Agent files'], 'Agent files');
-      // AWS access is set per project (Workspaces), so there is no ~/.aws tab here any more.
-      if (await p.locator('#cfg-tab-aws').count()) throw new Error('Agent setup should not have an AWS tab');
+      // AWS access is set per project (Project settings › AWS), so there is no ~/.aws tab here any more.
+      if (await p.locator('#cfg-tab-aws').count()) throw new Error('Agent files should not have an AWS tab');
     }, page);
 
     await test('Create a JSON file and verify invalid-JSON error path', async (p) => {
@@ -3515,10 +3541,10 @@ async function main() {
           );
         }
 
-        // 4. "Defaults from workspace" note must be visible
+        // 4. "Defaults from group" note must be visible
         const bodyText = await p.evaluate(() => document.body.innerText);
-        if (!/defaults from workspace/i.test(bodyText)) {
-          throw new Error('Expected "Defaults from workspace" note when workspace with defaults is selected');
+        if (!/defaults from group/i.test(bodyText)) {
+          throw new Error('Expected "Defaults from group" note when workspace with defaults is selected');
         }
 
         // 5. Manual engine change must wipe agent and model
@@ -3730,8 +3756,8 @@ async function main() {
 
     await test('Branch scans page renders with "New scan" button', async (p) => {
       await goto(p, `/p/${projectId}/branchscans`, 1000);
-      // Old URL redirects to /reviews/branch-scans; heading says "Reviews"
-      await assertHeading(p, /reviews/i);
+      // Old URL redirects to /reviews/branch-scans; heading says "Branch scans"
+      await assertHeading(p, /branch scans/i);
       // New scan button must be present
       const newBtn = p.locator('button').filter({ hasText: /new scan/i }).first();
       await newBtn.waitFor({ timeout: 8000 });
@@ -3763,8 +3789,8 @@ async function main() {
 
     await test('Branch scan filters bar renders with search + status fields', async (p) => {
       await goto(p, `/p/${projectId}/branchscans`, 1000);
-      // Old URL redirects to /reviews/branch-scans; heading says "Reviews"
-      await assertHeading(p, /reviews/i);
+      // Old URL redirects to /reviews/branch-scans; heading says "Branch scans"
+      await assertHeading(p, /branch scans/i);
       // Filter search input
       await p.locator('[aria-label="Search scans"]').waitFor({ timeout: 6000 });
       // Status filter
@@ -3874,7 +3900,7 @@ async function main() {
 
     await test('Review page filters bar renders with search and status fields', async (p) => {
       await goto(p, `/p/${projectId}/review`, 1000);
-      // Old URL redirects to /reviews/code; heading says "Reviews"
+      // Old URL redirects to /reviews/code; heading says "Code reviews"
       await assertHeading(p, /reviews/i);
       // Filter search must be present
       await p.locator('[aria-label="Search reviews"]').waitFor({ timeout: 6000 });

@@ -10,17 +10,16 @@ export default {
       tags: ['Projects', 'Sandbox'],
       summary: 'A project of your own that you can break freely. Everything you create in this workshop goes in it, and the last exercise deletes it.',
       lab: { action: 'create' },
-      screenshot: { key: 'lab-repositories', alt: 'A project in the portal, open on its Workspaces page', caption: 'Every project has its own repositories, sessions, knowledge and tests. Your sandbox looks like this.' },
+      screenshot: { key: 'lab-repositories', alt: 'A project in the portal, open on its Repositories page', caption: 'Every project has its own repositories, sessions, knowledge and tests. Your sandbox looks like this.' },
       sections: [
         { heading: 'What a project is', items: [
           'A **project** groups the repositories, sessions, knowledge, tests and team for one product. Permissions are per project.',
           'Your sandbox is named **Workshop sandbox (date)**. Only you are a member, so nothing you do there reaches your team.',
-          'Pick **Advanced** in the top-left switch for this workshop: some pages it uses (Workspaces, Tests) only show in Advanced.',
         ] },
       ],
       notes: [
         'Use the sandbox only for the workshop. Do real work in your team\'s project.',
-        'The sandbox is remembered in this browser. If you switch browsers, start a new one and archive the old one on the **Projects** page (project picker > **All projects**).',
+        'The sandbox is remembered in this browser. If you switch browsers, start a new one and archive the old one on the **All projects** page.',
       ],
       troubleshooting: [
         ['"write scope required" or 403', 'Your account cannot create projects. Ask a portal admin to give you a member role.'],
@@ -31,15 +30,15 @@ export default {
     {
       id: 'repository',
       title: 'Connect a practice repository',
-      tags: ['Workspaces', 'Git', 'GitHub fork'],
+      tags: ['Repositories', 'Git', 'GitHub fork'],
       summary: 'Agents work on code from a repository. Fork a small practice repository on GitHub and connect it to your sandbox.',
-      lab: { open: ['workspaces', 'repositories'], check: { api: 'repos', list: 'repos', where: { status: 'ready' }, min: 1, passed: 'A repository is connected and cloned.', missing: 'No repository has finished cloning yet. Add one, wait for **ready**, then check again.' } },
-      screenshot: { key: 'lab-repositories', alt: 'Workspaces > Repositories with Spoon-Knife connected and marked ready', caption: 'A connected repository. **ready** means the portal cloned it and sessions can use it.' },
+      lab: { open: ['settings', 'repositories'], check: { api: 'repos', list: 'repos', where: { status: 'ready' }, min: 1, passed: 'A repository is connected and cloned.', missing: 'No repository has finished cloning yet. Add one, wait for **ready**, then check again.' } },
+      screenshot: { key: 'lab-repositories', alt: 'Project settings > Repositories with Spoon-Knife connected and marked ready', caption: 'A connected repository. **ready** means the portal cloned it and sessions can use it.' },
       sections: [
         { heading: 'What happens when you connect a repository', items: [
           'The portal clones it on the server, finds the default branch, and keeps it in sync when you press **Sync**.',
           'Sessions start from the default branch and work on a branch of their own, so `main` is never changed directly.',
-          'A private repository needs a code host connection (Connections > Code hosts) so the portal can read it.',
+          'A private repository needs a Git connection (My sign-ins > Git) so the portal can read it.',
         ] },
       ],
       notes: [
@@ -47,7 +46,7 @@ export default {
         '`octocat/Spoon-Knife` is GitHub\'s own practice repository for forks.',
       ],
       troubleshooting: [
-        ['Status **error**: "could not read Username"', 'The repository is private or the URL is wrong. Check the URL in a browser, or connect GitHub under Connections > Code hosts.'],
+        ['Status **error**: "could not read Username"', 'The repository is private or the URL is wrong. Check the URL in a browser, or connect GitHub under My sign-ins > Git.'],
         ['Stuck on **cloning**', 'Large repositories take a while. Press **Sync** once; if it stays stuck, read the error on the card and remove and re-add it.'],
       ],
       links: [
@@ -149,7 +148,7 @@ export default {
       tags: ['Clean up'],
       summary: 'Finish like a professional: remove what you created. This removes the sandbox\'s repositories from the portal and archives the sandbox project, so it disappears from every list.',
       lab: { action: 'cleanup' },
-      screenshot: { key: 'lab-repositories', alt: 'Workspaces > Repositories with the remove button on the repository card', caption: 'The cleanup button below removes every repository from the sandbox, then archives the project. Your fork on GitHub stays until you delete it there.' },
+      screenshot: { key: 'lab-repositories', alt: 'Project settings > Repositories with the remove button on the repository card', caption: 'The cleanup button below removes every repository from the sandbox, then archives the project. Your fork on GitHub stays until you delete it there.' },
       sections: [
         { heading: 'What gets deleted', items: [
           'The sandbox project with its sessions, knowledge and test projects: the portal archives it, and nobody sees it any more.',

@@ -379,7 +379,7 @@ export async function handleWorkspaceCallback(
   const secure = req.secure;
   const back = (msg: string, good = false): void => {
     setCookie(res, WS_COOKIE, '', { maxAge: 0, secure });
-    redirect(res, `/#/integrations?google=${good ? 'connected' : 'error'}&msg=${encodeURIComponent(msg)}`);
+    redirect(res, `/#/connect/tools?google=${good ? 'connected' : 'error'}&msg=${encodeURIComponent(msg)}`);
   };
   if (!req.user) { back('Sign in to the portal first, then connect Google.'); return; }
   const state = req.query.get('state') ?? '';
@@ -442,7 +442,7 @@ export function registerGoogleWorkspaceRoutes(): void {
   router.get('/api/google/connect', requireAuth(async (req: PortalRequest, res: PortalResponse) => {
     const creds = await loadGoogleCredentials();
     if (!creds || !process.env.PORTAL_PUBLIC_URL) {
-      redirect(res, `/#/integrations?google=error&msg=${encodeURIComponent('Google is not set up on this portal.')}`);
+      redirect(res, `/#/connect/tools?google=error&msg=${encodeURIComponent('Google is not set up on this portal.')}`);
       return;
     }
     const state = `ws.${randomBytes(24).toString('base64url')}`;

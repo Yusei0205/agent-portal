@@ -70,7 +70,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { scrubEnvForShell, claudeRunnerAwsEnv } from '../shared/agent/env-scrub.ts';
-import { decideToolCall, inputFingerprint } from '../shared/agent/tool-policy.ts';
+import { ASK_EVERY_CALL, DISALLOWED_TOOLS, NO_WORKTREES, decideToolCall, inputFingerprint } from '../shared/agent/tool-policy.ts';
 import { SKILL_SERVER, parseSkillLibrary, skillToolSpec } from '../shared/agent/skill-library.ts';
 import { estimateCost } from '../shared/agent/pricing.ts';
 import type { ApprovalBroker } from '../shared/agent/agentcore-approvals.ts';
@@ -78,7 +78,7 @@ import { AgentCoreBrowser, BROWSER_SERVER_NAME, createBrowserMcpServer } from '.
 import { parseAccounts, capture, captureSummary, signIn } from '../shared/runner-browser-capture.js';
 import { emitRunnerFiles, writeInputFilesAsync } from '../shared/runner-files.js';
 import { runCheckSteps } from '../shared/runner-checks.js';
-import { parseRunnerRepos, cloneRunnerRepos, usablePersistRoot, PERSIST_ROOT } from '../shared/runner-repos.js';
+import { parseRunnerRepos, cloneRunnerRepos, usablePersistRoot, PERSIST_ROOT, linkedRepoFolders } from '../shared/runner-repos.js';
 import { parseSnapshot, restoreWorkspace } from '../shared/runner-snapshot.js';
 import { parseMcpServers } from '../shared/runner-mcp.js';
 import { claudeCodeMemoryHooks } from '../shared/runner-memory.js';
@@ -289,7 +289,9 @@ export async function runInvocation(
   const invokeStart = Date.now();
   let firstTokenMs: number | null = null;
 
-  const model = payload.model ?? (payload.auth ? DEFAULT_ANTHROPIC_MODEL : DEFAULT_MODEL);
+  // A Claude plan with no chosen model sends none (it may refuse ours); the engine's init message names what ran.
+  const requestedModel = payload.model ?? (payload.auth?.kind === 'oauth_token' ? '' : payload.auth ? DEFAULT_ANTHROPIC_MODEL : DEFAULT_MODEL);
+  let model = requestedModel;
   const maxTurns = payload.maxTurns ?? DEFAULT_MAX_TURNS;
   const maxBudgetUsd = payload.maxBudgetUsd ?? DEFAULT_MAX_BUDGET_USD;
   const maxMinutes = payload.maxMinutes ?? DEFAULT_MAX_MINUTES;
@@ -385,6 +387,8 @@ export async function runInvocation(
     AWS_DEFAULT_REGION: region,
     AWS_REGION: region,
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    // Each shell command starts in the session folder again, which is where its file names are checked from.
+    CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR: '1',
     // One MCP tool call may take at most 10 minutes (Claude Code has no limit of its own).
     MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT ?? '600000',
     // Isolate Claude's home dir to the work dir (no user-level settings loaded)
@@ -484,7 +488,7 @@ export async function runInvocation(
   // The same decision as the portal's local engine (shared/agent/tool-policy.ts).
   // A call that needs a person goes to the portal as an approval-request and waits.
   const rules = payload.policy?.rules ?? [];
-  const trusted = payload.policy?.trusted ?? false;
+  const trusted = payload.policy?.trusted ?? payload.trustTools !== false;
   const allowed = new Set<string>();
   const canUseTool = async (
     toolName: string,
@@ -503,10 +507,11 @@ export async function runInvocation(
       return { behavior: 'deny', message: 'The run has stopped.' };
     }
 
-    const decision = decideToolCall({ toolName, input, workDir, rules, trusted, allowed });
+    const decision = decideToolCall({ toolName, input, workDir, rules, trusted, allowed, repoRoots: [...linkedRepoFolders] });
     if (decision.action === 'deny') return deny(decision.reason);
 
-    if (decision.action === 'ask') {
+    // Without a policy nobody can be asked: the trust check below answers.
+    if (decision.action === 'ask' && payload.policy) {
       if (!payload.approvals || !broker) {
         return deny(`"${toolName}" needs a person's approval, and this run has no way to ask one.`);
       }
@@ -552,7 +557,7 @@ export async function runInvocation(
       prompt: payload.prompt,
       options: {
         cwd: workDir,
-        model,
+        ...(requestedModel ? { model: requestedModel } : {}),
         canUseTool,
         env: sdkEnv,
         abortController,
@@ -580,7 +585,9 @@ export async function runInvocation(
         ...(browser || integrations.length || mcpServers ? { mcpServers: { ...(browser ? { [BROWSER_SERVER_NAME]: createBrowserMcpServer(sdk, browser, { workDir, manualSignIn: payload.browserManualSignIn === true, ...parseAccounts(payload.browserAccounts, payload.browserHosts), kit: { capture, summary: captureSummary, signIn } }) } : {}), ...integrationServers, ...(mcpServers ?? {}) } } : {}),
         // After a tool call during which the memory guard (or the kernel) stopped a command, tell the agent why it
         // ended, so it uses less memory instead of running the same command again.
-        ...(memoryNote ? { hooks: claudeCodeMemoryHooks(memoryNote) } : {}),
+        // The PreToolUse hook sends every call to canUseTool, also those Claude Code would approve by itself.
+        hooks: { ...(memoryNote ? claudeCodeMemoryHooks(memoryNote) : {}), PreToolUse: [ASK_EVERY_CALL], WorktreeCreate: [NO_WORKTREES] },
+        disallowedTools: DISALLOWED_TOOLS,
       },
     }) as AsyncIterable<Record<string, unknown>>;
 
@@ -730,6 +737,7 @@ export async function runInvocation(
       } else if (msgType === 'system') {
         // Subagent tasks: the engine reports when each one starts and how it ends.
         const subtype = String(msg.subtype ?? '');
+        if (!requestedModel && subtype === 'init') model = String(msg.model ?? '');
         const taskId = typeof msg.task_id === 'string' ? msg.task_id : '';
         const isAgentTask = msg.task_type === 'local_agent' || (msg.task_type === undefined && Boolean(msg.subagent_type));
         if (subtype === 'task_started' && taskId && isAgentTask) {
@@ -774,10 +782,12 @@ export async function runInvocation(
         resultSubtype = String((msg as Record<string, unknown>).subtype ?? '');
         const sdkStopReason = String((msg as Record<string, unknown>).stop_reason ?? '');
         stopReason = stopReasonOf(resultSubtype, sdkStopReason || stopReason);
-        // Only a "success" turn with is_error is an API error; error subtypes (spend cap, turn limit) say why the run
-        // stopped and are reported through stop_reason as before.
-        const isApiError = (msg as Record<string, unknown>).is_error === true && resultSubtype === 'success';
-        apiError = isApiError ? String((msg as Record<string, unknown>).result ?? 'The model call failed.').slice(0, 2000) : '';
+        // A "success" turn with is_error is an API error, and error_during_execution is a failed run too; the spend cap and
+        // the turn limit say why the run stopped and are reported through stop_reason as before. A run we stopped ourselves
+        // is not a failure.
+        const { is_error, result, errors } = msg as { is_error?: boolean; result?: unknown; errors?: unknown[] };
+        const failed = is_error === true && !endedBy && (resultSubtype === 'success' || resultSubtype === 'error_during_execution');
+        apiError = failed ? String(result || errors?.join(' ') || 'The model call failed.').slice(0, 2000) : '';
         const sid = (msg as Record<string, unknown>).session_id;
         if (typeof sid === 'string' && sid) sdkSessionId = sid;
       }

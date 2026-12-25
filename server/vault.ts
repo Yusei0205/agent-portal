@@ -30,6 +30,7 @@ import { getVaultFilesRepository } from './repositories/vault-files.ts';
 import type { VaultFileRecord } from './repositories/vault-files.ts';
 
 import { requireStepUp } from './step-up.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Multipart parser ──────────────────────────────────────────────────────────
 
 interface UploadedFile {
@@ -102,6 +103,7 @@ async function requireMember(
   req: PortalRequest,
   res: PortalResponse,
   projectId: string,
+  ownFiles = false, // viewers may add and delete their own personal files; the handler checks that
 ) {
   if (!req.user) {
     sendJson(res, 401, { error: 'Sign in to continue' });
@@ -118,6 +120,7 @@ async function requireMember(
     sendJson(res, 404, { error: 'Project not found' });
     return null;
   }
+  if (!ownFiles && await refuseViewer(req, res, projectId)) return null;
   return project;
 }
 
@@ -208,6 +211,12 @@ async function doUpload(
     ? rawScope
     : defaultScope;
 
+  if (effectiveScope === 'portal' && !req.user!.is_admin) {
+    sendJson(res, 403, { error: 'Only administrators can add files to the portal Vault.' });
+    return;
+  }
+  if (effectiveScope !== 'personal' && projectId && await refuseViewer(req, res, projectId)) return;
+
   const fileId = generateId();
   const userId = effectiveScope === 'personal' ? req.user!.id : null;
   const absPath = vaultStorePath(effectiveScope, projectId, fileId, filename);
@@ -260,7 +269,7 @@ export function registerVaultRoutes(): void {
   router.post(
     '/api/projects/:id/vault/upload',
     async (req: PortalRequest, res: PortalResponse): Promise<void> => {
-      const project = await requireMember(req, res, req.params.id);
+      const project = await requireMember(req, res, req.params.id, true);
       if (!project) return;
       await doUpload(req, res, 'project', req.params.id);
     },
@@ -270,7 +279,7 @@ export function registerVaultRoutes(): void {
   router.delete(
     '/api/projects/:id/vault/:fileId',
     async (req: PortalRequest, res: PortalResponse): Promise<void> => {
-      const project = await requireMember(req, res, req.params.id);
+      const project = await requireMember(req, res, req.params.id, true);
       if (!project) return;
       if (!await requireStepUp(req, res)) return;
 
@@ -279,6 +288,7 @@ export function registerVaultRoutes(): void {
         sendJson(res, 404, { error: 'File not found' });
         return;
       }
+      if (vf.user_id !== req.user!.id && await refuseViewer(req, res, req.params.id)) return;
 
       if (vf.user_id && vf.user_id !== req.user!.id && !req.user!.is_admin) {
         sendJson(res, 403, { error: 'You can only delete your own files' });
@@ -393,7 +403,7 @@ export function registerVaultRoutes(): void {
   router.post(
     '/api/projects/:id/vault/delete',
     async (req: PortalRequest, res: PortalResponse): Promise<void> => {
-      const project = await requireMember(req, res, req.params.id);
+      const project = await requireMember(req, res, req.params.id, true);
       if (!project) return;
 
       const body = req.body as Record<string, unknown>;
@@ -430,6 +440,8 @@ export function registerVaultRoutes(): void {
         }
         vaultFiles.push(vf);
       }
+
+      if (vaultFiles.some((v) => v.user_id !== req.user!.id) && await refuseViewer(req, res, projectId)) return;
 
       if (vaultFiles.length) await getVaultFilesRepository().bulkDelete(vaultFiles.map((v) => v.id));
 

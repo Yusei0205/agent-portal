@@ -9,13 +9,13 @@ test('a refused CodeCommit clone says the AWS keys need updating', () => {
   const p = explainCloneFailure(refused, [CC]);
   assert.equal(p?.kind, 'aws-keys');
   assert.equal(p?.fix, 'aws');
-  assert.match(p!.text, /Workspaces → AWS/);
+  assert.match(p!.text, /Project settings → AWS/);
 });
 
 test('a refused clone on another host points at the repository sign-in', () => {
   const p = explainCloneFailure('fatal: Authentication failed for https://github.com/x/y.git', ['https://github.com/x/y.git']);
   assert.equal(p?.kind, 'git-access');
-  assert.match(p!.text, /Workspaces → Repositories/);
+  assert.match(p!.text, /Project settings → Repositories/);
 });
 
 test('other failures keep their own message', () => {

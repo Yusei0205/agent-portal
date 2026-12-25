@@ -74,6 +74,7 @@ import { withBrowserGuidance } from './browser-guidance.ts';
 import { withSkillsGuidance } from './skills-guidance.ts';
 import { withSessionGuidance } from './caveman-guidance.ts';
 import { planMode, withPlanGuidance } from './plan-guidance.ts';
+import { engineEnv } from './env-scrub.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -391,6 +392,8 @@ function handleAcpUpdate(
         toolCallId: update.toolCallId ?? '',
         toolName,
         toolInput,
+        // Kiro's title is free text: `execute` is what says the call ran a shell command.
+        ...(update.kind ? { kind: update.kind } : {}),
         status: update.status ?? 'in_progress',
       });
 
@@ -413,7 +416,7 @@ function handleAcpUpdate(
       emit('tool-end', {
         toolCallId: update.toolCallId ?? '',
         toolName,
-        status: update.status ?? 'completed',
+        status: Number((update.rawOutput as { exit_status?: unknown } | undefined)?.exit_status) ? 'failed' : update.status ?? 'completed',
         output,
       });
 
@@ -1104,7 +1107,7 @@ export async function runKiro(ctx: RunContext): Promise<string> {
 
   // ── Build env ──────────────────────────────────────────────────────────────
   const agentEnv = await resolveCredentialEnv('kiro', run.credentialOwnerId, run.credentialId);
-  const childEnv: NodeJS.ProcessEnv = { ...process.env, ...agentEnv };
+  const childEnv: NodeJS.ProcessEnv = engineEnv('kiro', agentEnv);
 
   // ── AgentCore path ─────────────────────────────────────────────────────────
   // When configured and the credential is an Identity Center credential,

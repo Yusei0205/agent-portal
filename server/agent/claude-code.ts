@@ -23,8 +23,8 @@ import fs from 'node:fs';
 import { now, generateId, HttpError } from '../util.ts';
 import { getSettings, getAgentEnv } from '../settings.ts';
 import { resolveCredentialEnv } from '../credentials.ts';
-import { decideToolCall } from './tool-policy.ts';
-import { shouldScrubSdkEnv } from './env-scrub.ts';
+import { ASK_EVERY_CALL, DISALLOWED_TOOLS, NO_WORKTREES, decideToolCall } from './tool-policy.ts';
+import { engineEnv, shouldScrubSdkEnv } from './env-scrub.ts';
 import {
   rewritePlaywrightMcpHeadless,
   rewritePlaywrightMcpCdp,
@@ -139,7 +139,7 @@ async function runClaudeViaAgentCoreAdapter(
   const { run, emit } = ctx;
   const repo = getSessionsRepository();
   // An Anthropic key or Claude plan cannot run a Bedrock model name: it becomes the same model's Anthropic name.
-  const { model, note: modelNote } = resolveAnthropicModel(run.model, getSettings().defaultModel);
+  const { model, note: modelNote } = resolveAnthropicModel(run.model, getSettings().defaultModel, auth.kind === 'oauth_token');
   if (modelNote) emit('status', { text: modelNote });
 
   const wf = await repo.getWorkflowById(run.workflowId);
@@ -200,8 +200,10 @@ ${REVIEW_SYSTEM_APPEND}`;
   });
 
   let costUsd = res.costUsd;
+  // With no model sent (a plan's default), the runner reports the one that ran.
+  const ran = model || res.model || '';
   if (costUsd === 0 && (res.inputTokens > 0 || res.outputTokens > 0)) {
-    costUsd = estimateCost(model, {
+    costUsd = estimateCost(ran, {
       input_tokens: res.inputTokens,
       output_tokens: res.outputTokens,
       cache_read_input_tokens: res.cacheReadTokens,
@@ -215,7 +217,7 @@ ${REVIEW_SYSTEM_APPEND}`;
     output_tokens: res.outputTokens,
     cache_write_tokens: res.cacheWriteTokens,
     cache_read_tokens: res.cacheReadTokens,
-    model,
+    model: ran,
   });
 
   if (costUsd > 0 || res.inputTokens > 0 || res.outputTokens > 0) {
@@ -229,10 +231,12 @@ ${REVIEW_SYSTEM_APPEND}`;
       input_tokens: res.inputTokens,
       output_tokens: res.outputTokens,
       provider: auth.kind === 'oauth_token' ? 'subscription' : 'anthropic',
-      model,
+      model: ran,
       created_at: now(),
     });
   }
+
+  if (res.apiError) throw new HttpError(502, res.apiError);
 
   const summary = res.text || 'Run complete.';
   emit('run-complete', { result: summary, cost_usd: costUsd });
@@ -271,8 +275,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   // Set HOME (and USERPROFILE on Windows) so claude-code reads agents/, steering/,
   // and mcp.json from the materialised directory rather than the portal process home.
   const homeDir = getRunHomeDir(run.runId);
-  const sdkEnv: Record<string, string> = { ...(process.env as Record<string, string>), ...agentEnv };
-  // Feature D: Credential scrubbing — keep model keys out of agent shell commands.
+  const sdkEnv = engineEnv('claude-code', agentEnv);
+  // Feature D: the run's own model sign-in is in sdkEnv because Claude Code needs it; keep it out of shell commands.
   // CLAUDE_CODE_DISABLE_AUTO_MEMORY and MCP_TOOL_TIMEOUT are already set in agentEnv (via getAgentEnv).
   // CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is safe on Windows; on Linux it activates sandbox mode which
   // requires bubblewrap+socat. AgentCore containers use scrubEnvForShell() explicitly instead.
@@ -283,6 +287,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   }
   // Always disable auto-memory (notes would carry across projects unreviewed)
   sdkEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+  // Each shell command starts in the session folder again, which is where its file names are checked from.
+  sdkEnv.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR = '1';
   // MCP tool call timeout
   const _settings = getSettings();
   const _mcpMinutes = _settings.agents.mcpToolTimeoutMinutes ?? 10;
@@ -323,25 +329,26 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
     if (mode === 'demo' || mode === 'kiro') {
       throw new HttpError(
         400,
-        `Provider is set to "${mode}". Select Anthropic or Amazon Bedrock in Settings › Provider to use the Claude Code engine.`,
+        `The portal's provider is "${mode}", which cannot run Claude Code. Add a Claude sign-in in My sign-ins › AI engines, `
+          + 'or ask an admin to select Anthropic or Amazon Bedrock in Settings › Provider.',
       );
     }
     if (mode === 'anthropic') {
       throw new HttpError(
         400,
-        'No Anthropic API key configured. Add one in Settings › Provider › Anthropic API key, or add a credential in Credentials.',
+        'No Anthropic API key configured. Add one in Settings › Provider › Anthropic API key, or add a credential in My sign-ins › AI engines.',
       );
     }
     if (mode === 'bedrock') {
       throw new HttpError(
         400,
         'Amazon Bedrock is selected but AWS credentials are not configured. ' +
-          'Set them in Settings › Provider › Amazon Bedrock, or add a Bedrock credential in Credentials.',
+          'Set them in Settings › Provider › Amazon Bedrock, or add a Bedrock credential in My sign-ins › AI engines.',
       );
     }
     throw new HttpError(
       400,
-      'No Claude Code credentials configured. Add a credential in Credentials, or configure the provider in Settings.',
+      'No Claude Code credentials configured. Add a credential in My sign-ins › AI engines, or configure the provider in Settings.',
     );
   }
 
@@ -357,10 +364,13 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   if (sdkEnv.CLAUDE_CODE_USE_BEDROCK) {
     model = resolveModel(run.model);
   } else {
-    const resolved = resolveAnthropicModel(run.model, getSettings().defaultModel);
+    const planSignIn = Boolean(sdkEnv.CLAUDE_CODE_OAUTH_TOKEN) && !sdkEnv.ANTHROPIC_API_KEY;
+    const resolved = resolveAnthropicModel(run.model, getSettings().defaultModel, planSignIn);
     model = resolved.model;
     if (resolved.note) emit('status', { text: resolved.note });
   }
+  // '' sends none; the engine then says which model it runs, and usage and cost name that one.
+  const requestedModel = model;
 
   // ── Run budget limit (FR-GUARD-10) ─────────────────────────────────────────
   const repo = getSessionsRepository();
@@ -390,6 +400,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   // Priced per model reply (one request): used when the SDK reports no total (a stopped run).
   let estimatedCostUsd = 0;
   const textParts: string[] = [];
+  // The engine's error when its answer is one (a refused model or sign-in, an API failure): the run fails with it.
+  let engineError = '';
 
   // ── canUseTool callback ────────────────────────────────────────────────────
 
@@ -437,7 +449,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       }
     }
 
-    emit('tool-start', { toolName, toolInput: inputStr });
+    emit('tool-start', { toolCallId: opts?.toolUseID, toolName, toolInput: inputStr });
     return { behavior: 'allow' };
   };
 
@@ -578,7 +590,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       prompt: activePrompt,
       options: {
         cwd: run.workDir,
-        model,
+        ...(requestedModel ? { model: requestedModel } : {}),
         canUseTool,
         env: sdkEnv,
         abortController,
@@ -587,6 +599,9 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
         permissionMode: 'default',
         // No pre-allowed tools; every tool routes through canUseTool.
         allowedTools: [],
+        // Claude Code still approves some calls by itself; the hook sends those to canUseTool too.
+        hooks: { PreToolUse: [ASK_EVERY_CALL], WorktreeCreate: [NO_WORKTREES] },
+        disallowedTools: DISALLOWED_TOOLS,
         // Suppress CLAUDE.md system prompt loading from PORTAL's cwd (not the run's cwd)
         settingSources: [],
         // Resume previous session if available (F-SESSION-RESUME)
@@ -609,6 +624,8 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       if (abortController.signal.aborted) break;
 
       const msgType = String(msg.type ?? '');
+
+      if (!requestedModel && msgType === 'system' && msg.subtype === 'init') model = String(msg.model ?? '');
 
       if (msgType === 'assistant') {
         const message = msg.message as Record<string, unknown> | undefined;
@@ -684,12 +701,20 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
               const output = typeof rawOut === 'string'
                 ? rawOut.slice(0, 1000)
                 : JSON.stringify(rawOut).slice(0, 1000);
-              emit('tool-end', { toolName: pending.name, output });
+              // A command moved to the background (timeout, or by hand) has not finished, so it has not succeeded.
+              const background = (msg.tool_use_result as { backgroundTaskId?: unknown } | undefined)?.backgroundTaskId;
+              emit('tool-end', { toolCallId: toolUseId, toolName: pending.name, status: block.is_error ? 'failed' : background ? 'background' : 'completed', output });
             }
           }
         }
 
       } else if (msgType === 'result') {
+        // The spend cap and the turn limit end a run as before; any other error result is a failed run.
+        const result = msg as { is_error?: boolean; subtype?: string; result?: unknown; errors?: unknown[] };
+        engineError = result.is_error === true && !isBudgetStop(msg as Record<string, unknown>) && result.subtype !== 'error_max_turns'
+          ? String(result.result || result.errors?.join(' ') || 'The model call failed.').slice(0, 2000) : '';
+        // The conversation to resume is gone: fail this attempt so the run starts again with a recap.
+        if (resumeId && engineError.includes('No conversation found')) throw new Error(engineError);
         sawResult = true;
         // SDK-reported total cost (authoritative over our estimate)
         const sdkCost = (msg as Record<string, unknown>).total_cost_usd;
@@ -784,6 +809,7 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
       totalInputTokens = 0; totalOutputTokens = 0;
       totalCacheWriteTokens = 0; totalCacheReadTokens = 0;
       totalCostUsd = 0; estimatedCostUsd = 0;
+      engineError = '';
       pendingToolUses.clear();
       try {
         await runSdkQuery();
@@ -816,11 +842,12 @@ export async function runClaudeCode(ctx: RunContext): Promise<string> {
   }
 
   // ── Emit any remaining tool-ends (for tools that returned without user msg) ─
-  for (const [, pending] of pendingToolUses) {
-    emit('tool-end', { toolName: pending.name, output: '(completed)' });
+  for (const [toolCallId, pending] of pendingToolUses) {
+    emit('tool-end', { toolCallId, toolName: pending.name, output: '(completed)' });
   }
 
   await recordSpend();
+  if (engineError) throw new HttpError(502, engineError);
 
   const summary = textParts.join('\n').trim() || 'Run complete.';
   emit('run-complete', { result: summary, cost_usd: totalCostUsd });

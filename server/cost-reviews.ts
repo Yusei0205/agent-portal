@@ -26,6 +26,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { notResultDir } from './agent/runner-files.ts';
 import { router, sendJson } from './http.ts';
 import type { PortalRequest, PortalResponse } from './http.ts';
 import type { Row } from './db.ts';
@@ -258,7 +259,7 @@ async function readInputs(projectId: string, body: Record<string, unknown>, base
     : body.allowCostExplorer === true;
   if (allowCostExplorer && !useAwsAccount) throw badRequest('Cost Explorer needs "Use the project\'s AWS account".');
   if (useAwsAccount) {
-    if (!account) throw badRequest('This project has no default AWS account. Add one under Setup › AWS accounts, or leave "Use the project\'s AWS account" off.');
+    if (!account) throw badRequest('This project has no default AWS account. Add one under Project settings › AWS, or leave "Use the project\'s AWS account" off.');
     if (!forwardsProjectAwsKeys(ai.engine)) throw badRequest('The project\'s AWS account can only be read by a Claude or Kiro agent that runs in the cloud. Pick one of those cloud sign-ins, or leave "Use the project\'s AWS account" off.');
   }
   return { workload, region, useAwsAccount, allowCostExplorer, docIds: base?.docIds ?? [] };
@@ -528,7 +529,7 @@ export function findRunFile(workDir: string, name = COST_REVIEW_FILE): string | 
   const walk = (dir: string, depth: number): string | null => {
     if (depth > 3) return null;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (['.git', 'node_modules', 'repos'].includes(entry.name)) continue;
+      if (entry.isDirectory() && notResultDir(entry.name)) continue;
       const full = path.join(dir, entry.name);
       if (entry.isFile() && entry.name === name) return full;
       if (entry.isDirectory()) {

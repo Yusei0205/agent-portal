@@ -47,7 +47,7 @@ describe('setupSteps', () => {
       'connect your git host', 'add a repository', 'invite your team', 'link AWS',
       'add pipeline alerts', 'review the readiness checklist', 'run a first PR review',
     ]);
-    assert.equal(byId(steps, 'team').href, '#/p/p1/setup/team');
+    assert.equal(byId(steps, 'team').href, '#/p/p1/settings/team');
   });
 
   it('git access: done by own GitHub connection, a ready repo with a connection, or a ready non-GitHub repo', () => {

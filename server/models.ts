@@ -117,6 +117,7 @@ function toCache(engine: string, credId: string, result: EngineModelsResponse): 
 // ── Credential row helper ─────────────────────────────────────────────────────
 
 import type { CredentialRecord } from './repositories/credentials.ts';
+import { engineEnv } from './agent/env-scrub.ts';
 type CredentialRow = CredentialRecord;
 
 function safeJson(s: string | null | undefined): Record<string, unknown> {
@@ -259,7 +260,7 @@ async function listKiroModels(
     }
 
     // Build child env: strip sentinel keys, inject KIRO_TEST_DB_PATH.
-    const childEnv: NodeJS.ProcessEnv = _buildKiroListChildEnv(env, tmpHome, process.env, kiroTestDbPath);
+    const childEnv: NodeJS.ProcessEnv = _buildKiroListChildEnv(env, tmpHome, engineEnv('kiro', env), kiroTestDbPath);
 
     // Check if --list-models / --output-format json are supported
     // kiro-cli 2.36.0 supports --list-models; prefer JSON output
@@ -424,7 +425,7 @@ export async function getEngineModels(
       }
       client = await openUserCodex(userId);
       const account = await client.request('account/read', { refreshToken: false });
-      if (account.account?.type !== 'chatgpt') return { models: [], source: 'codex', runsAs, error: 'Sign in to Codex in Connect > Agent sign-ins.' };
+      if (account.account?.type !== 'chatgpt') return { models: [], source: 'codex', runsAs, error: 'Sign in to Codex in My sign-ins › AI engines.' };
       const models: EngineModelEntry[] = [];
       let cursor: string | null = null;
       do {
@@ -434,7 +435,7 @@ export async function getEngineModels(
       } while (cursor);
       return toCache('codex', userId, { models, source: 'codex', runsAs });
     } catch {
-      return { models: [], source: 'codex', runsAs, error: 'Could not list Codex models. Check Codex installation and sign-in in Connect > Agent sign-ins.' };
+      return { models: [], source: 'codex', runsAs, error: 'Could not list Codex models. Check Codex installation and sign-in in My sign-ins › AI engines.' };
     } finally { client?.close(); }
   }
 
@@ -520,7 +521,7 @@ export async function getEngineModels(
           });
         }
         if (!cred.secret_enc) {
-          return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Kiro API key credential has no secret stored. Update it in Credentials.' });
+          return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Kiro API key credential has no secret stored. Update it in My sign-ins › AI engines.' });
         }
         let key: string;
         try { key = decrypt(String(cred.secret_enc), config.secretKey); }
@@ -538,7 +539,7 @@ export async function getEngineModels(
         if (!origExtra.clientId && !origExtra.signedInAt) {
           return toCache(engine, cacheId, {
             models: [], source: 'none', runsAs,
-            error: 'Kiro IAM Identity Center credential was created with outdated scopes. Click Sign in again in Credentials to re-authenticate.',
+            error: 'Kiro IAM Identity Center credential was created with outdated scopes. Click Sign in again in My sign-ins › AI engines to re-authenticate.',
           });
         }
 
@@ -756,7 +757,7 @@ export async function getEngineModels(
     }
 
     if (mode === 'demo') {
-      return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Provider is set to Demo mode. Configure Anthropic or Bedrock to list real models.' });
+      return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'Provider is set to Demo mode. Add a Claude sign-in in My sign-ins › AI engines, or ask an admin to configure Anthropic or Bedrock.' });
     }
 
     // The portal provider belongs to another engine (Kiro, Codex...), so it says nothing about Claude Code. Use the
@@ -767,7 +768,7 @@ export async function getEngineModels(
     if (mine) {
       return toCache(engine, cacheId, { models: SUBSCRIPTION_MODELS, source: 'static', runsAs: { kind: 'credential', label: String(mine.name) } });
     }
-    return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'No Claude Code sign-in is set up. Add one in Connect > Agent sign-ins.' });
+    return toCache(engine, cacheId, { models: [], source: 'none', runsAs, error: 'No Claude Code sign-in is set up. Add one in My sign-ins › AI engines.' });
   }
 
   return { models: [], source: 'none', runsAs: { kind: 'portal', label: 'Unknown' }, error: `Unknown engine: ${engine}` };

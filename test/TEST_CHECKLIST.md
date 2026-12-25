@@ -60,12 +60,12 @@ npm run test:map:check
 | audit | Audit log recording and retrieval | server/audit.ts<br>server/repositories/audit.ts<br>server/repositories/audit-sqlite.ts<br>server/repositories/audit-dynamodb.ts | test/audit-fixes.test.ts<br>test/audit-fixes-3.test.ts<br>test/audit-repo.test.ts | audit | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
 | delegation | Delegate tokens for sub-agent authentication | server/delegation.ts<br>server/repositories/delegation-settings.ts<br>server/repositories/delegation-settings-sqlite.ts<br>server/repositories/delegation-settings-dynamodb.ts<br>server/repositories/sessions.ts<br>server/repositories/sessions-sqlite.ts<br>server/repositories/sessions-dynamodb.ts | test/delegate-token.test.ts<br>test/delegation.test.ts<br>test/delegation-repo.test.ts<br>test/delegation-session-repo.test.ts | delegation | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
 
-## 2 — Projects & Workspaces
+## 2 — Projects, repositories and named groups
 
 | Module ID | Description | Source files | Test files | Smoke IDs | Status | Last pass |
 |-----------|-------------|-------------|-----------|-----------|--------|-----------|
 | projects | Project CRUD and listing, project/team repository layer | server/projects.ts<br>server/repositories/projects.ts<br>server/repositories/projects-sqlite.ts<br>server/repositories/projects-dynamodb.ts<br>web/src/pages/Projects.jsx | test/projects.test.ts<br>test/projects-repo.test.ts | projects | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
-| workspaces | Workspace management per project | server/workspaces.ts<br>server/workflows/crud.ts<br>server/repositories/workspaces.ts<br>server/repositories/workspaces-sqlite.ts<br>server/repositories/workspaces-dynamodb.ts<br>web/src/pages/Workspaces.jsx<br>web/src/components/WorkspaceHeader.jsx<br>web/src/styles/workspace.css | test/workspaces.test.ts<br>test/workspaces-repo.test.ts | workspaces | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
+| workspaces | Named groups of repositories (Project settings › Repositories) | server/workspaces.ts<br>server/workflows/crud.ts<br>server/repositories/workspaces.ts<br>server/repositories/workspaces-sqlite.ts<br>server/repositories/workspaces-dynamodb.ts<br>web/src/pages/Workspaces.jsx<br>web/src/components/WorkspaceHeader.jsx<br>web/src/styles/workspace.css | test/workspaces.test.ts<br>test/workspaces-repo.test.ts | workspaces | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
 
 ## 3 — Sessions, Workflows & IDE
 
@@ -87,11 +87,11 @@ npm run test:map:check
 |-----------|-------------|-------------|-----------|-----------|--------|-----------|
 | knowledge | Knowledge base documents, search, ask, decisions, and learning content | server/knowledge.ts<br>server/learn.ts<br>server/repositories/knowledge.ts<br>server/repositories/knowledge-sqlite.ts<br>server/repositories/knowledge-dynamodb.ts<br>server/repositories/learn.ts<br>server/repositories/learn-sqlite.ts<br>server/repositories/learn-dynamodb.ts<br>web/src/pages/Knowledge.jsx<br>web/src/pages/Learn.jsx<br>web/src/lib/templates/index.js | test/knowledge.test.ts<br>test/knowledge-repo.test.ts<br>test/learn-repo.test.ts | knowledge | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
 
-## 6 — Create (Diagrams / Documents / Decks)
+## 6 — Library (Diagrams / Documents / Decks)
 
 | Module ID | Description | Source files | Test files | Smoke IDs | Status | Last pass |
 |-----------|-------------|-------------|-----------|-----------|--------|-----------|
-| create | Create hub page (container for Diagrams / Documents / Decks tabs) | web/src/pages/Create.jsx | test/create-repos.test.ts | create | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
+| create | Library generator pages (container for Diagrams / Documents / Decks) | web/src/pages/Create.jsx | test/create-repos.test.ts | create | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
 | diagrams | Diagram creation and rendering — draw.io, mermaid, and icon packs | server/diagrams.ts<br>server/repositories/diagrams-data.ts<br>server/repositories/diagrams-data-sqlite.ts<br>server/repositories/diagrams-data-dynamodb.ts<br>server/drawio.ts<br>server/drawio-cloud.ts<br>server/drawio-pack.ts<br>server/drawio-render.ts<br>server/drawio-text.ts<br>server/diagram-icons.ts<br>server/diagram-text.ts<br>web/src/pages/Diagrams.jsx<br>web/src/components/DiagramStyle.jsx<br>web/src/components/MermaidViewer.jsx | test/diagrams.test.ts<br>test/resume-retry.test.ts | create | ✅ ✅ backend, ✅ ui | a74a0e9-dirty · 2026-11-02 |
 | generated-docs | AI-generated documents — Word/PDF/HTML generation pipeline | server/generated-docs.ts<br>server/repositories/generated-docs-data.ts<br>server/repositories/generated-docs-data-sqlite.ts<br>server/repositories/generated-docs-data-dynamodb.ts<br>server/generated-doc-text.ts<br>server/docgen.ts<br>server/docimage.ts<br>server/docs-pack.ts<br>server/doc-templates.ts<br>server/repositories/doc-templates-data.ts<br>server/repositories/doc-templates-data-sqlite.ts<br>server/repositories/doc-templates-data-dynamodb.ts<br>server/docx-template.ts<br>server/ooxml.ts<br>server/template-check.ts<br>server/convert.ts<br>web/src/pages/GeneratedDocs.jsx | test/generated-docs.test.ts<br>test/resume-retry.test.ts | create | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
 | presentations | AI-generated presentations — PPTX creation and preview | server/presentations.ts<br>server/repositories/presentations-data.ts<br>server/repositories/presentations-data-sqlite.ts<br>server/repositories/presentations-data-dynamodb.ts<br>server/presentation-text.ts<br>server/pptx-preview.ts<br>server/pptx-template.ts<br>web/src/pages/Presentations.jsx | test/presentations.test.ts<br>test/resume-retry.test.ts | create | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
@@ -114,7 +114,7 @@ npm run test:map:check
 |-----------|-------------|-------------|-----------|-----------|--------|-----------|
 | inbox | Agent inbox — approval requests, notifications, and the p6_inbox repository layer | server/inbox.ts<br>server/repositories/inbox.ts<br>server/repositories/inbox-sqlite.ts<br>server/repositories/inbox-dynamodb.ts<br>web/src/pages/Inbox.jsx | test/inbox-repo.test.ts | inbox | ✅ ✅ backend, ✅ ui | 1071134-dirty · 2026-11-02 |
 
-## 10 — Connections & Repositories
+## 10 — My sign-ins (Git) & Repositories
 
 | Module ID | Description | Source files | Test files | Smoke IDs | Status | Last pass |
 |-----------|-------------|-------------|-----------|-----------|--------|-----------|

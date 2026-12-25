@@ -16,6 +16,7 @@ import { getWorkspacesRepository } from './repositories/workspaces.ts';
 import type { WorkspaceRecord } from './repositories/workspaces.ts';
 
 import { getMemberRow, getProjectRow } from './project-access.ts';
+import { refuseViewer } from './project-access-routes.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface Workspace {
@@ -45,6 +46,7 @@ async function requireProjectAccess(req: PortalRequest, res: PortalResponse, pro
   if (req.user.is_admin) return true;
   const member = await getMemberRow(projectId, req.user.id);
   if (!member) { sendJson(res, 404, { error: 'Project not found' }); return false; }
+  if (await refuseViewer(req, res, projectId)) return false;
   return true;
 }
 

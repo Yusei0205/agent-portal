@@ -23,7 +23,7 @@ const CLAUDE_MODES: Record<string, SessionSignIn> = {
 };
 const CURSOR_MODES: Record<string, SessionSignIn> = {
   api_key: { kind: 'api_key', label: 'Cursor API key', detail: 'A Cursor API key (billed to your Cursor plan)' },
-  login_token: { kind: 'plan', label: 'Cursor login', detail: 'Your Cursor login token (lasts about 60 days; paste a new one under Credentials when it expires)' },
+  login_token: { kind: 'plan', label: 'Cursor login', detail: 'Your Cursor login token (lasts about 60 days; paste a new one under My sign-ins › AI engines when it expires)' },
 };
 const KIRO_MODES: Record<string, SessionSignIn> = {
   api_key: { kind: 'api_key', label: 'Kiro API key', detail: 'A Kiro API key' },
@@ -32,7 +32,7 @@ const KIRO_MODES: Record<string, SessionSignIn> = {
 
 export async function sessionSignIn(w: { engine?: unknown; credential_id?: unknown; created_by?: unknown }): Promise<SessionSignIn | null> {
   const engine = String(w.engine ?? '');
-  if (engine === 'codex') return { kind: 'chatgpt', label: 'ChatGPT plan', detail: 'Your ChatGPT plan, signed in under Connect > Agent sign-ins' };
+  if (engine === 'codex') return { kind: 'chatgpt', label: 'ChatGPT plan', detail: 'Your ChatGPT plan, signed in under My sign-ins › AI engines' };
   if (engine !== 'claude-code' && engine !== 'kiro' && engine !== 'cursor') return null;
 
   const owner = w.created_by ? String(w.created_by) : null;
@@ -52,7 +52,7 @@ export async function sessionSignIn(w: { engine?: unknown; credential_id?: unkno
   if (engine === 'cursor') {
     return getSettings().cursorApiKeySet
       ? { kind: 'portal', label: 'Portal Cursor key', detail: "The portal's own Cursor API key" }
-      : { kind: 'missing', label: 'no Cursor key', detail: 'Add a Cursor API key under Credentials, or ask an admin to set the portal Cursor key. A local install uses its own `agent login`.' };
+      : { kind: 'missing', label: 'no Cursor key', detail: 'Add a Cursor API key under My sign-ins › AI engines, or ask an admin to set the portal Cursor key. A local install uses its own `agent login`.' };
   }
   if (engine === 'kiro') return { kind: 'portal', label: 'Portal Kiro key', detail: "The portal's own Kiro provider" };
   const mode = getSettings().provider.mode;

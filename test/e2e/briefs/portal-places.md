@@ -28,16 +28,12 @@ At 1280x800 and on a phone (390 px wide), in every template, light and dark.
 | Library | Knowledge, Learn, Vault | `knowledge`, `knowledge/learn`, `vault` |
 | | Documents, Diagrams, Decks and video, Blueprints, Cost review | `create/documents`, `create/diagrams`, `create/decks` and `create/video`, `create/blueprints`, `create/cost-reviews` |
 | | Code map | `code-map` |
-| Project settings | Repositories, Team and permissions, AWS, Pull requests | `settings/repositories`, `settings/team`, `settings/aws`, `settings/pull-requests` |
+| Project settings | Repositories, Team and permissions, AWS, Alerts, Pull requests | `settings/repositories`, `settings/team`, `settings/aws`, `settings/alerts`, `settings/pull-requests` |
 | Dashboard, Inbox | | `#/dashboard`, `#/inbox` |
-| All projects | | `#/projects` |
+| All projects | | `#/projects`, `#/projects/new` |
 | My sign-ins | Git, AI engines, Tools, Telegram, Agent files | `#/connect/git`, `#/config/sign-ins`, `#/connect/tools`, `#/connect/telegram`, `#/config/agents` and the folder tabs |
 | Account | Profile, Usage, API access, Help, Onboarding, Architecture, Feedback | `#/account`, `#/usage`, `#/api`, `#/help`, `#/onboarding`, `#/architecture`, `#/feedback` |
 | Admin | Settings, Users, AgentCore | `#/settings`, `#/users`, `#/agentcore` (last two for admins) |
-
-`settings/alerts` shows the Pipelines tab, which holds the alert settings, until its own page is built. Until the new pages are built, the new project addresses show today's Setup and
-Workspaces screens on the matching tab. One tab has a deeper address for now: Permissions is
-`settings/team/permissions`. Repositories has its own page (see project-settings.md); the named groups are on it.
 
 ### Redirects, all keeping the query
 
@@ -47,6 +43,7 @@ Workspaces screens on the matching tab. One tab has a deeper address for now: Pe
 | `:p/setup/team`, `:p/setup/permissions` | `:p/settings/team` |
 | `:p/setup/pull-requests` | `:p/settings/pull-requests` |
 | `:p/setup/checklists` | `:p/readiness` |
+| `:p/settings/team/permissions` | `:p/settings/team` |
 | `:p/setup/autofix`, `:p/setup/pipelines` | `:p/autofix`, `:p/pipelines` |
 | `:p/setup/repositories`, `:p/workspaces`, `:p/workspaces/repositories` | `:p/settings/repositories` |
 | `:p/workspaces/aws`, `:p/workspaces/code-map` | `:p/settings/aws`, `:p/code-map` |
@@ -79,8 +76,7 @@ was removed from it, it opens All projects. If the project list cannot be loaded
 - Back after a redirect returns to the page before it, not to the old address, and never loops.
 - Ids with special characters stay encoded through a redirect.
 - An unknown address still shows "There is no page at this address".
-- Clicking a tab on the Setup or Workspaces screens, or between Decks and Video, changes the address to the new
-  one directly, and a reload shows the same tab.
+- Clicking between Decks and Video changes the address to the new one directly, and a reload shows the same tab.
 - A member (not admin) sees what they saw before on each screen; a redirect never shows them more.
 
 ## Menu and section bar
@@ -99,10 +95,9 @@ was removed from it, it opens All projects. If the project list cannot be loaded
 - A browser that had Simple saved (`portal-ui-level` = `simple` in local storage) sees everything, the same as
   any other browser.
 - A place opens its first section. The open place and the open section are marked as the current page. Project
-  settings' Permissions and an open repository keep their parent section marked.
+  settings keeps the parent section marked for an open member and for an open repository.
 - The bar is a navigation region named "<Place> sections". A place with one section (Overview, Readiness,
-  Dashboard, All projects, Inbox) has no bar. The sections are the ones in the address table above, plus
-  "Alerts" under Project settings.
+  Dashboard, All projects, Inbox) has no bar. The sections are the ones in the address table above.
 - Under Admin a member gets Settings only, read-only as today (no bar, as there is one section). Opening
   `#/users` or `#/agentcore` directly gives a member exactly what it gave before: the refusal, no extra data and
   no button that only fails when pressed. Usage, API access and Feedback are under Account for everyone.
@@ -111,7 +106,7 @@ was removed from it, it opens All projects. If the project list cannot be loaded
 - Overview shows the setup count while required steps are open ("Overview 4/7", named "Overview, 4 of 7 done");
   Inbox shows the unread count.
 - The project picker: choosing a project opens its Overview; "Project settings" opens Repositories; "New
-  project" opens All projects.
+  project" opens `#/projects/new`.
 - Collapsed menu: all twelve places as icons with their names on hover, no scrolling at 1280x800. Phone: the
   drawer shows names even if the menu was collapsed; choosing a place closes it.
 - Keyboard only: every place and section is reached with Tab and opened with Enter, with a visible focus mark.

@@ -51,11 +51,19 @@ export async function analyzeProject(projectId: string, slug: string): Promise<R
 
 /** Called after clone/sync as well as by the explicit regenerate action. */
 export async function regenerateProjectChecklist(projectId: string, slug: string, expectedRevision?: number): Promise<Checklist> {
-  const previous = await readChecklist(projectId);
-  if (expectedRevision !== undefined && expectedRevision !== (previous?.revision ?? 0)) throw new ChecklistConflict('Checklist changed. Reload before regenerating.');
-  const next = generateChecklist(previous, await analyzeProject(projectId, slug));
-  await writeChecklist(projectId, previous, next);
-  return next;
+  for (let attempt = 1; ; attempt++) {
+    const previous = await readChecklist(projectId);
+    // A page that is behind only the portal's own scans may go on; a scan keeps what is there.
+    if (expectedRevision !== undefined && (expectedRevision > (previous?.revision ?? 0) || expectedRevision < (previous?.editedRevision ?? 0))) {
+      throw new ChecklistConflict('Checklist changed. Reload before regenerating.');
+    }
+    const next = generateChecklist(previous, await analyzeProject(projectId, slug));
+    try { await writeChecklist(projectId, previous, next); return next; }
+    catch (error) {
+      // The scan after a clone can write while this one reads the repositories.
+      if (expectedRevision === undefined || attempt === 3 || !(error instanceof ChecklistConflict)) throw error;
+    }
+  }
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -133,7 +141,7 @@ export function editChecklist(previous: Checklist | null, input: unknown, userId
   for (const id of signOffs.keys()) if (!items.some((i) => i.id === id)) throw new Error('Sign-off refers to an unknown item.');
   const deleted = previous?.items.filter((i) => !items.some((n) => n.id === i.id)).map((i) => i.id) ?? [];
   const suppressed = [...new Set([...(previous?.suppressed ?? []), ...deleted])].filter((id) => !items.some((i) => i.id === id));
-  return { version: 1, revision: (previous?.revision ?? 0) + 1, generatedAt: previous?.generatedAt ?? null, updatedAt: timestamp, targets, items, suppressed, analysis: previous?.analysis ?? [] };
+  return { version: 1, revision: (previous?.revision ?? 0) + 1, generatedAt: previous?.generatedAt ?? null, updatedAt: timestamp, targets, items, suppressed, analysis: previous?.analysis ?? [], editedRevision: (previous?.revision ?? 0) + 1 };
 }
 const evidenceContext = (project: { id: string; slug: string }): ResolveContext => ({ projectId: project.id, projectSlug: project.slug, cache: new Map() });
 /** A generated row cites its run and attachments: its `origin`, else the stored source refs (`run:<id>#…`, `attachment:<id>:…`). */
@@ -228,7 +236,7 @@ export function registerProjectChecklistRoutes(): void {
     const claims = (['need', 'done'] as const).map((slot) => ({ id: slot, text: claimText(checked, slot), citations: citedBy(checked, slot) }));
     // A click with no sign-in throws (HttpError 400) before anything is written.
     const result = await verifyClaims(claims, { ...ctx, userId: req.user!.id, requireModel: true, previous: item.verification as Record<string, never> | undefined });
-    const next: Checklist = { ...previous, revision: previous.revision + 1, updatedAt: new Date().toISOString(), items: previous.items.map((i) => i.id === item.id ? { ...checked, verification: { need: result.need, done: result.done } } : i) };
+    const next: Checklist = { ...previous, revision: previous.revision + 1, editedRevision: previous.revision + 1, updatedAt: new Date().toISOString(), items: previous.items.map((i) => i.id === item.id ? { ...checked, verification: { need: result.need, done: result.done } } : i) };
     try { await writeChecklist(project.id, previous, next); } catch (error) { failure(res, error); return; }
     sendJson(res, 200, { checklist: await present(project, next) });
   });

@@ -30,6 +30,7 @@ import {
   _updateSnapshotKeys,
 } from './repositories/settings.ts';
 import { usesDynamoDb } from './repositories/backend.ts';
+import { engineEnv } from './agent/env-scrub.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -634,7 +635,7 @@ async function testConnection(
     if (s.kiroApiKeySet && s.kiroApiKeyEnc) {
       try { kiroEnv.KIRO_API_KEY = decrypt(s.kiroApiKeyEnc, config.secretKey); } catch { /* ok */ }
     }
-    const listResult = await spawnKiroListModels({ ...process.env, ...kiroEnv });
+    const listResult = await spawnKiroListModels(engineEnv('kiro', kiroEnv));
     if (listResult.models.length > 0) {
       return { ok: true, models: listResult.models.map((m) => m.model_id) };
     }
@@ -1075,7 +1076,7 @@ export async function listModelsForProvider(
   const s = getSettings(d);
 
   if (provider === 'codex') {
-    if (!userId) return { provider, source: 'fallback', error: 'Connect your ChatGPT account in Agent sign-ins.', groups: [] };
+    if (!userId) return { provider, source: 'fallback', error: 'Connect your ChatGPT account in My sign-ins › AI engines.', groups: [] };
     const { getEngineModels } = await import('./models.ts');
     const response = await getEngineModels('codex', userId, null, refresh);
     return { provider, source: 'live', error: response.error ?? null, groups: [{ label: 'Your Codex account', models: response.models.map(m => ({ id: m.id, label: m.label })) }] };
@@ -1134,7 +1135,7 @@ export async function listModelsForProvider(
       try { kiroEnv.KIRO_API_KEY = decrypt(s.kiroApiKeyEnc, config.secretKey); } catch { /* ok */ }
     }
 
-    const listResult = await spawnKiroListModels({ ...process.env, ...kiroEnv });
+    const listResult = await spawnKiroListModels(engineEnv('kiro', kiroEnv));
 
     if (listResult.error) {
       return store({ provider, source: 'fallback', error: listResult.error, groups: [] });

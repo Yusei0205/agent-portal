@@ -41,15 +41,33 @@ const DENYLIST_EXACT = new Set([
 ]);
 
 /**
- * Suffix patterns that identify credential variables (case-insensitive).
- * Matches anything ending in _SECRET, _TOKEN, or _KEY.
- * This catches portal-set vars like PROJECT_AWS_SECRET_ACCESS_KEY that the
- * subprocess env scrub would also drop.
+ * Name patterns that identify credential variables (case-insensitive): any name with PASSWORD, PASSWD, SECRET, TOKEN
+ * (not the TOKENS of a size limit such as MAX_THINKING_TOKENS), CREDENTIAL or ASKPASS in it, names ending in _KEY, the
+ * SSH agent, the editor's Git sign-in and the database address.
  */
-const DENYLIST_SUFFIX: RegExp[] = [
-  /_SECRET$/i,
-  /_TOKEN$/i,
-  /_KEY$/i,
+const DENYLIST_PATTERN: RegExp[] = [
+  /PASSWORD|PASSWD|SECRET|TOKEN(?!S)|CREDENTIAL|ASKPASS/i,
+  /_KEY$|_PWD$|_PAT$|__AUTH$|APIKEY|CONNECTION_?STRING|_CUSTOM_HEADERS$/i,
+  // Git settings given through the environment often carry an Authorization header; the three go together.
+  /^GIT_CONFIG_(COUNT$|KEY_|VALUE_|PARAMETERS$)/,
+  /^SSH_AUTH_SOCK$|^VSCODE_GIT_|^DATABASE_URL$/i,
+];
+
+/** Names the patterns catch that hold no secret: a path or an address the AWS SDK or Claude Code needs. */
+const NOT_SECRET = new Set([
+  'AWS_SHARED_CREDENTIALS_FILE',
+  'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+  'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+  'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
+  'AWS_WEB_IDENTITY_TOKEN_FILE',
+  'CLAUDE_CODE_CLIENT_KEY', // the path of a client certificate's key file
+]);
+
+/** Addresses that carry a sign-in, e.g. a proxy, database or jdbc address. */
+const URL_WITH_SECRET: RegExp[] = [
+  /:\/\/[^\s/?#@]*:(?!\d+(\/|$))[^\s@]*@/, // user:password@ (a slash in the password too), but not host:port/…@
+  /https?:\/\/[^\s/?#@]+@/i, // a token alone before the @
+  /[?&;](password|pwd|access_token|api_?key)=/i,
 ];
 
 // ── Public API ─────────────────────────────────────────────────────────────────
@@ -57,8 +75,8 @@ const DENYLIST_SUFFIX: RegExp[] = [
 /**
  * Return a copy of `env` with all credential variables removed.
  *
- * Uses a combined denylist: exact names (above) plus *_SECRET, *_TOKEN, *_KEY
- * suffixes. Everything else (PATH, HOME, USER, NODE_*, etc.) passes through.
+ * Uses a combined denylist: exact names and name patterns (above), plus any value that is an address with a sign-in.
+ * Everything else (PATH, HOME, USER, NODE_*, etc.) passes through.
  *
  * This is the function to call in AgentCore shell-tool wrappers and in any
  * local runner path where CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is not in effect.
@@ -69,7 +87,7 @@ export function scrubEnvForShell(
   const result: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
-    if (isDeniedVar(k)) continue;
+    if (isDeniedVar(k) || URL_WITH_SECRET.some((r) => r.test(v))) continue;
     result[k] = v;
   }
   return result;
@@ -81,8 +99,45 @@ export function scrubEnvForShell(
  */
 export function isDeniedVar(name: string): boolean {
   if (DENYLIST_EXACT.has(name)) return true;
-  if (DENYLIST_SUFFIX.some((r) => r.test(name))) return true;
-  return false;
+  return !NOT_SECRET.has(name) && DENYLIST_PATTERN.some((r) => r.test(name));
+}
+
+/** The sign-in variables of each engine. */
+const CLAUDE_SIGN_IN = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS'];
+const SIGN_IN = {
+  'claude-code': [...CLAUDE_SIGN_IN, 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK', 'AWS_PROFILE'],
+  kiro: ['KIRO_API_KEY'],
+  cursor: ['CURSOR_API_KEY', 'CURSOR_AUTH_TOKEN'],
+};
+
+/**
+ * The environment of an engine started on this machine for a person: the portal's own environment without its secrets,
+ * then the run's own settings and sign-in (`runEnv`, from resolveCredentialEnv) without any other engine's sign-in.
+ * When the run brings no sign-in of its own, the one this machine was started with for that engine is kept, so a portal
+ * signed in that way keeps working. The machine's AWS role and credential files go only to Claude on Bedrock.
+ */
+export function engineEnv(
+  engine: keyof typeof SIGN_IN,
+  runEnv: Record<string, string> = {},
+  processEnv: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const own: Record<string, string> = { ...runEnv };
+  for (const [other, names] of Object.entries(SIGN_IN)) if (other !== engine) for (const k of names) delete own[k];
+  let keep: readonly string[] = [];
+  const bedrock = engine === 'claude-code' && Boolean(own.CLAUDE_CODE_USE_BEDROCK || processEnv.CLAUDE_CODE_USE_BEDROCK);
+  if (engine === 'claude-code' && !own.ANTHROPIC_API_KEY && !own.CLAUDE_CODE_OAUTH_TOKEN) {
+    if (!bedrock) keep = CLAUDE_SIGN_IN;
+    else if (own.AWS_PROFILE) keep = ['AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE'];
+    else if (!own.AWS_ACCESS_KEY_ID && !own.AWS_BEARER_TOKEN_BEDROCK) keep = RUNNER_ROLE_VARS; // this machine's own AWS sign-in
+  } else if (engine === 'kiro' && !own.KIRO_API_KEY && !own._PORTAL_IDC_TOKEN) {
+    keep = SIGN_IN.kiro;
+  } else if (engine === 'cursor' && !own.CURSOR_API_KEY && !own.CURSOR_AUTH_TOKEN) {
+    keep = SIGN_IN.cursor;
+  }
+  const env = scrubEnvForShell(processEnv);
+  for (const k of RUNNER_ROLE_VARS) delete env[k];
+  for (const k of keep) if (processEnv[k] !== undefined) env[k] = processEnv[k]!;
+  return { ...env, ...own };
 }
 
 /**

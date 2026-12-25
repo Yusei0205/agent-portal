@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { COMMIT_ID } from './runner-repos.ts';
 
 export interface InspectRequest {
   op: 'tree' | 'file' | 'git-status' | 'git-diff';
@@ -165,7 +166,7 @@ export async function reviewBase(dir: string): Promise<string | null> {
   const reflog = await git(['reflog', 'show', '--format=%H%x09%gs', 'HEAD'], dir).catch(() => '');
   for (const line of reflog.split('\n').reverse()) {
     const [commit, message] = line.split('\t');
-    if (/^[a-f0-9]{40}$/i.test(commit) && message?.startsWith('clone:')) return commit;
+    if (COMMIT_ID.test(commit) && message?.startsWith('clone:')) return commit;
   }
   for (const ref of ['refs/remotes/origin/HEAD', '@{u}', 'origin/main', 'origin/master', 'main', 'master']) {
     try { return await git(['rev-parse', '--verify', `${ref}^{commit}`], dir); } catch { /* next */ }
@@ -173,12 +174,14 @@ export async function reviewBase(dir: string): Promise<string | null> {
   return null;
 }
 
-async function repoStatus(name: string, dir: string): Promise<{ name: string; branch: string; base: string | null; head?: string; headSha: string; dirty: boolean; files: FileChange[] } | null> {
+async function repoStatus(name: string, dir: string): Promise<{ name: string; branch: string; base: string | null; head?: string; headSha: string; commits: string[]; dirty: boolean; files: FileChange[] } | null> {
   try {
     const branch = await git(['rev-parse', '--abbrev-ref', 'HEAD'], dir).catch(() => 'HEAD');
     const head = await git(['log', '-1', '--format=%h %s'], dir).catch(() => '');
     const headSha = await git(['rev-parse', 'HEAD'], dir).catch(() => '');
     const base = await reviewBase(dir);
+    // The session's own commits, newest first: PR delivery counts those above the pull request's head.
+    const commits = base ? (await git(['rev-list', '--topo-order', '--max-count=100', `${base}..HEAD`], dir).catch(() => '')).split('\n').map((c) => c.trim()).filter(Boolean) : [];
     const files: FileChange[] = [];
     if (base) {
       try {
@@ -215,7 +218,7 @@ async function repoStatus(name: string, dir: string): Promise<{ name: string; br
         if (!seen.has(part)) { files.push({ path: part, status: eff === 'A' ? 'A' : eff === 'D' ? 'D' : 'M' }); seen.add(part); }
       }
     }
-    return { name, branch, base, head, headSha, dirty: Boolean(status.trim()), files };
+    return { name, branch, base, head, headSha, commits, dirty: Boolean(status.trim()), files };
   } catch {
     return null;
   }

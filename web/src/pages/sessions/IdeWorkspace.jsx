@@ -44,6 +44,7 @@ import { IdeStatusBar } from './IdeStatusBar.jsx';
 import { IdeOutputs } from './IdeOutputs.jsx';
 import { OUTPUT_FILES_CHANGED } from './AddToVaultButton.jsx';
 import { OutputFilePreview } from './OutputFilePreview.jsx';
+import { useCanEdit } from '../../lib/useProjectAccess.js';
 
 // Pre-register workspace shortcuts so the palette / sheet always knows them
 registerShortcuts([
@@ -358,6 +359,9 @@ export function ComposerBar({
   // Tool mode, as in the CLI's mode switch: ask before tools run, or trust them all. Alt+M or the chip below the box.
   // Trusting needs a second press within a few seconds, so a stray key never lets the agent run commands unasked.
   const trusted = Boolean(workflow?.trust_tools);
+  const asking = workflow?.engine === 'cursor'
+    ? 'Cursor cannot ask: file edits run without asking and other commands are refused'
+    : 'Tools ask before running';
   const [trustArmed, setTrustArmed] = useState(false);
   useEffect(() => {
     if (!trustArmed) return undefined;
@@ -680,7 +684,7 @@ export function ComposerBar({
       onShellCommand(shell);
       return;
     }
-    // "#note": added to the owner's CLAUDE.md in Agent setup, for the runs that come after.
+    // "#note": added to the owner's CLAUDE.md in Agent files, for the runs that come after.
     const note = typeof textOverride === 'string' ? null : parseMemoryNote(text);
     if (note && !attachmentIds.length) {
       if (workflow?.engine !== 'claude-code') { setResumeError('Memory notes are saved to CLAUDE.md, so they work in Claude Code sessions only. Start the message with "# " to send it as text.'); return; }
@@ -691,7 +695,7 @@ export function ComposerBar({
         try { existing = (await api.get('/api/user-config/claude/file?path=CLAUDE.md')).content ?? ''; }
         catch (e) { if (e?.status !== 404) throw e; }
         await api.put('/api/user-config/claude/file', { path: 'CLAUDE.md', content: appendMemoryNote(existing, note) });
-        setMemoryNote(`Saved to your CLAUDE.md in Agent setup, used from the next turn: ${note}`);
+        setMemoryNote(`Saved to your CLAUDE.md in Agent files, used from the next turn: ${note}`);
         const items = addToHistory(historyRef.current.items, text);
         historyRef.current = { items, nav: idleHistory(items) };
         setMessage('');
@@ -1025,7 +1029,7 @@ export function ComposerBar({
       )}
       {memoryNote && <div className="info-note ws-memory-note" role="status">{memoryNote}</div>}
       {!searching && parseMemoryNote(message) !== null && !message.includes('\n') && (
-        <div className="ide-slash-hint ws-line-hint" role="status">Enter saves this note to your CLAUDE.md (Agent setup). Start with "# " to send it as a message.</div>
+        <div className="ide-slash-hint ws-line-hint" role="status">Enter saves this note to your CLAUDE.md (Agent files). Start with "# " to send it as a message.</div>
       )}
       {!searching && parseShellCommand(message) !== null && (
         <div className="ide-slash-hint ws-line-hint" role="status">Enter runs this in the session terminal. Nothing is sent to the agent.</div>
@@ -1042,7 +1046,7 @@ export function ComposerBar({
             borderTop: '1px solid var(--line)',
           }}
         >
-          Type /help to see this session's commands, including your own commands and skills from Agent setup.
+          Type /help to see this session's commands, including your own commands and skills from Agent files.
         </div>
       )}
       {showPanel && (
@@ -1079,7 +1083,7 @@ export function ComposerBar({
           {!cloning && (prep?.state === 'failed' || prep?.problem) && (
             <div className="row" style={{ gap: 8, paddingTop: 4 }}>
               {prep?.problem && (
-                <a className="btn btn-sm btn-primary" href={`#/p/${projectId}/workspaces/${prep.problem.fix === 'aws' ? 'aws' : 'repositories'}`}>
+                <a className="btn btn-sm btn-primary" href={`#/p/${projectId}/settings/${prep.problem.fix === 'aws' ? 'aws' : 'repositories'}`}>
                   {prep.problem.fix === 'aws' ? 'Update AWS keys' : 'Update repository sign-in'}
                 </a>
               )}
@@ -1174,8 +1178,8 @@ export function ComposerBar({
           className={`ws-mode${trusted ? ' is-trust' : ''}${trustArmed ? ' is-armed' : ''}`}
           onClick={toggleToolMode}
           disabled={!workflow}
-          aria-label={trustArmed ? 'Press again to trust all tools' : trusted ? 'Tools run without asking. Switch to asking before tools run' : 'Tools ask before running. Switch to trusting all tools'}
-          title="Tool mode (Alt+M)"
+          aria-label={trustArmed ? 'Press again to trust all tools' : trusted ? 'Tools run without asking. Switch to asking before tools run' : `${asking}. Switch to trusting all tools`}
+          title={!trusted && workflow?.engine === 'cursor' ? `${asking} (Alt+M)` : 'Tool mode (Alt+M)'}
         >
           {trustArmed ? 'trust all tools? press again' : trusted ? 'tools: trusted' : 'tools: ask'}
         </button>
@@ -1207,6 +1211,7 @@ export function ComposerBar({
  * }} props
  */
 export function IdeWorkspace({ id, project }) {
+  const canEdit = useCanEdit(project.id);
   const [data, setData]         = useState(null);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState(null);
@@ -1831,18 +1836,22 @@ export function IdeWorkspace({ id, project }) {
                 outputFiles={outputFiles}
                 vaultFolder={outputVaultFolder}
               />
-              <ComposerBar
-                workflow={workflow}
-                projectId={project.id}
-                onSent={load}
-                idleStopped={idleStopped}
-                onDismissIdle={() => setIdleStopped(null)}
-                onOptimisticSend={handleOptimisticSend}
-                onSendSuccess={handleSendSuccess}
-                onSendError={handleSendError}
-                onCommandDone={() => { load(); setCommandTick((k) => k + 1); }}
-                onShellCommand={(command) => { (window.__portalTermQueue ||= []).push({ workflowId: id, command, at: Date.now() }); setTerminalOpen(true); }}
-              />
+              {canEdit ? (
+                <ComposerBar
+                  workflow={workflow}
+                  projectId={project.id}
+                  onSent={load}
+                  idleStopped={idleStopped}
+                  onDismissIdle={() => setIdleStopped(null)}
+                  onOptimisticSend={handleOptimisticSend}
+                  onSendSuccess={handleSendSuccess}
+                  onSendError={handleSendError}
+                  onCommandDone={() => { load(); setCommandTick((k) => k + 1); }}
+                  onShellCommand={(command) => { (window.__portalTermQueue ||= []).push({ workflowId: id, command, at: Date.now() }); setTerminalOpen(true); }}
+                />
+              ) : (
+                <p className="muted small" style={{ padding: '10px 12px' }}>You can read this session. Editors and owners can send messages.</p>
+              )}
             </div>
           </div>
 

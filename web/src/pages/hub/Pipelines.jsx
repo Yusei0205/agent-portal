@@ -121,7 +121,8 @@ function ChipInput({ id, label, hint, values, onChange, readOnly, placeholder })
   );
 }
 
-function SettingsPanel({ projectId, canManage, requestConfirm, toast, onSaved }) {
+/** Which runs alert and where the alerts go (Project settings, Alerts). */
+export function AlertSettings({ projectId, canManage = false, requestConfirm = async () => true, toast = () => {} }) {
   const [data, setData] = useState(null);
   const [wf, setWf] = useState([]);
   const [br, setBr] = useState([]);
@@ -139,7 +140,7 @@ function SettingsPanel({ projectId, canManage, requestConfirm, toast, onSaved })
     return () => { live = false; };
   }, [projectId]);
 
-  if (!data) return error ? <div className="error-note" role="alert">{error}</div> : null;
+  if (!data) return error ? <div className="error-note" role="alert">{error}</div> : <div className="spinner-wrap"><div className="spinner" aria-label="Loading…" /></div>;
   const hint = data.chat?.hint;
   const status = data.chat?.status;
 
@@ -150,7 +151,6 @@ function SettingsPanel({ projectId, canManage, requestConfirm, toast, onSaved })
       const r = await api.put(`/api/projects/${projectId}/pipelines/settings`, { deploy_workflows: wf, alert_branches: br });
       setWf(r.settings.deploy_workflows); setBr(r.settings.alert_branches);
       toast('Pipeline settings saved', 'ok');
-      onSaved?.(); // the alerting branches decide which runs the tab lists
     } catch (err) { setError(err.message || 'Could not save the settings'); }
     finally { setBusy(false); }
   };
@@ -181,7 +181,7 @@ function SettingsPanel({ projectId, canManage, requestConfirm, toast, onSaved })
 
   return (
     <section className="af-card" aria-label="Pipeline settings" data-testid="pipelines-settings">
-      <h3>Settings</h3>
+      <h2>Settings</h2>
       {ro && <p className="muted small" data-testid="pipelines-readonly">Only a project owner or admin can change these settings.</p>}
       <form className="af-fieldset" onSubmit={saveSettings}>
         <ChipInput id="pl-wf" label="Deploy workflows" values={wf} onChange={setWf} readOnly={ro}
@@ -191,7 +191,7 @@ function SettingsPanel({ projectId, canManage, requestConfirm, toast, onSaved })
         {!ro && <div><button type="submit" className="btn btn-primary" disabled={busy}>Save settings</button></div>}
       </form>
 
-      <h4 className="af-legend">Slack or Teams channel</h4>
+      <h3 className="af-legend">Slack or Teams channel</h3>
       <p className="small" data-testid="pipelines-chat-hint">
         {hint ? <>Posting to <strong>{hint.host}</strong> (ends in <code>{hint.last4}</code>).</> : <span className="muted">No channel set.</span>}
       </p>
@@ -217,8 +217,8 @@ function SettingsPanel({ projectId, canManage, requestConfirm, toast, onSaved })
   );
 }
 
-/** A project's Pipelines tab: the latest GitHub workflow run per branch and workflow, a history drawer and the alert settings. */
-export function Pipelines({ projectId, canManage = false, requestConfirm = async () => true, toast = () => {} }) {
+/** A project's Pipelines page: the latest GitHub workflow run per branch and workflow, and a history drawer. */
+export function Pipelines({ projectId }) {
   const [showAll, setShowAll] = useState(false);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -257,9 +257,13 @@ export function Pipelines({ projectId, canManage = false, requestConfirm = async
         <p className="af-notice" role="note" data-testid="pipelines-setup-hint">
           <strong>No workflow runs received yet.</strong> Pipelines uses the same GitHub webhook as Auto-fix. In the repository settings on GitHub add a webhook
           with the payload URL <code>{hookUrl}</code>, content type <code>application/json</code> and the <strong>Workflow runs</strong> event. The secret is
-          rotated on the <a href={`#/p/${projectId}/setup/autofix`}>Auto-fix tab</a>.
+          rotated on the <a href={`#/p/${projectId}/autofix`}>Auto-fix page</a>.
         </p>
       )}
+      <p className="small">
+        Deploy alerts go to the Inbox and to the project&rsquo;s Slack or Teams channel, when one is set.{' '}
+        <a href={`#/p/${projectId}/settings/alerts`}>Alert settings</a>
+      </p>
       <label className="af-check"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show all branches</label>
       {data.repos.length === 0 && <p className="muted">This project has no GitHub repositories.</p>}
       {data.repos.map((repo) => (
@@ -279,7 +283,6 @@ export function Pipelines({ projectId, canManage = false, requestConfirm = async
           )}
         </section>
       ))}
-      <SettingsPanel projectId={projectId} canManage={canManage} requestConfirm={requestConfirm} toast={toast} onSaved={load} />
     </div>
   );
 }

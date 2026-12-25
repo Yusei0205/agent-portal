@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { parseRunnerRepos, cloneRunnerRepos } from '../server/agent/runner-repos.ts';
+import { parseRunnerRepos, cloneRunnerRepos, linkedRepoFolders } from '../server/agent/runner-repos.ts';
+import { asksWithoutRule, decideToolCall } from '../server/agent/tool-policy.ts';
 
 describe('parseRunnerRepos', () => {
   it('accepts a normal repository with git auth settings', () => {
@@ -124,6 +125,22 @@ describe('cloneRunnerRepos with persistent storage', () => {
     assert.ok(!m2.some((m) => m.startsWith('Cloning')), m2.join(' | '));
     assert.ok(m2.some((m) => m.includes('up to date')), m2.join(' | '));
     assert.ok(fs.existsSync(path.join(persist, 'repos', 'proj', 'b.txt')));
+    // Editing through the runner's own link works; what is refused elsewhere stays refused there.
+    const edit = (file_path: string) => decideToolCall({ toolName: 'Edit', input: { file_path }, workDir: work2, rules: [], trusted: true,
+      allowed: new Set(), repoRoots: [...linkedRepoFolders] }).action;
+    const proj = path.join(persist, 'repos', 'proj');
+    fs.symlinkSync(src, path.join(proj, 'out'), 'junction');
+    fs.symlinkSync(path.join(proj, '.git'), path.join(proj, 'inner'), 'junction');
+    fs.symlinkSync(path.join(src, 'missing'), path.join(proj, 'gone'), 'junction');
+    assert.equal(edit('repos/proj/a.txt'), 'allow');
+    assert.equal(edit('repos/proj/new/file.txt'), 'allow');
+    for (const file of ['repos/proj/.git/config', 'repos/proj/inner/config', 'repos/proj/.mcp.json', 'repos/proj/.claude/settings.json',
+      'repos/proj/out/a.txt', 'repos/proj/gone', 'repos/proj/../../../src/a.txt', path.join(src, 'a.txt'), path.join(persist, 'other.txt')]) {
+      assert.equal(edit(file), 'deny', file);
+    }
+    for (const name of ['out', 'inner', 'gone']) fs.unlinkSync(path.join(proj, name));
+    // Reading through the runner's own link needs no card.
+    assert.equal(asksWithoutRule('Read', { file_path: 'repos/proj/b.txt' }, work2, [...linkedRepoFolders]), false);
 
     // The agent edits a file: the next run leaves the repository alone.
     fs.writeFileSync(path.join(persist, 'repos', 'proj', 'a.txt'), 'edited');

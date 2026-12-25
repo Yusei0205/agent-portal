@@ -371,9 +371,8 @@ describe('AgentCore runner + real Claude Code engine', { skip: installed ? false
     const summary = await runClaudeViaAgentCore(t.ctx, ARN);
     assert.match(summary, /Done/, logs());
 
-    // Claude Code runs commands it judges read-only (cat) without asking the host, so only the
-    // two writing commands reach the portal's "ask" rule. Same on the local engine.
-    assert.deepEqual(t.asked.map((a) => a.input.command), ['echo harness-ok > out.txt', 'cp out.txt copy.txt'], 'a person was asked about each exact command');
+    // Also the command Claude Code judges read-only (cat) reaches the portal's "ask" rule. Same on the local engine.
+    assert.deepEqual(t.asked.map((a) => a.input.command), ['echo harness-ok > out.txt', 'cp out.txt copy.txt', 'cat copy.txt'], 'a person was asked about each exact command');
     assert.ok(t.events.some((e) => e.type === 'tool-blocked' && /configures tools/.test(String(e.payload.reason))), 'the guard blocked the settings write');
     assert.match(toolResults(), /harness-ok/, 'the approved commands ran in the runner');
     assert.ok(t.events.filter((e) => e.type === 'tool-start').every((e) => e.payload.agent === undefined), 'the main agent\'s tool calls carry no agent name');
@@ -396,7 +395,7 @@ describe('AgentCore runner + real Claude Code engine', { skip: installed ? false
     api.setScript([
       { tool: 'Bash', input: { command: probe, description: 'Show AWS' } },
       { tool: 'Bash', input: { command: `mkdir -p sub && cd sub && printf '%s\\n' "it's \\"q\\" $((6*7))" > q.txt`, description: 'Write' } },
-      { tool: 'Bash', input: { command: 'pwd && cat q.txt', description: 'Where am I' } },
+      { tool: 'Bash', input: { command: 'pwd && cat sub/q.txt', description: 'Where am I' } },
       { tool: 'Bash', input: { command: 'echo piped | tr a-z A-Z; exit 3', description: 'Fail' } },
       { text: 'Done.' },
     ]);
@@ -406,7 +405,7 @@ describe('AgentCore runner + real Claude Code engine', { skip: installed ? false
     assert.match(await runClaudeViaAgentCore(t.ctx, ARN), /Done/, logs());
     const out = toolResults(from);
     assert.match(out, /role=\[\]\[\] imds=\[true\]/, `the role is gone from the shell\n${out}\n${logs()}`);
-    assert.match(out, /\/sub\n?[\s\S]*it's "q" 42/, 'quoting, expansion and the working folder carry over between commands');
+    assert.match(out, /\/work\n[\s\S]*it's "q" 42/, 'quoting and expansion work, and a cd does not carry over to the next command');
     assert.match(out, /PIPED/);
     assert.match(out, /[Ee]xit code 3/, 'the exit code is the command\'s');
   });

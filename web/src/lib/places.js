@@ -139,6 +139,8 @@ function movedTo({ projectId, tab, rest = [] }, { lastProjectId, lastCreateTab }
   }
   if (projectId) {
     const to = (path) => projectHref(projectId, path);
+    if (tab === 'settings' && first === 'team' && second === 'permissions') return to('settings/team');
+    if (tab === 'settings' && !first) return to('settings/repositories');
     if (tab === 'setup') return to(SETUP_PAGES[first] ?? 'overview');
     if (tab === 'workspaces') return to(WORKSPACE_PAGES[first] ?? 'settings/repositories');
     if (tab === 'create' && !first) return to(`create/${CREATE_TABS.includes(lastCreateTab) ? lastCreateTab : 'diagrams'}`);
