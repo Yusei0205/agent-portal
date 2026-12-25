@@ -331,7 +331,11 @@ export function approvalView(input: Record<string, unknown>): Record<string, unk
 export function approvalFile(toolName: string, input: Record<string, unknown>, workDir: string | null): string | undefined {
   if (toolName.startsWith('mcp__')) return undefined;
   const operations = Array.isArray(input.operations) ? input.operations.map((o) => (o as { path?: unknown } | null)?.path) : [];
-  const named = [input.file_path, input.path, input.notebook_path, input.new_path, ...operations]
+  // Codex lists a patch's files here (a rename has two), and joins them in `file_path`.
+  const changes = Array.isArray(input.changes)
+    ? (input.changes as Array<{ path?: unknown; kind?: { move_path?: unknown } } | null>).flatMap((c) => [c?.path, c?.kind?.move_path])
+    : null;
+  const named = (changes ?? [input.file_path, input.path, input.notebook_path, input.new_path, ...operations])
     .filter((p): p is string => typeof p === 'string' && p !== '');
   const shown = named.map((p) => {
     if (!workDir) return p;
