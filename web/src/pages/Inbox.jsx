@@ -43,8 +43,11 @@ function payloadSummary(item) {
 function approvalContext(item) {
   const p = item.payload || {};
   const input = p.toolInput && typeof p.toolInput === 'object' ? p.toolInput : {};
-  const main =
-    input.command ?? input.cmd ?? input.url ?? p.file ?? input.file_path ?? input.path ?? input.pattern ?? input.query ?? null;
+  // As on the session's card: the file first, then what is done to it (`create`, a command).
+  const action = input.command ?? input.cmd;
+  const main = p.file
+    ? [`File: ${p.file}`, action].filter(Boolean).join('\n')
+    : action ?? input.url ?? input.file_path ?? input.path ?? input.pattern ?? input.query ?? null;
   const detail = input.description ?? null;
   let text = main != null ? String(main) : '';
   if (!text) {
