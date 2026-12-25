@@ -30,7 +30,7 @@ export async function listVideos(userId: string, projectId: string): Promise<Lib
   for (const name of names.filter(n => n.endsWith('.mp4') && !names.includes(n.slice(0, -4) + '.json'))) {
     const file = path.join(dir, name);
     const st = await fs.stat(file).catch(() => null);
-    if (st && Date.now() - st.mtimeMs > 3_600_000) await fs.rm(file, { force: true });
+    if (st && Date.now() - st.mtimeMs > 3_600_000) await Promise.all([file, file.slice(0, -4) + '.py'].map(f => fs.rm(f, { force: true })));
   }
   const out: LibraryVideo[] = [];
   for (const name of names.filter(n => n.endsWith('.json'))) {

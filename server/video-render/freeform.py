@@ -155,7 +155,8 @@ def run(mode, job, job_file):
     deadline = time.time() + limit
     import threading
     err = []
-    threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True).start()
+    reader = threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True)
+    reader.start()
     timer = threading.Timer(limit, proc.kill)
     timer.start()
     try:
@@ -163,12 +164,17 @@ def run(mode, job, job_file):
             sys.stdout.write(line)
             sys.stdout.flush()
         code = proc.wait()
+        reader.join(10)  # or the script's error line may not be in err yet
     finally:
         timer.cancel()
         if proc.poll() is None:
             proc.kill()
     if time.time() >= deadline:
-        raise SystemExit(f"The script took longer than {limit:g} seconds and was stopped.")
+        stopped = f"The script took longer than {limit:g} seconds and was stopped."
+        if mode == "validate" and cinetic:  # a film too slow to check goes back to the model like any other mistake
+            print(json.dumps({"ok": False, "error": stopped}), flush=True)
+            return
+        raise SystemExit(stopped)
     if code != 0:
         tail = "".join(err).strip().splitlines()
         raise SystemExit(tail[-1] if tail else f"The script failed (exit code {code}).")
@@ -212,10 +218,10 @@ def _harden(work, allowed=ALLOWED):
 
     builtins.__import__ = guarded_import
     builtins.open = guarded_open
+    def refuse(*a, **k):
+        raise PermissionError("The script may not read or write files.")
     try:
         import numpy as np
-        def refuse(*a, **k):
-            raise PermissionError("The script may not read or write files.")
         for n in ("load", "save", "savez", "savez_compressed", "savetxt", "loadtxt", "genfromtxt", "fromfile", "memmap"):
             if hasattr(np, n):
                 setattr(np, n, refuse)
@@ -232,6 +238,14 @@ def _harden(work, allowed=ALLOWED):
         Image.open, Image.Image.save = img_open, img_save
     except ImportError:
         pass
+    if "cinetic" in allowed:
+        # The canvas a film draws on leads to Skia's classes (type(snapshot).save), which open and write any file.
+        import skia
+        for cls, names in ((skia.Image, ("open", "save")), (skia.Data, ("MakeFromFileName",)), (skia.Stream, ("MakeFromFile",)),
+                           (skia.FILEStream, ("__init__", "Make")), (skia.FILEWStream, ("__init__",)), (skia.Typeface, ("MakeFromFile",)),
+                           (skia.FontMgr, ("makeFromFile", "New_Custom_Directory"))):
+            for n in names:
+                setattr(cls, n, refuse)
     try:
         import resource
         resource.setrlimit(resource.RLIMIT_AS, (6 << 30, 6 << 30))

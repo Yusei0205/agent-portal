@@ -6,7 +6,7 @@ pillow>=10
 imageio-ffmpeg>=0.5
 # Voice-over (Piper neural text-to-speech; the voice file, about 60 MB, downloads on first use).
 piper-tts>=1.3
-# Cinetic films: compositing, vector drawing and measured type (server/video-render/cinetic).
+# Cinetic films (Python 3.10+): compositing, vector drawing and measured type (server/video-render/cinetic).
 opencv-python-headless>=4.10
 skia-python>=138
 uharfbuzz>=0.45

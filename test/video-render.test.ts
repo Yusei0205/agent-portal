@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { reviewFrames, checkPrograms, previewShots, renderVideo, rendererStatus } from '../server/video-render.ts';
 
 // The real renderer: ModernGL on the machine's OpenGL driver, numpy audio, Pillow, FFmpeg. Runs where those are installed
@@ -187,6 +188,18 @@ test('a free-form script renders to MP4, is checked first, leaves nothing behind
   assert.ok(duration(column) > 1.9, 'one-column sound plays at normal speed, for the whole video');
   const frames = await previewShots({ plan: { music: false, shots }, portrait: false, seconds: 2, images: [] } as never);
   assert.deepEqual(frames.map(f => f.at), [.04, .2, .4, .6, .8, .96], 'free-form previews six frames too');
+});
+
+// Security boundary. Ways it could fail: the canvas a Cinetic script draws on leads to Skia classes that open or write any file.
+test('a Cinetic script cannot read or write files through the drawing library', { skip: skipUnlessReady }, async t => {
+  if (!(await rendererStatus()).cinetic) return t.skip('Cinetic packages are not installed');
+  const target = path.join(os.tmpdir(), `portal-skia-probe-${process.pid}.png`).replaceAll('\\', '/');
+  const probe = (body: string) => checkPrograms([{ cinetic: true, script: [
+    'def setup(w, h):', '    def art(canvas):', '        image = canvas.getSurface().makeImageSnapshot()', `        ${body}`,
+    '    cinetic.draw(cinetic.plate("#000000"), art)', 'def frame(t, w, h):', '    return cinetic.plate("#000000")'].join('\n') }], undefined, 5);
+  for (const body of [`image.save("${target}")`, `type(image).open("${target}")`, `type(image.encodeToData()).MakeFromFileName("${target}")`])
+    assert.match((await probe(body))!, /may not read or write files/, body);
+  assert.equal(existsSync(target), false);
 });
 
 function duration(mp4: Buffer) {

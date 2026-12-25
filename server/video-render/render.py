@@ -1352,7 +1352,9 @@ def check():
         if problem:
             result["freeformError"] = problem
         else:
-            problem = freeform.check_sandbox("cv2, skia, uharfbuzz")
+            # cinetic/lettering.py uses itertools.pairwise (Python 3.10).
+            problem = (freeform.check_sandbox("cv2, skia, uharfbuzz") if sys.version_info >= (3, 10)
+                       else "Cinetic films need Python 3.10 or newer")
             result["cinetic"] = problem is None
             if problem:
                 result["cineticError"] = problem
