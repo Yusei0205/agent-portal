@@ -35,6 +35,8 @@ export async function produce(input:z.infer<typeof productionInput>, user:string
   if(photos.length) note('Sending reference images for visual analysis.');
   if(!inspect) note(vision?'Images kept on this server. Using local frame checks.':'Text-only connection. Using local frame checks.');
   if(refine) brief.prompt+='\nRequested adjustment: '+refine.request;
+  // A script plan is revised as a script, even when a reloaded page left free-form unticked. The route has checked the admin switch.
+  if(refine?.plan.shots.some(s=>s.script)) brief.freeform=true;
   let revision=refine ? JSON.stringify(refine) : '';
   let revisionImages=photos;
   let last:{plan:z.infer<typeof directorPlan>;review:{reviewed:boolean;issues:string[];revisions:number}}|null=null;

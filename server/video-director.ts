@@ -183,7 +183,9 @@ export async function directVideo(brief:z.infer<typeof directorInput>, userId:st
     let plan: z.infer<typeof directorPlan>;
     try {
       plan=directorPlan.parse(JSON.parse(text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'')));
-      if(plan.shots.some(s=>s.image>brief.images.length || (!s.caption && !s.image && !s.objects.length && !s.program && !s.canvas && !s.script))) {
+      // Only directFreeform returns Python. Callers reach this path with the admin switch off, so a script here is never run or kept.
+      for(const s of plan.shots){delete s.script;delete s.cinetic;}
+      if(plan.shots.some(s=>s.image>brief.images.length || (!s.caption && !s.image && !s.objects.length && !s.program && !s.canvas))) {
         throw new Error('Invalid scene');
       }
     } catch (error) {
@@ -245,4 +247,4 @@ export const renderInput=z.object({
   images:z.array(reference).max(6).default([]),
 }).strict().refine(v=>v.images.reduce((n,r)=>n+r.data.length,0)<=4194304)
   .refine(v=>v.plan.shots.every(s=>s.image<=v.images.length))
-  .refine(v=>v.seconds<=MAX_FILM_SECONDS||!v.plan.shots.some(s=>s.cinetic));
+  .refine(v=>!v.plan.shots.some(s=>s.cinetic)||(v.seconds<=MAX_FILM_SECONDS&&(v.resolution??1080)<=1080));

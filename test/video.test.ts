@@ -56,6 +56,22 @@ test('free-form scripts run only after an admin allows them in the portal, and o
   } finally {await cleanup();}
 });
 
+// Security boundary. Ways it could fail: with the switch off, a brief that steers the model into answering the ordinary AI director
+// with a "script" or "cinetic" shot gets Python checked (run) on the server, or handed back for preview and render.
+test('the ordinary AI director never takes a Python script from the model: the admin switch cannot be bypassed by a prompt',async()=>{
+  const {baseUrl,cookie,url}=await signedIn();
+  try {
+    await fetchJson(baseUrl,'/api/settings/packs/video/freeform',{method:'PUT',cookie,body:{enabled:false}});
+    await fetchJson(baseUrl,url+'?refresh=1',{cookie});
+    const smuggled={...shot,script:'def frame(t, w, h):\n    pass',cinetic:true};
+    setCallTextModelOverride(async()=>JSON.stringify({music:false,shots:[smuggled]}));
+    const r=await fetchJson(baseUrl,url+'/plan',{method:'POST',cookie,body:{prompt:'A cat',notes:'',images:[],seconds:10,portrait:false}});
+    assert.equal(r.status,200,JSON.stringify(r.body));
+    const got=(r.body as {shots:{script?:string;cinetic?:boolean}[]}).shots[0];
+    assert.deepEqual([got.script,got.cinetic],[undefined,undefined]);
+  } finally { setCallTextModelOverride(null); await cleanup(); }
+});
+
 test('duration runs from 5 seconds to 5 minutes, revisions are not capped, and long renders get a longer time limit',async()=>{
   const { productionInput } = await import('../server/video-production.ts');
   const { renderInput } = await import('../server/video-director.ts');
