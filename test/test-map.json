@@ -187,6 +187,9 @@
         "test/permissions.test.ts",
         "test/permissions-repo.test.ts"
       ],
+      "e2e": [
+        "test/e2e/agent-safety.e2e.ts"
+      ],
       "smokeIds": [
         "permissions"
       ]
@@ -404,6 +407,10 @@
         "test/web-command-center.test.ts",
         "test/web-execution-stages.test.ts",
         "test/web-sparkline.test.ts"
+      ],
+      "e2e": [
+        "test/e2e/ai-results-are-true.e2e.ts",
+        "test/e2e/agent-safety.e2e.ts"
       ],
       "smokeIds": [
         "sessions"
@@ -803,6 +810,9 @@
         "test/create-clone-first.test.ts",
         "test/resume-retry.test.ts"
       ],
+      "e2e": [
+        "test/e2e/ai-results-are-true.e2e.ts"
+      ],
       "smokeIds": [
         "create"
       ],
@@ -938,6 +948,9 @@
         "test/git-connections.test.ts",
         "test/git-connections-repo.test.ts"
       ],
+      "e2e": [
+        "test/e2e/repository-rules-and-roles.e2e.ts"
+      ],
       "smokeIds": [
         "connections"
       ]
@@ -964,6 +977,7 @@
         "test/git-repos-repo.test.ts"
       ],
       "e2e": [
+        "test/e2e/repository-rules-and-roles.e2e.ts",
         "test/e2e/project-settings.e2e.ts"
       ],
       "smokeIds": [
