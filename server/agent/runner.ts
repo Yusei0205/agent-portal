@@ -185,7 +185,7 @@ const fireHook = fireRunLifecycleHook;
 
 // ── Fingerprinting (FR-GUARD-8) ───────────────────────────────────────────────
 // The helpers live in tool-policy.ts so the AgentCore runners use the same code.
-import { inputFingerprint, rememberKey, approvalView, trustCovers } from './tool-policy.ts';
+import { inputFingerprint, rememberKey, approvalView, approvalFile, trustCovers } from './tool-policy.ts';
 export { inputFingerprint, rememberKey, MAX_REVIEWABLE_COMMAND } from './tool-policy.ts';
 
 /**
@@ -1014,6 +1014,7 @@ async function awaitApproval(
   }
   const remember = rememberKey(toolName, toolInput, run.workDir);
   const view = approvalView(toolInput);
+  const file = approvalFile(toolName, toolInput, run.workDir);
 
   // Expiry: forgotten approvals must not hold a run (and an AgentCore microVM) for ever.
   const settings = getSettings();
@@ -1023,6 +1024,7 @@ async function awaitApproval(
   const payload = {
     toolName,
     input: view,
+    file,
     inputHash: hash,
     rememberScope: remember.scope,
     rememberLabel: remember.label.slice(0, 300),
@@ -1049,7 +1051,7 @@ async function awaitApproval(
   // Uses createInboxItem which also emits inbox.created to the project channel.
   await createInboxItem({
     type: 'approval',
-    payload: { inputId, toolName, toolInput: view, inputHash: hash },
+    payload: { inputId, toolName, toolInput: view, file, inputHash: hash },
     projectId: run.projectId ?? null,
     workflowId: workflowId ?? null,
     runId: runId ?? null,
@@ -1068,6 +1070,7 @@ async function awaitApproval(
     inputId,
     toolName,
     toolInput: JSON.stringify(toolInput),
+    file,
     inputHash: hash,
     expiresAt,
   });

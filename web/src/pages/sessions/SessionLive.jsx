@@ -714,6 +714,7 @@ function ApprovalCard({ event, workflowId, projectId, runId, onResolved }) {
         <Icon name="warning" size={14} />
         <strong>Approval required:</strong> {description}
       </div>
+      {payload.file && <div className="live-approval-cwd">File: <code>{payload.file}</code></div>}
       {typeof input?.command === 'string' && <pre className="live-approval-command">{input.command}</pre>}
       {typeof input?.cwd === 'string' && <div className="live-approval-cwd">Working directory: <code>{input.cwd}</code></div>}
       {busy && <div role="status">Submitting decision…</div>}

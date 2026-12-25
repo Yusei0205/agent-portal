@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { guardToolCall } from './guard.ts';
-import { isReallyInsideDir, realPath } from '../real-path.ts';
+import { isInsideDir, isReallyInsideDir, realPath } from '../real-path.ts';
 import { SKILL_TOOL_FULL_NAME } from './skill-library.ts';
 
 // ── Tool families ─────────────────────────────────────────────────────────────
@@ -322,6 +322,24 @@ export function approvalView(input: Record<string, unknown>): Record<string, unk
     out[k] = DECIDING_FIELDS.has(k) && typeof v === 'string' ? v : (typeof v === 'string' && v.length > 4000 ? v.slice(0, 4000) + `… (${v.length - 4000} more)` : v);
   }
   return out;
+}
+
+/**
+ * The files a call acts on, as an approval card names them: relative to the run folder when inside it, else in full.
+ * Links are followed, so the name is that of the file that would be touched.
+ */
+export function approvalFile(toolName: string, input: Record<string, unknown>, workDir: string | null): string | undefined {
+  if (toolName.startsWith('mcp__')) return undefined;
+  const operations = Array.isArray(input.operations) ? input.operations.map((o) => (o as { path?: unknown } | null)?.path) : [];
+  const named = [input.file_path, input.path, input.notebook_path, input.new_path, ...operations]
+    .filter((p): p is string => typeof p === 'string' && p !== '');
+  const shown = named.map((p) => {
+    if (!workDir) return p;
+    const root = realPath(workDir);
+    const file = realPath(path.resolve(workDir, p));
+    return isInsideDir(root, file) ? path.relative(root, file) || '.' : file;
+  });
+  return shown.length ? [...new Set(shown)].join(', ') : undefined;
 }
 
 /**

@@ -44,7 +44,7 @@ function approvalContext(item) {
   const p = item.payload || {};
   const input = p.toolInput && typeof p.toolInput === 'object' ? p.toolInput : {};
   const main =
-    input.command ?? input.cmd ?? input.url ?? input.file_path ?? input.path ?? input.pattern ?? input.query ?? null;
+    input.command ?? input.cmd ?? input.url ?? p.file ?? input.file_path ?? input.path ?? input.pattern ?? input.query ?? null;
   const detail = input.description ?? null;
   let text = main != null ? String(main) : '';
   if (!text) {
