@@ -40,7 +40,8 @@ export function realPath(p: string): string {
 }
 
 /**
- * isInsideDir with symbolic links followed on both sides.
+ * isInsideDir with symbolic links followed on both sides. The real path decides; the target may be spelled under the
+ * folder as given or under its real path.
  *
  * A symlink inside the working copy that points elsewhere is treated as
  * outside, preventing path-traversal via junctions or symlinks.
@@ -48,5 +49,6 @@ export function realPath(p: string): string {
  * Example: workDir/docs/link → /tmp/secret — isReallyInsideDir(workDir, workDir/docs/link/x) is false.
  */
 export function isReallyInsideDir(base: string, target: string): boolean {
-  return isInsideDir(base, target) && isInsideDir(realPath(base), realPath(target));
+  const real = realPath(base);
+  return (isInsideDir(base, target) || isInsideDir(real, target)) && isInsideDir(real, realPath(target));
 }

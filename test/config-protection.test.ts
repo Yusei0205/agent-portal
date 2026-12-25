@@ -150,6 +150,14 @@ test('symbolic links are followed: a link that points outside is outside', () =>
       'new file through the link is outside',
     );
     assert.ok(!isReallyInsideDir(base, path.join(base, '..', 'elsewhere')), 'parent dir is outside');
+    // The folder reached through a link (macOS /var): a file spelled by its real path is the same file.
+    const alias = `${base}-alias`;
+    fs.symlinkSync(base, alias, 'junction');
+    const real = fs.realpathSync.native(base);
+    assert.ok(isReallyInsideDir(alias, path.join(real, 'docs', 'a.md')), 'real spelling under a linked folder is inside');
+    assert.ok(!isReallyInsideDir(alias, path.join(real, 'docs', 'link', 'secret.txt')), 'the link that leads out stays refused');
+    assert.ok(!isReallyInsideDir(alias, `${real}/../elsewhere`), '.. stays refused');
+    fs.unlinkSync(alias);
     assert.equal(
       realPath(path.join(base, 'docs', 'link', 'x')),
       path.join(fs.realpathSync.native(outside), 'x'),
