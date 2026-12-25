@@ -206,7 +206,9 @@ export function guardToolCall(
       input.file_path ?? input.path ?? input.new_path ?? input.notebook_path ?? '',
     );
     if (relPath) {
-      const reason = protectedConfigReason(relPath);
+      // By its name and by where it leads: a link must not give a protected file another name.
+      const real = workDir ? realPath(path.resolve(workDir, relPath)) : null;
+      const reason = protectedConfigReason(relPath) ?? (real && protectedConfigReason(real));
       if (reason) return `Blocked by Agent Portal: ${reason}`;
     }
   }

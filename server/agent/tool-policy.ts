@@ -168,9 +168,12 @@ const MAX_LOOK_ONLY = 1000;
 function isInside(workDir: string | null, target: string, repoRoots: readonly string[]): boolean {
   if (target.startsWith('~') || /(^|[\\/])\.\.([\\/]|$)/.test(target)) return false;
   if (!workDir) return !path.isAbsolute(target);
-  const abs = path.resolve(workDir, target);
+  return isRunFile(workDir, path.resolve(workDir, target), repoRoots);
+}
+
+/** Under the run folder, or where a cloud runner says it linked its repositories to; both by where links lead. */
+function isRunFile(workDir: string, abs: string, repoRoots: readonly string[]): boolean {
   if (isReallyInsideDir(workDir, abs)) return true;
-  // A cloud runner links `repos` to folders it made elsewhere and names them: those are the run's own files too.
   const real = realPath(abs);
   return real !== null && repoRoots.some((root) => isInsideDir(root, real));
 }
@@ -490,7 +493,7 @@ export function decideToolCall(c: ToolCallCheck): ToolDecision {
 
   if (c.workDir && WRITE_TOOLS.has(toolName)) {
     const target = String(input.file_path ?? input.path ?? input.new_path ?? input.notebook_path ?? '');
-    if (target && !isReallyInsideDir(c.workDir, path.resolve(c.workDir, target))) {
+    if (target && !isRunFile(c.workDir, path.resolve(c.workDir, target), c.repoRoots ?? [])) {
       return { action: 'deny', reason: `Write to "${target}" is outside the run working directory.` };
     }
   }
