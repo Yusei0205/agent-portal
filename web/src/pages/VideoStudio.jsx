@@ -51,9 +51,9 @@ export function VideoStudio({projectId}) {
   return <section className="video-studio" aria-label="Video studio">
     <fieldset disabled={busy} onChange={()=>{ setVideo(null); setError(''); }}>
       <div className="video-controls">
-        {['director','local'].map(value=><button type="button" key={value} className={'btn'+(value===mode?' btn-primary':'')}
+        {['director','cinetic','local'].map(value=><button type="button" key={value} className={'btn'+(value===mode?' btn-primary':'')}
           aria-pressed={value===mode} onClick={()=>{setMode(value);setError('');setVideo(null);}}>
-          {value==='local'?'Motion graphics':'AI director'}
+          {{local:'Motion graphics',cinetic:'Cinetic',director:'AI director'}[value]}
         </button>)}
       </div>
       <div className="video-controls">
@@ -89,7 +89,7 @@ export function VideoStudio({projectId}) {
       </>}
     </fieldset>
     {!local ? <Suspense fallback={<p role="status">Loading video studio…</p>}>
-      <VideoDirector endpoint={endpoint} portrait={portrait} busy={busy} setBusy={setBusy} controller={controller}/>
+      <VideoDirector key={mode} cinetic={mode==='cinetic'} endpoint={endpoint} portrait={portrait} setPortrait={setPortrait} busy={busy} setBusy={setBusy} controller={controller}/>
     </Suspense> : <div className="video-monitor">
       <canvas ref={canvas} hidden={!busy} />
       {busy && <p role="status">Rendering {progress}%</p>}

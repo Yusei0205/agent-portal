@@ -1351,6 +1351,11 @@ def check():
         result["freeform"] = problem is None
         if problem:
             result["freeformError"] = problem
+        else:
+            problem = freeform.check_sandbox("cv2, skia, uharfbuzz")
+            result["cinetic"] = problem is None
+            if problem:
+                result["cineticError"] = problem
     print(json.dumps(result), flush=True)
 
 

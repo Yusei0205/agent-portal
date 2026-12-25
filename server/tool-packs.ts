@@ -366,8 +366,8 @@ export async function getToolPacks(): Promise<ToolPack[]> {
     {
       id: 'video',
       name: 'Video renderer',
-      description: 'AI director videos: numpy, Pillow, ModernGL, FFmpeg and the Piper voice, for scene, canvas and free-form shots',
-      status: jobStatus('video') ?? (video.ok && video.freeform !== false ? 'available' : 'not-available'),
+      description: 'AI director videos: numpy, Pillow, ModernGL, FFmpeg and the Piper voice, for scene, canvas and free-form shots, and OpenCV and Skia for Cinetic films',
+      status: jobStatus('video') ?? (video.ok && video.freeform !== false && video.cinetic !== false ? 'available' : 'not-available'),
       installable: true,
       detail: videoDetail(video),
       freeform: freeformEnabled(),
@@ -414,6 +414,7 @@ export async function getToolPacks(): Promise<ToolPack[]> {
 
 /** What the Video renderer pack shows: the GPU when ready, otherwise what is missing and whether Install can fix it. */
 function videoDetail(v: RendererStatus): string {
+  if (v.ok && v.freeform !== false && v.cinetic === false) return `AI director is ready, but Cinetic films cannot load their packages (${v.cineticError ?? 'unknown'}). Install adds them.`;
   if (v.ok && v.freeform !== false) return `Ready${v.gpu ? ` on ${v.gpu}` : ''}. Python: ${videoPython()}`;
   if (v.ok) return `Scenes render, but free-form scripts cannot load their packages in the sandbox (${v.freeformError ?? 'unknown'}). Install adds them where the sandbox can see them.`;
   if (v.missing?.length) return `Missing: ${v.missing.join(', ')}. Install runs pip for ${videoPython()}.`;
@@ -523,7 +524,7 @@ async function installVideo(job: InstallJob): Promise<void> {
   addLogLine(job, `Installing ${VIDEO_REQUIREMENTS} with ${videoPython()}…`);
   await spawnWithLog(job, videoPython(), ['-c', PIP_INSTALL, VIDEO_REQUIREMENTS]);
   const after = await _videoStatusImpl(true);
-  if (!after.ok || after.freeform === false) throw new Error(`Packages installed, but the renderer is not ready: ${videoDetail(after)}`);
+  if (!after.ok || after.freeform === false || after.cinetic === false) throw new Error(`Packages installed, but the renderer is not ready: ${videoDetail(after)}`);
   addLogLine(job, `Video renderer ready${after.gpu ? ` on ${after.gpu}` : ''}.`);
 }
 

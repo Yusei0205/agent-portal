@@ -1,0 +1,11 @@
+From Cinetic v3 (https://github.com/Leonxlnx/cinetic), commit 3f7836b6b7b49f09c4b9768d8930b1ca8004164b,
+skills/cinetic-studio. MIT, Copyright (c) 2026 Leonxlnx. See LICENSE.txt.
+
+  fx.py, motion.py, lettering.py, kinetic.py   unchanged
+  tempo.py    adapted: only the pace measurement (samples, summarize); the movie reader and command line are removed
+  timing.py   adapted: the easing helpers of stage.py
+  kit.py, sound.py   written for this portal
+  The guide in server/video-cinetic.ts is condensed from SKILL.md, launch.md, effects.md and type-and-vfx.md
+
+Not included: the Remotion kit, the brand logos and the music catalogue.
+fonts/InterVariable.ttf is Inter 4.1 (https://github.com/rsms/inter), SIL Open Font License 1.1. See fonts/LICENSE.txt.

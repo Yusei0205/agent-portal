@@ -200,7 +200,7 @@ export default function Secrets() {
                   {pack.id === 'video' && pack.freeform !== undefined && (
                     <label className="choice">
                       <input type="checkbox" checked={pack.freeform} onChange={(e) => setFreeform(e.target.checked)} />
-                      Allow free-form scripts (admins only). The AI writes a whole Python program that runs on this server;
+                      Allow free-form scripts (admins only). This also allows Cinetic films. The AI writes a whole Python program that runs on this server;
                       its checks are not a security boundary, so allow it only if you trust everyone who is an admin here.
                     </label>
                   )}

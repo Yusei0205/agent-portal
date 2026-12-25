@@ -8,6 +8,13 @@ const examples=[
   ['Space flight','A silver rocket with red fins and a blue window rising past a ringed planet and stars. Deep navy sky, violet horizon, orbit camera. No captions.'],
   ['Perfume reveal','Luxury perfume bottle turning slowly on a dark studio set, warm rim light, brushed gold cap, slow push in, ambient music.'],
 ];
+const filmExamples=[
+  ['Launch film','Launch film for Fieldnote, an app that turns a voice memo from a site visit into a checked report. Show one spoken sentence becoming the right line of the report.'],
+  ['Feature film','Show our new text wrap: a headline flows around the river in a brochure photo, then around a second photo. Use my first image as the photo.'],
+  ['Explainer','Explain why we do not see a solar eclipse every month. Show what the Moon\u2019s shadow does. Make the answer clear without sound.'],
+];
+const FILM_KINDS=[['launch','Launch'],['feature','Feature'],['update','Product update'],['explainer','Explainer']];
+const FILM_MAX_SECONDS=60;
 const EFFORTS=[['','Model default'],['low','Low'],['medium','Medium'],['high','High'],['xhigh','Extra high'],['max','Max']];
 const ENGINE_LABEL={'claude-code':'Claude','kiro':'Kiro','cursor':'Cursor',codex:'Codex'};
 // Effort reaches the model for Codex and for Claude on the Anthropic API or Amazon Bedrock. Kiro and Cursor have no setting for it.
@@ -67,12 +74,14 @@ function requestedVoice(prompt){
   return male?'en_US-ryan-medium':'en_US-lessac-medium';
 }
 
-export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
+/** cinetic: direct a motion design film (server/video-cinetic.ts) instead of a scene. */
+export function VideoDirector({endpoint,portrait,setPortrait,busy,setBusy,controller,cinetic=false}) {
   const canEdit = useMayEdit();
   const [prompt,setPrompt]=useState('');
   const [files,setFiles]=useState([]);
   const [reading,setReading]=useState(false);
-  const [seconds,setSeconds]=useState(10);
+  const [seconds,setSeconds]=useState(cinetic?20:10);
+  const [kind,setKind]=useState('launch');
   const [plan,setPlan]=useState(null);
   const [frames,setFrames]=useState([]);
   const [video,setVideo]=useState(null);
@@ -94,6 +103,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   const [shareImages,setShareImages]=useState(false);
   const [review,setReview]=useState(null);
   const [confirmed,setConfirmed]=useState(false);
+  const [scriptOpen,setScriptOpen]=useState(false);
   const [includeFootage,setIncludeFootage]=useState(false);
   const images=files.filter(f=>f.url);
   const choices=useMemo(()=>providerChoices(summary),[summary]);
@@ -113,7 +123,9 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   }
 
   function reset(){setAdjustment('');setConfirmed(false);setReview(null);setVideo(null);setPlan(null);setFrames([]);setError('');}
-  useEffect(()=>{reset();},[portrait]);
+  // A restored job sets its own format, which must not clear it.
+  const restoring=useRef(false);
+  useEffect(()=>{if(restoring.current)restoring.current=false;else reset();},[portrait]);
   useEffect(()=>{
     api.get(endpoint).then(setRenderer).catch(e=>setRenderer({ok:false,error:e.message}));
     api.get('/api/credentials/summary').then(r=>setSummary(r.summary||[])).catch(()=>{});
@@ -126,9 +138,12 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
     const job=new AbortController();
     (async()=>{
       let d=(await api.get(endpoint+'/progress').catch(()=>null))?.director;
-      if(gone||!d) return;
+      // The other mode's job is not this page's result.
+      if(gone||!d||!!d.cinetic!==cinetic) return;
+      if(cinetic) setKind(d.cinetic);
       if(d.prompt) setPrompt(p=>p||d.prompt);
       if(d.seconds) setSeconds(d.seconds);
+      if(d.portrait!==portrait){restoring.current=true;setPortrait(d.portrait);}
       if(d.busy){
         controller.current=job;
         setBusy(true);setStep('The director is planning your scenes…');
@@ -139,10 +154,11 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         if(!gone){setBusy(false);setStep('');}
       }
       if(gone||job.signal.aborted||!d) return;
-      if(d.plan&&d.portrait===portrait){
+      if(d.plan){
         setPlan(d.plan);setReview(d.review);
         setBusy(true);
-        try{await preview(d.plan,job);}catch(e){if(!gone)setError(e.message);}
+        try{await preview(d.plan,job,{portrait:d.portrait,seconds:d.seconds});}
+        catch(e){if(!gone)setError(/\bcinetic\.images\b/.test(d.plan.shots[0].script||'')?'Uploaded images are not kept after a reload. Add them again, then choose Refresh preview.':e.message);}
         finally{if(!gone){setBusy(false);setStep('');}}
       } else if(d.error&&d.error!=='Cancelled.') setError(d.error);
     })();
@@ -182,9 +198,9 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
 
   const renderBody=(current)=>({title:prompt.trim().slice(0,200)||undefined,plan:current,portrait,seconds,resolution,voice:voice||null,images:images.map(f=>({mime_type:f.type,data:f.url.split(',')[1]}))});
 
-  async function preview(current,job){
+  async function preview(current,job,saved={}){
     setStep('Rendering preview frames on the GPU…');
-    const {frames:list}=await api.post(endpoint+'/preview',renderBody(current),job.signal);
+    const {frames:list}=await api.post(endpoint+'/preview',{...renderBody(current),...saved},job.signal);
     if(!job.signal.aborted) setFrames(list);
   }
 
@@ -200,7 +216,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         ...(refine?{refine:{plan,request}}:{}),
         shareImages,references:renderBody(null).images,
         prompt:prompt.trim(),portrait,seconds,notes:notesFor(files),images:images.map(f=>f.name),
-        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform:freeform&&!!renderer?.freeformAllowed,timeoutMinutes:timeoutMin,
+        credentialId:choice.credentialId,model:model||null,effort:!NO_EFFORT.has(choice.engine)&&effort?effort:null,voice:voice||null,freeform:!cinetic&&freeform&&!!renderer?.freeformAllowed,...(cinetic?{cinetic:kind}:{}),timeoutMinutes:timeoutMin,
       },job.signal);
       if(job.signal.aborted) return;
       setAdjustment('');setVideo(null);setFrames([]);setPlan(result);setReview(report);
@@ -240,13 +256,17 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
   function editShot(i,change){setConfirmed(false);setReview(null);setFrames([]);setVideo(null);setPlan({...plan,shots:plan.shots.map((s,j)=>j===i?{...s,...change}:s)});}
 
   const visiblePrompt=prompt.trim();
-  const unavailable=renderer&&!renderer.ok;
+  const filmsOff=cinetic&&renderer?.ok&&!renderer.freeformAllowed;
+  const filmsMissing=cinetic&&renderer?.ok&&!filmsOff&&renderer.cinetic===false;
+  const unavailable=renderer&&(!renderer.ok||filmsOff||filmsMissing);
   return <>
     <fieldset disabled={busy||reading}>
+      {cinetic&&<label>Film type<select value={kind} onChange={e=>setKind(e.target.value)}>
+        {FILM_KINDS.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>}
       <label>Describe your video<textarea rows={5} maxLength={4000} value={prompt}
-        placeholder="Try a short idea like a rocket passing Earth. Add details if you like…"
+        placeholder={cinetic?'Who is it for, what does the product change, and what should they remember?':'Try a short idea like a rocket passing Earth. Add details if you like…'}
         onChange={e=>{setPrompt(e.target.value);}}/></label>
-      <div className="video-controls">{examples.map(([label,text])=>
+      <div className="video-controls">{(cinetic?filmExamples:examples).map(([label,text])=>
         <button type="button" key={label} className="btn btn-sm" onClick={()=>{setPrompt(text);}}>{label}</button>)}</div>
       {canEdit && (
         <label className="btn video-file">Add supporting materials<input type="file" multiple accept="image/jpeg,image/png,image/webp,.txt,.md,.csv" onChange={e=>addFiles(e.target)}/></label>
@@ -260,11 +280,11 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       </div>)}
       <div className="video-controls">
         <label className="video-duration">Duration: {durationLabel(seconds)}
-          <input type="range" min={MIN_SECONDS} max={MAX_SECONDS} step={5} value={seconds} aria-valuetext={durationLabel(seconds)}
+          <input type="range" min={MIN_SECONDS} max={cinetic?FILM_MAX_SECONDS:MAX_SECONDS} step={5} value={seconds} aria-valuetext={durationLabel(seconds)}
             onChange={e=>{setSeconds(Number(e.target.value));}}/>
         </label>
         <label>Quality<select value={resolution} onChange={e=>{setVideo(null);setResolution(Number(e.target.value));}}>
-          <option value={720}>720p</option><option value={1080}>1080p Full HD</option><option value={2160}>4K UHD</option>
+          <option value={720}>720p</option><option value={1080}>1080p Full HD</option>{!cinetic&&<option value={2160}>4K UHD</option>}
         </select></label>
       </div>
       {images.length>0&&<label className="choice"><input type="checkbox" checked={shareImages} onChange={e=>{setShareImages(e.target.checked);}}/>Share images and preview frames with the selected model for visual analysis</label>}
@@ -280,22 +300,25 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
         <label>Effort<select value={effort} disabled={NO_EFFORT.has(choice?.engine)} onChange={e=>{setEffort(e.target.value);}}>
           {EFFORTS.map(([v,l])=><option key={v} value={v}>{l}</option>)}
         </select></label>
-        {renderer?.freeformAllowed
+        {!cinetic&&(renderer?.freeformAllowed
           ?<label className="choice"><input type="checkbox" checked={freeform} onChange={e=>setFreeform(e.target.checked)}/>Free-form script mode (experimental): the AI writes and runs its own Python render script. It runs on this server with basic limits, and the script is deleted when the video is done.</label>
-          :<small>Free-form script mode is off: it runs AI-written Python on this server. An admin can allow it in <a href="#/settings?tab=tools">Settings › Tools › Video renderer</a>.</small>}
+          :<small>Free-form script mode is off: it runs AI-written Python on this server. An admin can allow it in <a href="#/settings?tab=tools">Settings › Tools › Video renderer</a>.</small>)}
         <label>Director time limit<select value={timeoutMin} onChange={e=>setTimeoutMin(Number(e.target.value))}>
           {[5,10,15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} minutes</option>)}
         </select></label>
       </div>
       {NO_EFFORT.has(choice?.engine)&&<small>{ENGINE_LABEL[choice.engine]} has no effort setting; the director runs at its default.</small>}
       {!choice?.engine&&<small>Automatic uses your default sign-in. Effort applies when that is Claude (Anthropic API, Bedrock or a Claude plan) or Codex; pick a provider to also choose the model.</small>}
-      {renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
+      {!cinetic&&renderer?.footage&&<label className="choice"><input type="checkbox" checked={includeFootage} onChange={e=>{setIncludeFootage(e.target.checked);}}/>Also prepare optional paid footage prompts</label>}
       </details>
-      <small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>
+      {cinetic&&<small>The AI writes a script that this server renders at 60 frames a second, with its own score. Upload screenshots or a logo to put the real product in the film. Images reach the script even when they are not shared with the model.</small>}
+      {!cinetic&&<small>Python and GLSL render on this server. Only your selected AI model plans and reviews the scene.</small>}
       <small>{voice?'Narration requested. The voice downloads on first use.':'No narration. Ask for a voice-over in your prompt to add one.'} Compatible models review preview frames. Text-only connections use local checks. Reviews and retries can use extra model credits.</small>
-      {unavailable && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. <a href="#/settings?tab=tools">Install it in Settings › Tools › Video renderer</a>, or run <code>{renderer.install}</code></p>}
+      {filmsOff&&<p role="alert" className="error-note">Cinetic films are off or not open to you: they run AI-written Python on this server, so only admins can make them, after an admin allows free-form scripts in <a href="#/settings?tab=tools">Settings › Tools › Video renderer</a>.</p>}
+      {filmsMissing&&<p role="alert" className="error-note">Cinetic films cannot load their Python packages on this server ({renderer.cineticError}). <a href="#/settings?tab=tools">Install them in Settings › Tools › Video renderer</a>.</p>}
+      {renderer&&!renderer.ok && <p role="alert" className="error-note">The video renderer is not set up on this server{renderer.missing?.length?' (missing '+renderer.missing.join(', ')+')':''}{renderer.error?': '+renderer.error:''}. <a href="#/settings?tab=tools">Install it in Settings › Tools › Video renderer</a>, or run <code>{renderer.install}</code></p>}
       {renderer?.ok&&renderer.freeformAllowed&&renderer.freeform===false&&freeform&&<p role="alert" className="error-note">Free-form scripts cannot load their Python packages on this server ({renderer.freeformError}). <a href="#/settings?tab=tools">Fix it in Settings › Tools › Video renderer</a>.</p>}
-      {canEdit && <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(freeform&&renderer.freeformAllowed&&renderer.freeform===false)} onClick={()=>generate()}>Generate video</button>}
+      {canEdit && <button type="button" className="btn btn-primary" disabled={!visiblePrompt||unavailable||!renderer||(!cinetic&&freeform&&renderer.freeformAllowed&&renderer.freeform===false)} onClick={()=>generate()}>Generate video</button>}
     </fieldset>
     <div className="video-monitor">
       <div className="tab-bar" role="tablist" aria-label="Video views">
@@ -314,6 +337,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
           <div className="video-card-actions">
             <button type="button" className="btn btn-sm" onClick={()=>setPlaying(playing===v.id?'':v.id)}>{playing===v.id?'Stop':'Play'}</button>
             <a className="btn btn-sm" download="kyuubit.mp4" href={endpoint+'/library/'+v.id}>Download</a>
+            {v.script&&<a className="btn btn-sm" download="kyuubit-film.py" href={endpoint+'/library/'+v.id+'/script'}>Script</a>}
             {canEdit && <button type="button" className="btn btn-sm" aria-label={(deleting===v.id?'Confirm delete ':'Delete ')+v.title} onClick={()=>removeVideo(v.id)}>{deleting===v.id?'Confirm delete':'Delete'}</button>}
           </div>
         </li>)}</ul>
@@ -321,7 +345,7 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
       </>}
       {view==='progress'&&<>
       {!plan&&!video&&<div className="video-poster" style={{aspectRatio:portrait?'9/16':'16/9'}}>
-        <small>AI DIRECTOR · {seconds}s{renderer?.gpu?' · '+renderer.gpu:''}</small>
+        <small>{cinetic?'CINETIC':'AI DIRECTOR'} · {seconds}s{renderer?.gpu?' · '+renderer.gpu:''}</small>
         <strong>Start with a brief</strong>
       </div>}
       {busy&&<p role="status">{step}{step.startsWith('Rendering video')?' '+progress+'%':''}</p>}
@@ -342,14 +366,17 @@ export function VideoDirector({endpoint,portrait,busy,setBusy,controller}) {
           <label>Refine this scene<textarea rows={2} maxLength={1200} value={adjustment} placeholder="Soften the sunlight and keep the same movement" onChange={e=>setAdjustment(e.target.value)}/></label>
           <button type="button" className="btn" disabled={!adjustment.trim()||reading||unavailable} onClick={()=>generate(true)}>Apply changes</button>
         </div>
-        {plan.shots.map((shot,i)=><div className="video-controls" key={i}>
+        {cinetic&&<details open={scriptOpen} onToggle={e=>setScriptOpen(e.currentTarget.open)}><summary>Edit the film script</summary>
+          <textarea aria-label="Film script" className="video-code" rows={18} spellCheck={false} maxLength={60000} value={plan.shots[0].script} onChange={e=>editShot(0,{script:e.target.value})}/>
+          <small>Choose Refresh preview to check an edit, then Render video.</small></details>}
+        {!cinetic&&plan.shots.map((shot,i)=><div className="video-controls" key={i}>
           <label>Shot {i+1}<input value={shot.caption} maxLength={100} placeholder="Optional caption" onChange={e=>editShot(i,{caption:e.target.value})}/></label>
           {voice&&<label>Narration {i+1}<textarea rows={2} maxLength={600} value={shot.narration||''} placeholder="What the voice says in this shot" onChange={e=>editShot(i,{narration:e.target.value})}/></label>}
           {(shot.program||shot.canvas||shot.script)&&<details><summary>{shot.script?'Render script':'Scene code '+(i+1)}</summary><pre className="video-code">{shot.script||shot.canvas||shot.program}</pre></details>}
           {images.length>0&&<label>Background<select value={shot.image} onChange={e=>editShot(i,{image:Number(e.target.value)})}>
             <option value={0}>Gradient</option>{images.map((f,j)=><option key={j} value={j+1}>{f.name}</option>)}</select></label>}
         </div>)}
-        <label className="choice"><input type="checkbox" checked={plan.music} onChange={e=>{setVideo(null);setPlan({...plan,music:e.target.checked});}}/>{voice?'Quiet music under the voice':'Synthesized ambient music'}</label>
+        {!cinetic&&<label className="choice"><input type="checkbox" checked={plan.music} onChange={e=>{setVideo(null);setPlan({...plan,music:e.target.checked});}}/>{voice?'Quiet music under the voice':'Synthesized ambient music'}</label>}
         <div className="video-controls">
           <button type="button" className="btn" onClick={refresh}>Refresh preview</button>
           <button type="button" className="btn btn-primary" onClick={()=>render()}>Render video</button>

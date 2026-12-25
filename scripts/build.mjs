@@ -196,6 +196,8 @@ if (!webOnly) {
   for (const file of ['render.py', 'voice.py', 'program.py', 'canvas2d.py', 'freeform.py', 'requirements.txt']) {
     fs.copyFileSync(path.join(root, 'server/video-render', file), path.join(renderer, file));
   }
+  fs.cpSync(path.join(root, 'server/video-render/cinetic'), path.join(renderer, 'cinetic'),
+    { recursive: true, filter: file => !file.includes('__pycache__') });
   if (['darwin','linux'].includes(process.platform)) {
     const mac = process.platform === 'darwin';
     const lib = path.join(renderer, mac ? 'scene.dylib' : 'scene.so');

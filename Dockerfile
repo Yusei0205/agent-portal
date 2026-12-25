@@ -34,9 +34,10 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./
 # AI director video renderer: its Python packages, and Mesa for headless OpenGL (EGL, llvmpipe) when there is no GPU.
+# fonts-noto-cjk: Chinese, Japanese and Korean titles in Cinetic films.
 # Installed with the image so the Video renderer tool pack is ready in Docker with nothing to click.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri \
+ && apt-get install -y --no-install-recommends libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri fonts-noto-cjk \
  && pip3 install --no-cache-dir --break-system-packages -r dist/video-render/requirements.txt \
  && rm -rf /var/lib/apt/lists/*
 RUN useradd -m -u 10001 portal && mkdir -p /data && chown portal /data

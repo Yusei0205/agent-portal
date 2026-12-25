@@ -9,6 +9,9 @@ and may import numpy, math, random, PIL, moderngl, colorsys, itertools, functool
 It runs in its own subprocess (this file in `host` mode) inside the job's temporary folder, which the portal deletes when the job
 ends, so nothing it writes outlives the render. The limits below stop mistakes and casual misuse; they are NOT a security boundary
 against a determined script. On a shared server run the renderer in a container.
+
+Cinetic films (shots[0].cinetic) are free-form scripts at 60 fps that also get the `cinetic` toolkit (cinetic/kit.py), may name
+voice-over lines in a literal `narration` list, are timed at full size before they are accepted, and are reviewed for pace.
 """
 import ast
 import builtins
@@ -29,9 +32,46 @@ BLOCKED_NAMES = {"eval", "exec", "compile", "globals", "locals", "vars", "getatt
 BLOCKED_ATTRS = {"ctypes", "ctypeslib"}
 MAX_SOURCE = 60000
 FPS = 30
+CINETIC_FPS = 60
 
 
-def check_source(source):
+def is_cinetic(job):
+    return bool(job["shots"][0].get("cinetic"))
+
+
+def narration(source):
+    """The script's `narration = [(seconds, "words"), ...]`, read without running it. Raises ValueError on anything else."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(isinstance(n, ast.Name) and n.id == "narration" for n in node.targets):
+            try:
+                lines = [(float(at), str(words).strip()) for at, words in ast.literal_eval(node.value)]
+            except (ValueError, TypeError, SyntaxError):
+                raise ValueError('Write narration as a plain list: narration = [(0.5, "First line."), (4.0, "Second line.")].')
+            return sorted((at, words) for at, words in lines if words)
+    return []
+
+
+def check_narration(source, seconds):
+    """None, or why the voice-over cannot fit the film."""
+    try:
+        lines = narration(source)
+    except ValueError as problem:
+        return str(problem)
+    if not lines:
+        return 'A voice-over was requested. Define narration = [(start_seconds, "words"), ...] at the top level of the script.'
+    if len(lines) > 24 or sum(len(words) for _, words in lines) > 6000:
+        return "Use at most 24 narration lines and 6000 characters."
+    for i, (at, words) in enumerate(lines):
+        # Chinese and Japanese have no spaces to count: about 4.5 characters a second.
+        wide = sum(ord(c) > 0x2E80 for c in words)
+        spoken = wide / 4.5 + len("".join(c for c in words if ord(c) <= 0x2E80).split()) / 2.7
+        until = lines[i + 1][0] if i + 1 < len(lines) else seconds
+        if at < 0 or at + spoken > until + 0.3:
+            return f"Narration line {i + 1} needs about {spoken:.1f} s from {at:g} s, but only {max(0, until - at):.1f} s are free. Shorten it or move it."
+    return None
+
+
+def check_source(source, extra=frozenset()):
     """Return an error the model can act on, or None."""
     if not isinstance(source, str) or not source.strip():
         return "The script is empty."
@@ -41,14 +81,15 @@ def check_source(source):
         tree = ast.parse(source)
     except SyntaxError as e:
         return f"Syntax error on line {e.lineno}: {e.msg}"
+    allowed = ALLOWED | extra
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
-                if a.name.split(".")[0] not in ALLOWED or set(a.name.split(".")) & BLOCKED_ATTRS:
-                    return f"import {a.name} is not allowed (line {node.lineno}). Allowed: {', '.join(sorted(ALLOWED))}."
+                if a.name.split(".")[0] not in allowed or set(a.name.split(".")) & BLOCKED_ATTRS:
+                    return f"import {a.name} is not allowed (line {node.lineno}). Allowed: {', '.join(sorted(allowed))}."
         elif isinstance(node, ast.ImportFrom):
-            if node.level or (node.module or "").split(".")[0] not in ALLOWED:
-                return f"from {node.module} import ... is not allowed (line {node.lineno}). Allowed: {', '.join(sorted(ALLOWED))}."
+            if node.level or (node.module or "").split(".")[0] not in allowed:
+                return f"from {node.module} import ... is not allowed (line {node.lineno}). Allowed: {', '.join(sorted(allowed))}."
             if any(a.name in BLOCKED_ATTRS for a in node.names) or set((node.module or "").split(".")) & BLOCKED_ATTRS:
                 return f"from {node.module} import ... is not allowed (line {node.lineno})."
         elif isinstance(node, ast.Attribute) and (node.attr.startswith("__") or node.attr in BLOCKED_ATTRS):
@@ -66,6 +107,11 @@ def check_source(source):
 LIMITS = {"validate": 90, "review": 180, "preview": 120, "render": 20 * 60}
 
 
+def limit_for(mode, job):
+    # Keep in step with renderTimeoutMs in video-render.ts: a 60 s film at 60 fps needs more than 20 minutes.
+    return max(LIMITS["render"], 40 * float(job.get("seconds") or 0)) if mode == "render" and is_cinetic(job) else LIMITS[mode]
+
+
 def sandbox_env(work):
     """The locked-down environment a free-form script runs in: no secrets, HOME and temp inside the job folder."""
     env = {k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LD_LIBRARY_PATH",
@@ -77,11 +123,11 @@ def sandbox_env(work):
     return env
 
 
-def check_sandbox():
-    """None when a free-form script can import numpy and PIL inside the sandbox, else the reason."""
+def check_sandbox(modules="numpy, PIL"):
+    """None when these modules load inside the sandbox, else the reason."""
     import tempfile
     with tempfile.TemporaryDirectory() as work:
-        r = subprocess.run([sys.executable, "-c", "import numpy, PIL"], env=sandbox_env(work), cwd=work,
+        r = subprocess.run([sys.executable, "-c", "import " + modules], env=sandbox_env(work), cwd=work,
                            capture_output=True, text=True, timeout=60)
     return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["failed"])[-1][:300]
 
@@ -89,7 +135,10 @@ def check_sandbox():
 def run(mode, job, job_file):
     """Called by render.py for jobs whose first shot has a `script`."""
     source = job["shots"][0].get("script")
-    problem = check_source(source)
+    cinetic = is_cinetic(job)
+    problem = check_source(source, frozenset({"cinetic"}) if cinetic else frozenset())
+    if not problem and cinetic and job.get("voice"):
+        problem = check_narration(source, float(job["seconds"]))
     if problem:
         if mode == "validate":
             print(json.dumps({"ok": False, "error": problem}), flush=True)
@@ -97,14 +146,17 @@ def run(mode, job, job_file):
         raise SystemExit(problem)
     work = os.path.join(os.path.dirname(os.path.abspath(job_file)), "free")
     os.makedirs(work, exist_ok=True)
+    if mode == "render" and cinetic and job.get("voice"):
+        job_file = _speak(job, source, work)
     env = sandbox_env(work)
+    limit = limit_for(mode, job)
     proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "host", mode, os.path.abspath(job_file), work],
                             env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    deadline = time.time() + LIMITS[mode]
+    deadline = time.time() + limit
     import threading
     err = []
     threading.Thread(target=lambda: err.append(proc.stderr.read()), daemon=True).start()
-    timer = threading.Timer(LIMITS[mode], proc.kill)
+    timer = threading.Timer(limit, proc.kill)
     timer.start()
     try:
         for line in proc.stdout:
@@ -116,15 +168,31 @@ def run(mode, job, job_file):
         if proc.poll() is None:
             proc.kill()
     if time.time() >= deadline:
-        raise SystemExit(f"The script took longer than {LIMITS[mode]} seconds and was stopped.")
+        raise SystemExit(f"The script took longer than {limit:g} seconds and was stopped.")
     if code != 0:
         tail = "".join(err).strip().splitlines()
         raise SystemExit(tail[-1] if tail else f"The script failed (exit code {code}).")
 
 
+def _speak(job, source, work):
+    """Record the voice-over here, outside the sandbox (it needs the voice folder). Returns a job file that lists the clips."""
+    import voice
+    clips = []
+    lines = narration(source)
+    for i, (at, words) in enumerate(lines):
+        path = os.path.join(work, f"voice{i}.wav")
+        voice.speak(words, job["voice"], job.get("voiceDir") or ".", path)
+        clips.append([at, path])
+        print(json.dumps({"progress": 0, "stage": f"voice {i + 1}/{len(lines)}"}), flush=True)
+    spoken = os.path.join(work, "job.json")
+    with open(spoken, "w", encoding="utf8") as handle:
+        json.dump({**job, "voiceClips": clips}, handle)
+    return spoken
+
+
 # ── host: the sandboxed process that executes the script ────────────────────────────────────────────────────────────
 
-def _harden(work):
+def _harden(work, allowed=ALLOWED):
     real_import = builtins.__import__
     real_open = builtins.open
 
@@ -133,7 +201,7 @@ def _harden(work):
         return f.f_globals.get("__name__") == "freeform_script"
 
     def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-        if (globals or {}).get("__name__") == "freeform_script" and name.split(".")[0] not in ALLOWED:
+        if (globals or {}).get("__name__") == "freeform_script" and name.split(".")[0] not in allowed:
             raise ImportError(f"import {name} is not allowed")
         return real_import(name, globals, locals, fromlist, level)
 
@@ -176,6 +244,9 @@ def _load(job, w, h):
     import numpy as np
     import render
     g = {"__name__": "freeform_script", "gl_context": render.make_context}
+    if is_cinetic(job):
+        import kit
+        g["cinetic"] = sys.modules["cinetic"] = kit.build(w, h, kit.load_images(job.get("images") or []))
     exec(compile(job["shots"][0]["script"], "<freeform>", "exec"), g)
     if callable(g.get("setup")):
         g["setup"](w, h)
@@ -204,6 +275,8 @@ def _explain(exc):
 
 
 def _size(job, mode):
+    if mode == "validate" and is_cinetic(job):
+        return (1080, 1920) if job.get("portrait") else (1920, 1080)
     if mode in ("validate",):
         return (180, 320) if job.get("portrait") else (320, 180)
     if mode in ("review",):
@@ -221,10 +294,16 @@ def host(mode, job_file, work):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     w, h = _size(job, mode)
     seconds = float(job.get("seconds") or 6)
-    _harden(work)
+    cinetic = is_cinetic(job)
+    if cinetic:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "cinetic"))
+        import kit  # noqa: F401  (loads OpenCV and Skia before the import guard is on)
+    _harden(work, ALLOWED | {"cinetic"} if cinetic else ALLOWED)
     try:
         g, frame = _load(job, w, h)
         if mode == "validate":
+            if cinetic:
+                _time_frames(frame, seconds, limit_for("render", job))
             t0 = time.time()
             for t in (0., seconds * .5, seconds):
                 frame(t)
@@ -261,10 +340,11 @@ def host(mode, job_file, work):
             issues = []
             if min(float(np.std(s.mean(axis=2))) for s in samples) < 3:
                 issues.append("Some frames are blank or have very low contrast.")
-            if max(float(np.mean(np.abs(s - samples[0]))) for s in samples[1:]) < 1.3:
+            # A still film is a pace note, which stops after two revisions; an issue would be sent back without end.
+            if not cinetic and max(float(np.mean(np.abs(s - samples[0]))) for s in samples[1:]) < 1.3:
                 issues.append("The video has little visible movement.")
             sheet.save(os.path.join(os.path.dirname(job["out"]), "review.jpg"), quality=90)
-            print(json.dumps({"issues": issues}), flush=True)
+            print(json.dumps({"issues": issues, "pace": _pace(frame, seconds, w, h) if cinetic else []}), flush=True)
         else:
             _encode(job, g, frame, w, h, seconds)
     except SystemExit:
@@ -278,6 +358,50 @@ def host(mode, job_file, work):
             sys.exit(1)
 
 
+def _time_frames(frame, seconds, limit):
+    """Draw frames across the film at full size: finds mistakes in every scene, and a script too slow to finish."""
+    count, start = 16, time.time()
+    for i in range(count):
+        frame(seconds * i / (count - 1))
+        each = (time.time() - start) / (i + 1)
+        if time.time() - start > 60 or (i == count - 1 and each * seconds * CINETIC_FPS > limit * 0.8):
+            raise ValueError(f"The script is too slow: about {each:.2f} s a frame at 1080p, and this film allows "
+                             f"{limit * 0.8 / (seconds * CINETIC_FPS):.2f} s. Build still artwork once and reuse it, and blur smaller areas.")
+
+
+def _pace(frame, seconds, w, h):
+    """Stretches of 3 s or more where almost nothing changes, as notes for the director. The closing hold does not count."""
+    import cv2
+    import numpy as np
+    import tempo
+    size = (192, round(192 * h / w)) if w > h else (round(192 * w / h), 192)
+    times = np.arange(0, seconds - 1e-6, 0.1)
+    small = (cv2.resize(frame(float(t)), size, interpolation=cv2.INTER_AREA) for t in times)
+    report = tempo.summarize(tempo.samples(small, times, seconds), seconds, tail=1.5)
+    slow = [run for run in report["quiet_runs"] if run["end"] - run["start"] >= 3]
+    return [f"Slow passage from {run['start']:.1f} s to {run['end']:.1f} s: almost nothing changes. Cut it shorter, start the next event "
+            "under the read, or show a second consequence." for run in slow[:3]]
+
+
+def _mix_voice(a, clips, rate):
+    """Lay the spoken lines over the score, which dips while they play. A line that runs long pushes the next one back."""
+    import numpy as np
+    import voice
+    spoken, duck, free = np.zeros(len(a), "f4"), np.zeros(len(a), "f4"), 0
+    for at, path in clips:
+        clip = voice.read_mono(path)
+        start = max(int(at * rate), free)
+        end = min(len(a), start + len(clip))
+        if end <= start:
+            continue
+        spoken[start:end] += clip[:end - start] / (float(np.max(np.abs(clip))) or 1.0) * 0.85
+        duck[max(0, start - rate // 5):end + rate // 4] = 1
+        free = end + rate // 10
+    kernel = np.hanning(rate // 5)
+    duck = np.convolve(duck, kernel / kernel.sum(), mode="same")
+    return a * (1 - 0.72 * duck)[:, None] + spoken[:, None]
+
+
 def _encode(job, g, frame, w, h, seconds):
     import numpy as np
     import render
@@ -285,18 +409,22 @@ def _encode(job, g, frame, w, h, seconds):
     if not exe:
         raise SystemExit("FFmpeg not found. Install ffmpeg or `pip install imageio-ffmpeg`.")
     out = job["out"]
-    fps = int(job.get("fps") or FPS)
+    fps = CINETIC_FPS if is_cinetic(job) else int(job.get("fps") or FPS)
     total = int(round(seconds * fps))
     wav = None
-    if callable(g.get("audio")):
+    clips = job.get("voiceClips") or []
+    if callable(g.get("audio")) or clips:
         rate = render.SR
-        a = np.asarray(g["audio"](seconds, rate), dtype="f4")
+        a = np.asarray(g["audio"](seconds, rate) if callable(g.get("audio")) else np.zeros((1, 2)), dtype="f4")
         if a.ndim == 1 or a.shape[1] == 1:
             # The WAV is always stereo: one column written as is would play twice as fast for half the time.
             a = np.repeat(a.reshape(-1, 1), 2, axis=1)
-        a = np.clip(a[: int(seconds * rate)], -1, 1)
+        a = a[: int(seconds * rate)]
         # Short sound is padded with silence: with -shortest it would otherwise cut the video.
         a = np.pad(a, ((0, int(seconds * rate) - len(a)), (0, 0)))
+        if clips:
+            a = _mix_voice(a, clips, rate)
+        a = np.clip(a, -1, 1)
         wav = out + ".wav"
         render.write_wav(wav, (a * 32767).astype("<i2"))
     cmd = [exe, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-"]
