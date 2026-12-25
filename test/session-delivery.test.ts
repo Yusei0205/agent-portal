@@ -512,3 +512,9 @@ test('a project reviewer on another engine does not get the session’s model, a
   await reconcileSessionDelivery(session);
   assert.deepEqual(models, [null]);
 });
+
+test('a cd by full path into the run folder is kept for the comparison between rounds', () => {
+  const command = 'cd /w/run/packages/a && npm test';
+  const [got] = confirmChecks([{ command, result: 'fail', detail: '' }], [], '/w/run');
+  assert.deepEqual(got.ran, ['packages/a\u0000npm test']);
+});

@@ -96,7 +96,7 @@ export function confirmChecks(checks: ReviewFixReport['verification'], events: R
     const confirmed = c.result === 'pass' && !!parts && parts.some((part) => isCheck(part.command))
       && !parts.some((part) => !part.folder && (named.get(part.command)?.size ?? 0) > 1) && found.every((list) => list.length > 0 && list.every((r) => r.passed));
     const ran = found.flatMap((list, i) => (list.length ? list : [parts![i]]).map(key));
-    // Stored only where the runs say more than the claim: a folder, or several of them.
-    return { ...c, confirmed, ...(parts && ran.join() !== parts.map(key).join() ? { ran } : {}) };
+    // Stored only where the runs say more than the command alone does: a folder, or several of them.
+    return { ...c, confirmed, ...(parts && ran.join() !== checkKeys(c).join() ? { ran } : {}) };
   });
 }
