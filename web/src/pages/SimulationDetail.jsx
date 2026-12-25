@@ -266,8 +266,8 @@ function BusinessRules({ data, ops, projectId, isDraft, reload, toast, onOpenVer
               </div>
               {isDraft && (
                 <div className="row" style={{ gap: 6 }}>
-                  {r.status !== 'confirmed' && <>{canEdit && <button type="button" className="btn btn-sm btn-primary" onClick={() => decide(r, 'confirmed')}>Confirm</button>}</>}
-                  {r.status === 'confirmed' && <>{canEdit && <button type="button" className="btn btn-sm" onClick={() => decide(r, 'suggested')}>Undo</button>}</>}
+                  {r.status !== 'confirmed' && canEdit && <button type="button" className="btn btn-sm btn-primary" onClick={() => decide(r, 'confirmed')}>Confirm</button>}
+                  {r.status === 'confirmed' && canEdit && <button type="button" className="btn btn-sm" onClick={() => decide(r, 'suggested')}>Undo</button>}
                   {canEdit && <button type="button" className="btn-icon" aria-label={`Remove check: ${r.description}`} onClick={() => decide(r, 'removed')}><Icon name="trash" size={14} /></button>}
                 </div>
               )}
@@ -635,7 +635,7 @@ function RulesPanel({ data, projectId, reload, toast }) {
             )}
           </div>
           <div className="row" style={{ gap: 6 }}>
-            {r.needsReview && <>{canEdit && <button type="button" className="btn btn-sm btn-primary" onClick={() => confirmRule(r)}>Confirm</button>}</>}
+            {r.needsReview && canEdit && <button type="button" className="btn btn-sm btn-primary" onClick={() => confirmRule(r)}>Confirm</button>}
             {canEdit && <button type="button" className="btn btn-sm" onClick={() => setEditing(r)}>Edit</button>}
             {canEdit && <button type="button" className="btn-icon" aria-label={`Delete ${r.name}`} onClick={() => remove(r)}><Icon name="trash" size={14} /></button>}
           </div>
@@ -835,7 +835,7 @@ function CallsPanel({ data, projectId, toast }) {
         <label className="sim-check small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Refresh every 5 s</label>
         <button type="button" className="btn btn-sm" onClick={load}><Icon name="refresh" size={13} /> Refresh</button>
         {!confirming
-          ? <>{canEdit && <button type="button" className="btn btn-sm" disabled={log.calls.length === 0} onClick={() => setConfirming(true)}>Clear log</button>}</>
+          ? canEdit && <button type="button" className="btn btn-sm" disabled={log.calls.length === 0} onClick={() => setConfirming(true)}>Clear log</button>
           : <span className="row" style={{ gap: 6 }}><span className="small">Clear the log?</span><button type="button" className="btn btn-sm btn-danger" onClick={clear}>Yes, clear</button><button type="button" className="btn btn-sm" onClick={() => setConfirming(false)}>No</button></span>}
       </div>
       <div className="sim-table-wrap">

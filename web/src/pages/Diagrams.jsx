@@ -454,7 +454,7 @@ function DiagramRow({ diagram, selected, onSelect, onRefreshWithAttachments, onD
             </a>
           )}
           {diagram.status === 'error' && diagram.retryable && (
-            <>{canEdit && (
+            canEdit && (
               <button
                 type="button"
                 className="btn btn-sm"
@@ -465,7 +465,7 @@ function DiagramRow({ diagram, selected, onSelect, onRefreshWithAttachments, onD
               >
                 {retrying ? 'Retrying\u2026' : 'Retry'}
               </button>
-            )}</>
+            )
           )}
           {canEdit && (
             <button
@@ -599,7 +599,7 @@ export function Diagrams({ projectId }) {
       {!loading && !diagrams.length && (
         <div className="empty-state">
           <Icon name="builder" size={40} />
-          <p>No diagrams yet. Click <strong>New diagram</strong> to draw one from your repositories.</p>
+          <p>No diagrams yet.{canEdit && <> Click <strong>New diagram</strong> to draw one from your repositories.</>}</p>
         </div>
       )}
 

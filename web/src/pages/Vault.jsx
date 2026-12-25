@@ -1010,8 +1010,7 @@ function ProjectScopeTab({ projectId }) {
           noun="item"
           extraActions={
             bulk.selected.size > 0 && folderSel.size === 0 ? (
-              <>{canEdit && (
-                <button
+              <button
                   type="button"
                   className="btn btn-sm btn-ghost"
                   onClick={() => setShowMoveDialog(true)}
@@ -1021,7 +1020,6 @@ function ProjectScopeTab({ projectId }) {
                   <Icon name="folder" size={13} />
                   Move to…
                 </button>
-              )}</>
             ) : null
           }
         />
@@ -1050,6 +1048,7 @@ const SCOPES = [
 
 export function Vault({ projectId, user }) {
   const [tab, setTab] = useState('project');
+  const canEdit = useMayEdit();
 
   return (
     <div className="page">
@@ -1071,6 +1070,8 @@ export function Vault({ projectId, user }) {
       </div>
 
       <div className="tab-content">
+        {/* The line App shows on other pages; the Personal tab is all the person's own. */}
+        {!canEdit && tab !== 'personal' && <p className="muted small">You can read this project. Editors and owners can make changes.</p>}
         {tab === 'project' && (
           <ProjectScopeTab projectId={projectId} />
         )}

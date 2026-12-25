@@ -396,7 +396,7 @@ function SpecRow({ spec, projectId, onRunNow, onDelete }) {
           {managedByAutofix ? (
             <span className="badge" title="Auto-fix starts this spec for a finding; it cannot be run by hand">Managed by Auto-fix</span>
           ) : (
-          <>{canEdit && (
+          canEdit && (
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -407,7 +407,7 @@ function SpecRow({ spec, projectId, onRunNow, onDelete }) {
             >
               {running ? '▶ Running…' : '▶ Run now'}
             </button>
-          )}</>
+          )
           )}
 
           <button
@@ -420,7 +420,7 @@ function SpecRow({ spec, projectId, onRunNow, onDelete }) {
           </button>
 
           {!spec.is_builtin && onDelete && (
-            <>{canEdit && (
+            canEdit && (
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
@@ -430,7 +430,7 @@ function SpecRow({ spec, projectId, onRunNow, onDelete }) {
               >
                 Delete
               </button>
-            )}</>
+            )
           )}
         </div>
       </div>
@@ -577,7 +577,7 @@ export default function LoopSpecs({ projectId, user }) {
             </h2>
             {custom.length === 0 ? (
               <div className="empty-state">
-                <p>No custom loop specs yet. Click &ldquo;+ Add spec&rdquo; to create one.</p>
+                <p>No custom loop specs yet.{canEdit && ' Click “+ Add spec” to create one.'}</p>
               </div>
             ) : (
               <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

@@ -483,7 +483,7 @@ export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
               Open
             </button>
             {(cs.status === 'failed' || cs.status === 'cancelled') && cs.resumable && (
-              <>{canEdit && (
+              canEdit && (
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
@@ -493,7 +493,7 @@ export function CaseSetList({ testProject, projectId, onOpenCaseSet }) {
                 >
                   {resumingId === cs.id ? 'Resuming\u2026' : 'Resume'}
                 </button>
-              )}</>
+              )
             )}
             {(cs.status === 'done' || (cs.caseCount && cs.caseCount > 0)) && (
               <a

@@ -245,12 +245,12 @@ function RepoCodeGraph({ projectId, repo, toast }) {
       {!running && st?.state === 'failed' && <span className="small" style={{ color: "var(--danger)" }}>failed: {st.message}</span>}
       {!running && !st && <span className="muted">not built{shown ? ` for ${shown}` : ''}. Sessions read the code as usual.</span>}
       {canBuild && (
-        <>{canEdit && (
+        canEdit && (
           <button type="button" className="btn btn-sm" style={{ marginLeft: '0.5em' }} onClick={build} disabled={busy || running}
             aria-label={`${st?.state === 'ready' ? 'Update' : 'Build'} the code graph of ${repo.name}${shown ? ` (${shown})` : ''}`}>
             {running ? 'Building…' : st?.state === 'ready' ? 'Update graph' : st?.state === 'failed' ? 'Try again' : 'Build graph'}
           </button>
-        )}</>
+        )
       )}
       {!canBuild && !st && <span className="muted small"> {state.unavailable}</span>}
     </p>

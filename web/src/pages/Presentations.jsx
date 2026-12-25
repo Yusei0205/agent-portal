@@ -468,7 +468,7 @@ export function Presentations({ projectId }) {
 
       {presentations.length === 0 ? (
         <div className="empty-state">
-          <p>No presentations yet. Create one to get started.</p>
+          <p>No presentations yet.{canEdit && ' Create one to get started.'}</p>
         </div>
       ) : (
         <>
@@ -552,7 +552,7 @@ export function Presentations({ projectId }) {
                         </button>
                       )}
                       {p.status === 'failed' && p.retryable && (
-                        <>{canEdit && (
+                        canEdit && (
                           <button
                             type="button"
                             className="btn btn-sm btn-ghost"
@@ -562,7 +562,7 @@ export function Presentations({ projectId }) {
                           >
                             {retryingIds.has(p.id) ? 'Retrying\u2026' : 'Retry'}
                           </button>
-                        )}</>
+                        )
                       )}
                       {canEdit && (
                         <button
@@ -592,14 +592,14 @@ export function Presentations({ projectId }) {
           </table>
 
           {selected.size > 0 && (
-            <>{canEdit && (
+            canEdit && (
               <BulkActionBar
                 selected={selected}
                 busy={bulkBusy}
                 onDelete={handleBulkDelete}
                 onClear={() => setSelected(new Set())}
               />
-            )}</>
+            )
           )}
         </>
       )}

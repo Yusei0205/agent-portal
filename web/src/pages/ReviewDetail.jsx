@@ -461,7 +461,7 @@ function FindingsPanel({ projectId, reviewId, findings, onFindingChange, onError
 
                 <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                   {f.accepted !== 1 && (
-                    <>{canEdit && (
+                    canEdit && (
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -472,10 +472,10 @@ function FindingsPanel({ projectId, reviewId, findings, onFindingChange, onError
                         <Icon name="check" size={12} />
                         Accept
                       </button>
-                    )}</>
+                    )
                   )}
                   {f.accepted !== -1 && (
-                    <>{canEdit && (
+                    canEdit && (
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -486,10 +486,10 @@ function FindingsPanel({ projectId, reviewId, findings, onFindingChange, onError
                         <Icon name="x" size={12} />
                         Dismiss
                       </button>
-                    )}</>
+                    )
                   )}
                   {f.accepted !== 0 && (
-                    <>{canEdit && (
+                    canEdit && (
                       <button
                         type="button"
                         className="btn btn-sm btn-ghost"
@@ -498,7 +498,7 @@ function FindingsPanel({ projectId, reviewId, findings, onFindingChange, onError
                       >
                         Reset
                       </button>
-                    )}</>
+                    )
                   )}
                 </div>
               </li>
@@ -1094,7 +1094,7 @@ export default function ReviewDetail({ projectId, reviewId, user }) {
 
           {/* Post to PR */}
           {canPost && (
-            <>{canEdit && (
+            canEdit && (
               <button
                 type="button"
                 className="btn"
@@ -1105,7 +1105,7 @@ export default function ReviewDetail({ projectId, reviewId, user }) {
                 <Icon name="send" size={14} />
                 {posting ? 'Posting…' : 'Post to PR'}
               </button>
-            )}</>
+            )
           )}
 
           {/* Download */}

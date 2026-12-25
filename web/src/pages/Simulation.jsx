@@ -352,11 +352,11 @@ export function Simulation({ projectId }) {
         description="A stand-in for a client’s REST API while theirs is not ready. Import their specification, check what the importer was unsure about, approve it, and the portal answers calls as that API."
       >
         {projectId && (
-          <>{canEdit && (
+          canEdit && (
             <button type="button" className="btn btn-primary" onClick={() => setImporting(true)}>
               <Icon name="upload" size={14} /> Import specification
             </button>
-          )}</>
+          )
         )}
       </PageHeader>
 
@@ -380,8 +380,8 @@ export function Simulation({ projectId }) {
             <h2>{g.name || 'No group'}</h2>
             <span className="muted small">{g.apis.length} API{g.apis.length === 1 ? '' : 's'}</span>
             <span className="spacer" />
-            {g.name && <>{canEdit && <button type="button" className="btn btn-sm" onClick={() => setRenaming(g.name)}><Icon name="rename" size={13} /> Rename</button>}</>}
-            {g.name && <>{canEdit && <button type="button" className="btn btn-sm btn-danger" onClick={() => removeGroup(g)}><Icon name="trash" size={13} /> Delete group</button>}</>}
+            {g.name && canEdit && <button type="button" className="btn btn-sm" onClick={() => setRenaming(g.name)}><Icon name="rename" size={13} /> Rename</button>}
+            {g.name && canEdit && <button type="button" className="btn btn-sm btn-danger" onClick={() => removeGroup(g)}><Icon name="trash" size={13} /> Delete group</button>}
           </header>
         <div className="sim-cards">
           {g.apis.map((a) => (

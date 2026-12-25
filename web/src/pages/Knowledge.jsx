@@ -189,7 +189,7 @@ function DocumentsTab({ projectId, onOpenDoc }) {
 
       {docs.length === 0 ? (
         <div className="empty-state">
-          <p>No documents yet. Upload a PDF, Word, Excel, PowerPoint or text file, or <strong>Build from repositories</strong> to have the portal write them from the project's code.</p>
+          <p>No documents yet.{canEdit && <> Upload a PDF, Word, Excel, PowerPoint or text file, or <strong>Build from repositories</strong> to have the portal write them from the project's code.</>}</p>
         </div>
       ) : (
         <div style={{ position: 'relative' }}>
@@ -240,7 +240,7 @@ function DocumentsTab({ projectId, onOpenDoc }) {
                   <td className="muted">{formatRelative(doc.created_at)}</td>
                   <td className="kb-row-actions">
                     {doc.generated && (
-                      <>{canEdit && (
+                      canEdit && (
                         <button
                           type="button"
                           className="btn-icon"
@@ -251,7 +251,7 @@ function DocumentsTab({ projectId, onOpenDoc }) {
                         >
                           <Icon name="refresh" size={14} />
                         </button>
-                      )}</>
+                      )
                     )}
                     {canEdit && (
                       <button
@@ -424,11 +424,9 @@ function AskTab({ projectId, onOpenDoc }) {
         <p className="field-hint">
           Ask finds the passages that use your words, then the model above answers from those passages only and cites them.
         </p>
-        {canEdit && (
-          <button type="submit" className="btn btn-primary" disabled={loading || !question.trim()}>
-            {loading ? 'Reading the documents…' : 'Ask'}
-          </button>
-        )}
+        <button type="submit" className="btn btn-primary" disabled={loading || !question.trim()}>
+          {loading ? 'Reading the documents…' : 'Ask'}
+        </button>
       </form>
       )}
 

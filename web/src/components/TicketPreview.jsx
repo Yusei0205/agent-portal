@@ -242,7 +242,7 @@ export function TicketPreview({ projectId, ticketKey, onStartSession }) {
 
       {/* Primary CTA */}
       {onStartSession && (
-        <>{canEdit && (
+        canEdit && (
           <button
             type="button"
             className="btn btn-primary"
@@ -253,7 +253,7 @@ export function TicketPreview({ projectId, ticketKey, onStartSession }) {
             <Icon name="play" size={14} />
             Start session with this ticket
           </button>
-        )}</>
+        )
       )}
     </div>
   );

@@ -522,7 +522,7 @@ function Shell({ user, onSignOut }) {
           {!redirect && <SectionBar route={route} user={user} projectId={route.projectId} />}
           <CanEditContext.Provider value={canEdit}>
           {/* One line for a viewer; the pages not listed here say their own. */}
-          {!redirect && !canEdit && !['overview', 'sessions', 'repositories', 'pull-requests'].includes(placeOf(route)?.section.id ?? 'overview') && (
+          {!redirect && !canEdit && !['overview', 'sessions', 'repositories', 'pull-requests', 'vault'].includes(placeOf(route)?.section.id ?? 'overview') && (
             <p className="viewer-note muted small">You can read this project. Editors and owners can make changes.</p>
           )}
           {(isSessionsRoute || settingsSection === 'repositories' || settingsSection === 'aws' || isCodeMapRoute) && <SetupBanner projectId={route.projectId} progress={setupProgress} />}

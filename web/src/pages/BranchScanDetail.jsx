@@ -415,7 +415,7 @@ function FindingsViewer({ projectId, reviewId }) {
                   <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--ink-2)' }}>{f.body}</p>
                   <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                     {f.accepted !== 1 && (
-                      <>{canEdit && (
+                      canEdit && (
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -425,10 +425,10 @@ function FindingsViewer({ projectId, reviewId }) {
                         >
                           ✓ Accept
                         </button>
-                      )}</>
+                      )
                     )}
                     {f.accepted !== -1 && (
-                      <>{canEdit && (
+                      canEdit && (
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -438,7 +438,7 @@ function FindingsViewer({ projectId, reviewId }) {
                         >
                           ✕ Dismiss
                         </button>
-                      )}</>
+                      )
                     )}
                   </div>
                 </li>
@@ -568,7 +568,7 @@ export default function BranchScanDetail({ projectId, scanId, user }) {
 
         <div style={{ display: 'flex', gap: 8 }}>
           {canResume && (
-            <>{canEdit && (
+            canEdit && (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -578,7 +578,7 @@ export default function BranchScanDetail({ projectId, scanId, user }) {
               >
                 {resuming ? 'Resuming…' : 'Resume scan'}
               </button>
-            )}</>
+            )
           )}
         </div>
       </div>

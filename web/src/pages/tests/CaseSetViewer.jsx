@@ -1218,7 +1218,7 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
         )}
 
         {isDone && caseSet?.resumable && (
-          <>{canEdit && (
+          canEdit && (
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -1228,7 +1228,7 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
             >
               {resuming ? 'Resuming\u2026' : 'Retry skipped categories'}
             </button>
-          )}</>
+          )
         )}
 
         {!isRunning && cases.length > 0 && (
@@ -1239,11 +1239,11 @@ export function CaseSetViewer({ caseSetId, testProject, projectId, onBack }) {
               </button>
             )}
             {cases.some((c) => c.request) && (
-              <>{canEdit && (
+              canEdit && (
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setApiRunOpen(true)} aria-label="Run the API cases against the simulation or the live API">
                   <Icon name="play" size={13} /> Run API cases
                 </button>
-              )}</>
+              )
             )}
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHistoryOpen(true)} aria-label="Open the run history">
               <Icon name="clock" size={13} /> Run history

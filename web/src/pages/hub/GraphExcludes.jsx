@@ -116,7 +116,7 @@ export function GraphExcludes({ projectId, repoId, repoName, branch = '', refres
           {outdated && !changed && <p style={{ margin: '0.4em 0 0' }}>The graph was built with a different list. Rebuild to apply the saved one.</p>}
           <div style={{ marginTop: '0.5em', display: 'flex', gap: '0.5em', flexWrap: 'wrap', alignItems: 'center' }}>
             {canEdit && <button type="button" className="btn btn-sm" onClick={() => save(false)} disabled={busy || !changed}>Save</button>}
-            {canRebuild && <>{canEdit && <button type="button" className="btn btn-sm" onClick={() => save(true)} disabled={busy || (!changed && !outdated)}>Save and rebuild</button>}</>}
+            {canRebuild && canEdit && <button type="button" className="btn btn-sm" onClick={() => save(true)} disabled={busy || (!changed && !outdated)}>Save and rebuild</button>}
             {changed && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setText(saved.join('\n')); setDirty(false); }} disabled={busy}>Undo changes</button>}
             {msg && <span role={msg.kind === 'error' ? 'alert' : 'status'} style={msg.kind === 'error' ? { color: 'var(--danger)' } : undefined}>{msg.text}</span>}
           </div>

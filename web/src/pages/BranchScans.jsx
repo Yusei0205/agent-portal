@@ -498,7 +498,7 @@ export default function BranchScans({ projectId, user }) {
           Full-branch code review — reviews every file on a branch, not just a diff.
         </p>
         {canScan === false ? (
-          <>{canEdit && (
+          canEdit && (
             <button
               type="button"
               className="btn btn-primary"
@@ -510,9 +510,9 @@ export default function BranchScans({ projectId, user }) {
               <Icon name="plus" size={14} />
               New scan
             </button>
-          )}</>
+          )
         ) : (
-          <>{canEdit && (
+          canEdit && (
             <button
               type="button"
               className="btn btn-primary"
@@ -523,7 +523,7 @@ export default function BranchScans({ projectId, user }) {
               <Icon name="plus" size={14} />
               New scan
             </button>
-          )}</>
+          )
         )}
       </div>
 
@@ -566,7 +566,7 @@ export default function BranchScans({ projectId, user }) {
       ) : scans.length === 0 ? (
         <div className="empty-state">
           <p>No branch scans found.</p>
-          <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>Click "New scan" to start a full-branch code review.</p>
+          {canEdit && <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>Click "New scan" to start a full-branch code review.</p>}
         </div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

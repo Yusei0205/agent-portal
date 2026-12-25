@@ -506,7 +506,7 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
               )}
               <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                 {f.accepted !== 1 && (
-                  <>{canEdit && (
+                  canEdit && (
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -516,10 +516,10 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
                     >
                       ✓ Accept
                     </button>
-                  )}</>
+                  )
                 )}
                 {f.accepted !== -1 && (
-                  <>{canEdit && (
+                  canEdit && (
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -529,10 +529,10 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
                     >
                       ✕ Dismiss
                     </button>
-                  )}</>
+                  )
                 )}
                 {f.accepted !== 0 && (
-                  <>{canEdit && (
+                  canEdit && (
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost"
@@ -541,7 +541,7 @@ export function FindingsPanel({ projectId, review, isAdmin, onPostSuccess }) {
                     >
                       Reset
                     </button>
-                  )}</>
+                  )
                 )}
               </div>
             </li>
@@ -561,7 +561,7 @@ function ReviewRow({ review, projectId, isAdmin, onDelete, waiting }) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <li style={{ borderBottom: '1px solid var(--line-2)', padding: '12px 0' }}>
+    <li style={{ borderBottom: '1px solid var(--line-2)', padding: '12px 0', overflowWrap: 'anywhere' }}>
       <div className="row wrap" style={{ gap: 12 }}>
         <StatusBadge status={review.status} />
         <span style={{ fontWeight: 500, fontSize: '0.9rem' }}>
@@ -751,7 +751,7 @@ export default function Review({ projectId, user }) {
       ) : reviews.length === 0 ? (
         <div className="empty-state">
           <p>No reviews yet.</p>
-          <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>{canEdit ? 'Click "+ New review" to start a code review.' : 'Editors and owners can start a code review.'}</p>
+          {canEdit && <p className="muted" style={{ marginTop: 6, fontSize: '0.84rem' }}>Click "+ New review" to start a code review.</p>}
         </div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>

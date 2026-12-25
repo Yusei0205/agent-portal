@@ -69,12 +69,16 @@ On screen for a viewer:
 - Project settings, Repositories: no **Add repositories**, **Sync**, **Update docs & skills**, **Make default**, remove button or **New group**, and no edit or delete on a group. **Branches** still opens. With no repositories: **Editors and owners can add them.**
 - New project, step 2 (by address): no form to add repositories; **Editors and owners can add repositories.**
 - Integrations: no **New MCP server**, and no Test, Edit, On/Off or delete on a card. With none: **No MCP servers yet. Editors and owners can add them.**
-- Every project page except Overview, Sessions, Repositories and Pull requests (those keep their own wording) shows one line: **You can read this project. Editors and owners can make changes.** An editor and an owner never see it.
+- Every project page except Overview, Sessions, Repositories and Pull requests (those keep their own wording) shows one line: **You can read this project. Editors and owners can make changes.** An editor and an owner never see it. Vault shows it on the Project and Portal-wide tabs, not on Personal.
+- An empty page shows a viewer no sentence that asks them to press a hidden button (reviews, branch scans, tests, loop specs, diagrams, documents, decks, knowledge, blueprints, cost reviews); an editor and an owner still read it.
+- A viewer who types in an open workflow sees no **Unsaved changes** and is not asked about them when leaving.
+- An editor can add a step of each kind (Start, Agent task, Condition, Human approval, End) to a workflow with **+ …** and **Save draft**; the steps are there after a reload.
+- At 390 wide Code reviews does not scroll sideways, also with long branch names.
 - A viewer gets no button for these (editors and owners see them as before), also on detail pages opened by address:
   - Workflows: New workflow, Create your first workflow, Delete; in a workflow: Save draft, Publish version, Save as template, the step palette, the whole Run form.
   - Loop specs: Add spec, Run now, Delete. Tickets: Start session with this ticket. Mail: Summarise mail.
-  - Code reviews: + New review, delete, Re-run, Post to PR, Merge pull request, Accept, Dismiss. With no reviews: **Editors and owners can start a code review.** Branch scans: New scan, budget confirmation, Resume scan, Accept, Dismiss.
-  - Tests: New test project, groups, scripts, Run, AI generate and refine, import, case sets and cases, credentials, Save settings. With no test project: **Editors and owners can create test projects.**
+  - Code reviews: + New review, delete, Re-run, Post to PR, Merge pull request, Accept, Dismiss. Branch scans: New scan, budget confirmation, Resume scan, Accept, Dismiss.
+  - Tests: New test project, groups, scripts, Run, AI generate and refine, import, case sets and cases, credentials, Save settings.
   - API simulation: Import specification, Rename, delete, save path, approve, rules, records, Clear log, settings, environments. Try it, Send stays.
   - Knowledge: Search setup, Upload document, Build from repositories, Refresh, delete, the Ask form, Send to team questions. Learn: New document, Publish.
   - Vault, Project tab: Upload file, Import folder, New folder, delete, move. Portal-wide tab: Upload file. Personal tab keeps upload and delete.

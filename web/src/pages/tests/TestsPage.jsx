@@ -1842,11 +1842,11 @@ function RunDetail({ runId, testProject, projectId, onBack }) {
           </span>
         </h2>
         {isRunning && (
-          <>{canEdit && (
+          canEdit && (
             <button type="button" className="btn btn-danger btn-sm" onClick={cancel} disabled={cancelling}>
               {cancelling ? 'Cancelling…' : 'Cancel run'}
             </button>
-          )}</>
+          )
         )}
       </div>
 
@@ -2673,7 +2673,7 @@ function TestProjectList({ projectId, onSelect }) {
         <div className="ws-placeholder">
           <Icon name="play" size={48} />
           <p>No test projects yet.</p>
-          <p className="muted">{canEdit ? 'Create a test project to start writing AI-assisted end-to-end tests.' : 'Editors and owners can create test projects.'}</p>
+          {canEdit && <p className="muted">Create a test project to start writing AI-assisted end-to-end tests.</p>}
           {canEdit && (
             <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>
               Create your first test project

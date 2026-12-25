@@ -334,7 +334,7 @@ export function Blueprints({ projectId }) {
       {!loading && !blueprints.length && (
         <div className="empty-state">
           <Icon name="builder" size={40} />
-          <p>No blueprints yet. Click <strong>New blueprint</strong> to have an agent explain a repository or design a change.</p>
+          <p>No blueprints yet.{canEdit && <> Click <strong>New blueprint</strong> to have an agent explain a repository or design a change.</>}</p>
         </div>
       )}
 
@@ -361,11 +361,11 @@ export function Blueprints({ projectId }) {
                     <div className="row tight">
                       <button type="button" className="btn btn-sm" onClick={() => setDialog({ view: b })} disabled={!b.version} aria-label={`View ${b.title}`}>View</button>
                       {(b.repo_ids?.length > 0 || b.brief) && (
-                        <>{canEdit && (
+                        canEdit && (
                           <button type="button" className="btn btn-sm" onClick={() => refresh(b)} disabled={b.generating} aria-label={`Write a new version of ${b.title}`} title="Write a new version">
                             <Icon name="refresh" size={13} />
                           </button>
-                        )}</>
+                        )
                       )}
                       {canEdit && (
                         <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(b)} aria-label={`Delete ${b.title}`}>

@@ -410,18 +410,18 @@ function ReviewDetail({ projectId, review, list, sideOpen, onToggleSide, onRerun
             </a>
           ))}
           {needsCheck && (
-            <>{canEdit && (
+            canEdit && (
               <button type="button" className="btn btn-sm" onClick={recheck} disabled={checking || review.generating}>
                 <Icon name="refresh" size={13} /> {checking ? 'Checking…' : 'Re-check'}
               </button>
-            )}</>
+            )
           )}
           {canRerun && (
-            <>{canEdit && (
+            canEdit && (
               <button type="button" className="btn btn-sm" onClick={() => onRerun(review, inputs)} disabled={review.generating}>
                 <Icon name="refresh" size={13} /> Re-run
               </button>
-            )}</>
+            )
           )}
           {canEdit && (
             <button type="button" className="btn btn-sm btn-danger" onClick={() => onDelete(review)} aria-label={`Delete ${review.title}`}>
@@ -553,7 +553,7 @@ export function CostReviews({ projectId }) {
       {!loading && !error && !reviews.length && (
         <div className="empty-state">
           <Icon name="builder" size={40} />
-          <p>No cost reviews yet. Click <strong>New cost review</strong> to have an agent price and review a solution&apos;s architecture.</p>
+          <p>No cost reviews yet.{canEdit && <> Click <strong>New cost review</strong> to have an agent price and review a solution&apos;s architecture.</>}</p>
         </div>
       )}
 

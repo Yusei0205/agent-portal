@@ -200,7 +200,7 @@ export function ProjectAws({ projectId }) {
             </div>
             {a.isDefault
               ? <span className="badge badge-ok">agents use this</span>
-              : <>{canEdit && <button type="button" className="btn btn-sm" onClick={() => useForAgents(a.id)}>Use for agents</button>}</>}
+              : canEdit && <button type="button" className="btn btn-sm" onClick={() => useForAgents(a.id)}>Use for agents</button>}
             {canEdit && <button type="button" className="btn btn-sm" onClick={() => setForm(a)}>Edit</button>}
             {canEdit && <button type="button" className="btn btn-sm" onClick={() => remove(a)}>Remove</button>}
           </li>

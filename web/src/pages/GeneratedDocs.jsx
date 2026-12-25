@@ -608,7 +608,7 @@ export function GeneratedDocs({ projectId }) {
 
       {docs.length === 0 ? (
         <div className="empty-state">
-          <p>No documents yet. Create one to get started.</p>
+          <p>No documents yet.{canEdit && ' Create one to get started.'}</p>
         </div>
       ) : (
         <>
@@ -739,7 +739,7 @@ export function GeneratedDocs({ projectId }) {
                         </button>
                       )}
                       {d.status === 'failed' && d.retryable && (
-                        <>{canEdit && (
+                        canEdit && (
                           <button
                             type="button"
                             className="btn btn-sm btn-ghost"
@@ -749,7 +749,7 @@ export function GeneratedDocs({ projectId }) {
                           >
                             {retryingIds.has(d.id) ? 'Retrying\u2026' : 'Retry'}
                           </button>
-                        )}</>
+                        )
                       )}
                       {canEdit && (
                         <button
@@ -779,14 +779,14 @@ export function GeneratedDocs({ projectId }) {
           </table>
 
           {selected.size > 0 && (
-            <>{canEdit && (
+            canEdit && (
               <BulkActionBar
                 selected={selected}
                 busy={bulkBusy}
                 onDelete={handleBulkDelete}
                 onClear={() => setSelected(new Set())}
               />
-            )}</>
+            )
           )}
         </>
       )}
