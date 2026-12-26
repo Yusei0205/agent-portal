@@ -106,3 +106,17 @@ The shared regression test exercises an animated surface plus a separate solid, 
 ```sh
 PORTAL_VIDEO_RENDERER="$PWD/dist/video-render/render.py" npm run test:file -- --test-name-pattern='waving|single swimming orca|local director renders|a moving organic' test/video-render.test.ts
 ```
+
+## Cinetic films (Linux, Mesa software OpenGL, 25 December 2026)
+
+The built portal was driven in Chromium: the Cinetic tab with the switch off, the switch on, a 15-second landscape launch film from brief to
+gallery, a hand edit with an error, a reload, and delete. The model was a stand-in that answered in order with a script using a forbidden
+import, a film with a slow passage and a corrected film. The first was refused, the second was returned with a pacing note and the third was
+rendered. FFmpeg decoded 900 H.264 frames, 1920×1080 at 60 fps, 15.00 seconds, AAC stereo, -16.6 LUFS, 1,503,681 bytes. Generate video to
+finished film took 17 seconds on 4 cores.
+
+Checked directly against the worker: a portrait film with an uploaded PNG and narration, with a tone in place of the voice; a script about
+twice too slow; narration that does not fit or is not a plain list; a missing image; a title too wide; an error only late in the film; and
+Chinese and Japanese titles with `fonts-noto-cjk`.
+
+This does not verify what a live model writes, the real Piper voice in a film, or the Docker image.

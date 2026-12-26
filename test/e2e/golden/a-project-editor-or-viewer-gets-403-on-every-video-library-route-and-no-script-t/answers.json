@@ -1,0 +1,50 @@
+{
+  "editor: list": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  },
+  "editor: video": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  },
+  "editor: script": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  },
+  "editor: delete": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  },
+  "viewer: list": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  },
+  "viewer: video": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  },
+  "viewer: script": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  },
+  "viewer: delete": {
+    "status": 403,
+    "body": {
+      "error": "Project owner or admin access required"
+    }
+  }
+}

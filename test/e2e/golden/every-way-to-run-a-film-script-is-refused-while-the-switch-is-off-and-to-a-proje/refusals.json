@@ -1,0 +1,74 @@
+{
+  "admin, switch off: direct": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "admin, switch off: refine a previous film": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "admin, switch off: preview": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "admin, switch off: render": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch off: direct": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch off: refine a previous film": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch off: preview": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch off: render": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch on: direct": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch on: refine a previous film": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch on: preview": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  },
+  "owner, switch on: render": {
+    "status": 403,
+    "body": {
+      "error": "Free-form scripts and Cinetic films are off: they run AI-written Python on this server. An admin can turn them on in Settings › Tools › Video renderer."
+    }
+  }
+}

@@ -29,6 +29,7 @@ export const setFreeformEnabled = (on: boolean) => setSetting(getDb(), FREEFORM_
 export const INSTALL_HINT = 'pip install --user -r server/video-render/requirements.txt (Python 3.9+ with an OpenGL 3.3 driver)';
 
 type Job = z.input<typeof renderInput>;
+export type ReferenceImage = NonNullable<Job['images']>[number];
 
 /** Piper voices the director can use. Each downloads once (about 60 MB) into the voice folder on first use. */
 export const VOICES = [
@@ -47,7 +48,7 @@ export const voiceDir = () => {
   if (process.env.PORTAL_VIDEO_VOICE_DIR) return process.env.PORTAL_VIDEO_VOICE_DIR;
   try { return path.join(config.dataDir, 'video-voices'); } catch { return path.resolve('data', 'video-voices'); } // before the server has loaded its config (standalone tests)
 };
-export interface RendererStatus { ok: boolean; missing?: string[]; gpu?: string; error?: string; install: string; freeform?: boolean; freeformError?: string }
+export interface RendererStatus { ok: boolean; missing?: string[]; gpu?: string; error?: string; install: string; freeform?: boolean; freeformError?: string; cinetic?: boolean; cineticError?: string }
 
 /** Which voices are already on this server (the others download when first used). */
 export async function voiceStatus() {
@@ -97,13 +98,14 @@ function run(args: string[], opts: { signal?: AbortSignal; timeoutMs: number; on
 let cached: { at: number; value: RendererStatus } | null = null;
 
 /** Run each shot's scene program at the review instants, midpoint and boundaries. Resolves to the first problem found, or null when all is well. */
-export async function checkPrograms(shots: { program?: string; canvas?: string; script?: string; look?: string }[], signal?: AbortSignal, seconds?: number): Promise<string | null> {
+export async function checkPrograms(shots: { program?: string; canvas?: string; script?: string; look?: string; cinetic?: boolean }[], signal?: AbortSignal, seconds?: number, film?: { portrait: boolean; voice: string | null; images: ReferenceImage[] }): Promise<string | null> {
   if (!shots.some(s => s.program || s.canvas || s.script)) return null;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
   try {
     const file = path.join(dir, 'job.json');
-    await fs.writeFile(file, JSON.stringify({ shots, ...(seconds ? { seconds } : {}) }));
-    const r = await run(['validate', file], { signal, timeoutMs: 40_000 });
+    await fs.writeFile(file, JSON.stringify({ shots, ...(seconds ? { seconds } : {}), ...(film ? { portrait: film.portrait, voice: film.voice, images: await writeImages(dir, film.images) } : {}) }));
+    // A film is timed at full size, up to a minute (freeform.py stops it at 90 s).
+    const r = await run(['validate', file], { signal, timeoutMs: film ? 100_000 : 40_000 });
     return r?.ok ? null : String(r?.error || 'The scene program failed.');
   } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
@@ -113,7 +115,7 @@ export async function rendererStatus(force = false): Promise<RendererStatus> {
   let value: RendererStatus;
   try {
     const r = await run(['check'], { timeoutMs: 30_000 });
-    value = { ok: !!r?.ok, missing: r?.missing, gpu: r?.gpu, error: r?.ok ? undefined : r?.error, install: INSTALL_HINT, freeform: r?.freeform, freeformError: r?.freeformError };
+    value = { ok: !!r?.ok, missing: r?.missing, gpu: r?.gpu, error: r?.ok ? undefined : r?.error, install: INSTALL_HINT, freeform: r?.freeform, freeformError: r?.freeformError, cinetic: r?.cinetic, cineticError: r?.cineticError };
   } catch (error) {
     value = { ok: false, error: (error as Error).message, install: INSTALL_HINT };
   }
@@ -121,14 +123,19 @@ export async function rendererStatus(force = false): Promise<RendererStatus> {
   return value;
 }
 
-async function stage(job: Job, extra: Record<string, unknown>) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
+async function writeImages(dir: string, list: ReferenceImage[]): Promise<string[]> {
   const images: string[] = [];
-  for (const [i, image] of (job.images ?? []).entries()) {
+  for (const [i, image] of list.entries()) {
     const file = path.join(dir, `image-${i + 1}.${image.mime_type === 'image/png' ? 'png' : image.mime_type === 'image/webp' ? 'webp' : 'jpg'}`);
     await fs.writeFile(file, Buffer.from(image.data, 'base64'));
     images.push(file);
   }
+  return images;
+}
+
+async function stage(job: Job, extra: Record<string, unknown>) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'portal-video-'));
+  const images = await writeImages(dir, job.images ?? []);
   const seed = [...JSON.stringify(job.plan)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7);
   const file = path.join(dir, 'job.json');
   await fs.writeFile(file, JSON.stringify({ portrait: job.portrait, seconds: job.seconds, music: job.plan.music, shots: job.plan.shots, images, seed, voice: job.voice ?? null, voiceDir: voiceDir(), ...extra, out: path.join(dir, 'video.mp4'), outDir: path.join(dir, 'preview') }));
@@ -138,9 +145,10 @@ async function stage(job: Job, extra: Record<string, unknown>) {
 export async function reviewFrames(job: Job, signal?: AbortSignal) {
   const work = await stage(job, {});
   try {
-    const result = await run(['review', work.file], {signal, timeoutMs:120_000});
+    // A film's review also draws ten small frames a second to measure its pace (freeform.py stops it at 180 s).
+    const result = await run(['review', work.file], {signal, timeoutMs:job.plan.shots[0]?.cinetic?190_000:120_000});
     const data = await fs.readFile(path.join(work.dir,'review.jpg'));
-    return {data, issues:result.issues as string[]};
+    return {data, issues:result.issues as string[], pace:(result.pace ?? []) as string[]};
   } finally { await fs.rm(work.dir,{recursive:true,force:true,maxRetries:10,retryDelay:200}); }
 }
 

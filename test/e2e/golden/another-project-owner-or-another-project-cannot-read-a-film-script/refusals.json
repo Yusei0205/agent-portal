@@ -1,0 +1,14 @@
+{
+  "wrongProject": {
+    "status": 404,
+    "body": {
+      "error": "This video has no script."
+    }
+  },
+  "notTheirs": {
+    "status": 404,
+    "body": {
+      "error": "This video has no script."
+    }
+  }
+}

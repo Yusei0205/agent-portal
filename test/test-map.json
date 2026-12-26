@@ -837,6 +837,10 @@
         "server/video-render/scene.cpp",
         "server/video-render/program.py",
         "server/video-render/voice.py",
+        "server/video-render/freeform.py",
+        "server/video-render/cinetic/",
+        "server/video-cinetic.ts",
+        "server/video-library.ts",
         "server/video-motion.ts",
         "web/src/lib/video-render.js",
         "web/src/lib/video-render.d.ts",
@@ -845,6 +849,7 @@
         "web/src/styles/video-studio.css"
       ],
       "tests": ["test/video.test.ts", "test/video-footage.test.ts", "test/video-render.test.ts", "test/web-video.test.ts"],
+      "e2e": ["test/e2e/cinetic-films.e2e.ts"],
       "smokeIds": ["create"]
     },
     "presentations": {
