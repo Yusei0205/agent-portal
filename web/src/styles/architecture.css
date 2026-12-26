@@ -1,0 +1,10 @@
+/* Architecture page (pages/Architecture.jsx): section list on the left, the guide on the right.
+   Reuses .help-layout / .help-toc for the frame. */
+.arch-page .arch-section { scroll-margin-top: 12px; }
+.arch-section h2 { margin: 0 0 10px; font-size: 1.2rem; }
+.arch-section .markdown-body table { display: block; overflow-x: auto; border-collapse: collapse; margin: 10px 0; }
+.arch-section .markdown-body th,
+.arch-section .markdown-body td { border: 1px solid var(--line, rgba(128, 128, 128, 0.25)); padding: 6px 10px; text-align: left; vertical-align: top; }
+.arch-section .markdown-body pre { overflow-x: auto; padding: 10px 12px; border-radius: 8px; background: var(--surface-2, rgba(128, 128, 128, 0.1)); }
+.arch-diagram { margin: 14px 0; border: 1px solid var(--line, rgba(128, 128, 128, 0.25)); border-radius: 8px; overflow: hidden; min-height: 120px; }
+.arch-intro { margin: 0 0 14px; }

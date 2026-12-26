@@ -1,0 +1,18 @@
+{
+  "landscape-720p-5s": {
+    "video": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 60,
+    "seconds": 5,
+    "audio": "aac"
+  },
+  "portrait-1080p-10s": {
+    "video": "h264",
+    "width": 1080,
+    "height": 1920,
+    "fps": 60,
+    "seconds": 10,
+    "audio": "aac"
+  }
+}

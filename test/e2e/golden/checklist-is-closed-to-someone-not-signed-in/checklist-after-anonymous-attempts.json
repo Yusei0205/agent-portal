@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "revision": 1,
+  "generatedAt": null,
+  "updatedAt": "<time>",
+  "targets": [],
+  "items": [
+    {
+      "id": "release-verification",
+      "targetId": "",
+      "kind": "deployment",
+      "category": "Custom",
+      "resource": "Release",
+      "requirement": "Release verification",
+      "evidence": [],
+      "status": "pending",
+      "notes": "admin notes",
+      "reviewedBy": "<id-1>",
+      "reviewedAt": "<time>",
+      "reviewedByName": "E2E Admin",
+      "doneEvidence": ""
+    }
+  ],
+  "suppressed": [],
+  "analysis": [],
+  "editedRevision": 1
+}

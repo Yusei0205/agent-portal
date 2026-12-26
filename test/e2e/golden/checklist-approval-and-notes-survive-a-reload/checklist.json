@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "revision": 1,
+  "generatedAt": null,
+  "updatedAt": "<time>",
+  "targets": [],
+  "items": [
+    {
+      "id": "<id-1>",
+      "targetId": "",
+      "kind": "deployment",
+      "category": "Custom",
+      "resource": "New resource",
+      "requirement": "Release verification",
+      "evidence": [],
+      "status": "approved",
+      "notes": "Smoke tests and rollback plan checked on staging.",
+      "reviewedBy": "<id-2>",
+      "reviewedAt": "<time>",
+      "signedOff": {
+        "by": "<id-2>",
+        "at": "<time>",
+        "statement": "Reviewed by the release owner."
+      },
+      "reviewedByName": "E2E Admin",
+      "signedOffByName": "E2E Admin",
+      "doneEvidence": ""
+    }
+  ],
+  "suppressed": [],
+  "analysis": [],
+  "editedRevision": 1
+}

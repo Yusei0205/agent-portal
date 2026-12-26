@@ -1,0 +1,32 @@
+{
+  "direct 61 s": {
+    "status": 400,
+    "body": {
+      "error": "Check your prompt, images and review settings."
+    }
+  },
+  "direct 300 s": {
+    "status": 400,
+    "body": {
+      "error": "Check your prompt, images and review settings."
+    }
+  },
+  "unknown film type": {
+    "status": 400,
+    "body": {
+      "error": "Check your prompt, images and review settings."
+    }
+  },
+  "render 65 s": {
+    "status": 400,
+    "body": {
+      "error": "Invalid shot list or reference images."
+    }
+  },
+  "preview 65 s": {
+    "status": 400,
+    "body": {
+      "error": "Invalid shot list or reference images."
+    }
+  }
+}
